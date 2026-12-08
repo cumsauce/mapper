@@ -30,7 +30,8 @@ desktop shows the results but has no tools for them yet.
 ## Materials
 
 A brush takes any tiling material saved in Modeler's library (the map's
-`.modeler/materials`, then the shared library), on every face or one face, with
+`.modeler/materials`, then the shared library, then Modeler's other projects),
+on every face or one face, with
 its own tile size, offset and rotation. Edit the material itself in Modeler.
 The library is local, so collaborators need the same materials.
 

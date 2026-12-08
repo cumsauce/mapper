@@ -188,9 +188,9 @@ pub(super) fn section(
         view.menu == Some(DesktopMenu::Material),
     );
     if view.menu == Some(DesktopMenu::Material) {
-        let names = material::list(root)
+        let names = material::library(root)
             .into_iter()
-            .map(|(name, _)| Some(format!("{}{name}", material::PREFIX)));
+            .map(|entry| Some(format!("{}{}", material::PREFIX, entry.name)));
         let choices = std::iter::once(None)
             .chain(names)
             .map(|value| MenuEntry {
@@ -326,6 +326,29 @@ pub(super) fn commit(
     }
     view.ui_generation = None;
     focus.clear();
+}
+
+/// Redraws the map when a material is saved in Modeler's library.
+pub(super) fn watch(
+    time: Res<Time<Real>>,
+    mut wait: Local<f32>,
+    session: Res<Session>,
+    mut view: ResMut<View>,
+) {
+    *wait -= time.delta_secs();
+    if *wait > 0. {
+        return;
+    }
+    *wait = 1.;
+    let Ok(workspace) = session.0.lock() else {
+        return;
+    };
+    let seen = material::stamp(workspace.root().ok().unwrap_or(Path::new(".")));
+    if view.library != seen {
+        view.library = seen;
+        view.scene_revision = None;
+        view.ui_generation = None;
+    }
 }
 
 /// Textures of the last rebuild by content, so an edit does not filter and

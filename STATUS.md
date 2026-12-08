@@ -182,6 +182,17 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
   panes now float at every width. 68 unit tests and the installed stdio smoke
   passed; the Transform and Add entity menus were checked in the app window.
 
+## Material library (December 8, 2026)
+
+- Mapper also finds materials in the other projects Modeler has saved into, an
+  open window redraws when one is saved, and `list_materials` returns
+  descriptions, tags and a thumbnail sheet.
+- Checked headless in temporary folders: authored and saved with Modeler's
+  server, listed and pictured by Mapper, and a re-save changed `view_map`.
+  The redraw in an open window was not checked on screen.
+- Open: a `mat:` name found only through another project depends on this
+  machine's Modeler setup, and material files are not sent to collaborators.
+
 ## Open friction from that trial
 
 - Subtract `targets` are set through MCP; the desktop Inspector has no control.

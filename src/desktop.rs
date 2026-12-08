@@ -106,6 +106,8 @@ struct View {
     single: bool,
     ui_generation: Option<u64>,
     visibility_updates: Vec<String>,
+    /// The material library as last seen; a change redraws the map.
+    library: u64,
     scene_revision: Option<(u64, u64, Shading, Option<PathBuf>, Option<u64>)>,
     status: String,
     snap: bool,
@@ -298,7 +300,7 @@ struct LinkedDraw {
 
 #[derive(Default)]
 struct ViewportGeometry {
-    document: Option<(u64, Shading, Option<PathBuf>)>,
+    document: Option<(u64, Shading, Option<PathBuf>, u64)>,
     inputs: Vec<MapEntity>,
 }
 
@@ -443,7 +445,10 @@ pub fn run(workspace: SharedWorkspace, network: Option<crate::network::Collabora
         ..default()
     })
     .add_systems(Startup, setup)
-    .add_systems(Update, (fill_color_swatches, materials::commit))
+    .add_systems(
+        Update,
+        (fill_color_swatches, materials::commit, materials::watch),
+    )
     .add_systems(Update, (selection::modifiers, selection::outlines))
     .add_systems(Update, scroll_sidebar)
     .add_systems(
@@ -4574,7 +4579,7 @@ fn rebuild_scene(
     }
     let project = preview_project.as_ref();
     let root = workspace.root().ok();
-    let document = (key.0, key.2, key.3.clone());
+    let document = (key.0, key.2, key.3.clone(), view.library);
     let same_context = geometry.document.as_ref() == Some(&document);
     let inputs: Vec<_> = baked_geometry(project).collect();
     let same_inputs = inputs.len() == geometry.inputs.len()

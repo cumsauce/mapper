@@ -1,9 +1,12 @@
 //! Modeler's materials, read from its library and baked for Mapper. A brush
 //! names one as `mat:<name>`; the graph itself is edited in Modeler.
 use crate::{EntityKind, Project, TerrainLayer, geometry::EvaluatedMesh};
-use modeler_material::{MatDoc, Samples, bake};
+use modeler_material::{MatDoc, Samples, bake, doc::sphere_preview};
+use scene_raster::Canvas;
+use serde_json::Value;
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, HashSet},
+    hash::{DefaultHasher, Hash, Hasher},
     path::{Path, PathBuf},
     sync::{Arc, Mutex, OnceLock},
     time::SystemTime,
@@ -25,29 +28,42 @@ pub struct Baked {
 }
 
 /// Library folders, nearest first: each `.modeler/materials` above the map,
-/// then the shared library.
+/// the shared library, then the other projects Modeler has saved into.
 fn folders(root: &Path) -> Vec<PathBuf> {
-    if let Some(data) = std::env::var_os("FRIENDSLOP_DATA_DIR").filter(|v| !v.is_empty()) {
-        return vec![PathBuf::from(data).join("friendslop/modeler/materials")];
+    let set = |name| std::env::var_os(name).filter(|v| !v.is_empty());
+    let overridden = set("FRIENDSLOP_DATA_DIR").map(PathBuf::from);
+    let mut found: Vec<PathBuf> = Vec::new();
+    if overridden.is_none() {
+        found.extend(root.ancestors().map(|dir| dir.join(".modeler/materials")));
     }
-    let mut found: Vec<PathBuf> = root
-        .ancestors()
-        .map(|dir| dir.join(".modeler/materials"))
-        .filter(|dir| dir.is_dir())
-        .collect();
-    if let Some(home) = std::env::var_os("HOME") {
+    let data = overridden.or_else(|| {
         let data = if cfg!(target_os = "macos") {
             "Library/Application Support"
         } else {
             ".local/share"
         };
-        found.push(
-            PathBuf::from(home)
-                .join(data)
-                .join("friendslop/modeler/materials"),
+        set("HOME").map(|home| PathBuf::from(home).join(data))
+    });
+    if let Some(data) = data {
+        let modeler = data.join("friendslop/modeler");
+        found.push(modeler.join("materials"));
+        found.extend(
+            projects(&modeler)
+                .into_iter()
+                .map(|project| project.join(".modeler/materials")),
         );
     }
+    let mut seen = HashSet::new();
+    found.retain(|dir| dir.is_dir() && seen.insert(dir.canonicalize().unwrap_or(dir.clone())));
     found
+}
+
+/// Modeler's list of the project folders its calls have named.
+fn projects(modeler: &Path) -> Vec<PathBuf> {
+    std::fs::read_to_string(modeler.join("projects.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
 }
 
 fn valid_name(name: &str) -> bool {
@@ -63,23 +79,119 @@ fn read(path: &Path) -> Option<MatDoc> {
         .filter(|doc| doc.domain == "tile")
 }
 
-/// The tiling materials a map can use, by name, with their tile size.
-pub fn list(root: &Path) -> Vec<(String, f32)> {
+/// A tiling material a map can use.
+pub struct Entry {
+    pub name: String,
+    /// Meters one repeat covers.
+    pub tile: f32,
+    /// The library folder it comes from.
+    pub folder: PathBuf,
+    /// What it was saved with, if anything.
+    pub description: String,
+    pub tags: Vec<String>,
+}
+
+/// The material files of the library folders, nearest first.
+fn files(root: &Path) -> impl Iterator<Item = (String, PathBuf)> {
+    folders(root).into_iter().flat_map(|folder| {
+        std::fs::read_dir(folder)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|entry| {
+                let path = entry.path();
+                let name = path.file_stem()?.to_str()?.to_owned();
+                (path.extension()? == "json" && valid_name(&name)).then_some((name, path))
+            })
+    })
+}
+
+/// The tiling materials a map can use, by name. The nearest folder wins.
+pub fn library(root: &Path) -> Vec<Entry> {
     let mut found = BTreeMap::new();
-    for folder in folders(root) {
-        for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
-            let path = entry.path();
-            let Some(name) = path.file_stem().and_then(|s| s.to_str()) else {
-                continue;
-            };
-            if path.extension().is_some_and(|e| e == "json") && valid_name(name) {
-                if let Some(doc) = read(&path) {
-                    found.entry(name.to_owned()).or_insert(doc.tile);
-                }
+    let mut indexes: HashMap<PathBuf, Value> = HashMap::new();
+    for (name, path) in files(root) {
+        if found.contains_key(&name) {
+            continue;
+        }
+        let (Some(doc), Some(folder)) = (read(&path), path.parent()) else {
+            continue;
+        };
+        let index = indexes.entry(folder.to_owned()).or_insert_with(|| {
+            std::fs::read_to_string(folder.join("catalog.json"))
+                .ok()
+                .and_then(|text| serde_json::from_str(&text).ok())
+                .unwrap_or_default()
+        });
+        let file = format!("{name}.json");
+        let saved = index["entries"]
+            .as_array()
+            .and_then(|all| all.iter().find(|entry| entry["file"] == file.as_str()));
+        found.insert(
+            name.clone(),
+            Entry {
+                name,
+                tile: doc.tile,
+                folder: folder.to_owned(),
+                description: saved
+                    .and_then(|entry| entry["description"].as_str())
+                    .unwrap_or_default()
+                    .to_owned(),
+                tags: saved
+                    .and_then(|entry| serde_json::from_value(entry["tags"].clone()).ok())
+                    .unwrap_or_default(),
+            },
+        );
+    }
+    found.into_values().collect()
+}
+
+/// Changes whenever a library material is saved, added or removed.
+pub fn stamp(root: &Path) -> u64 {
+    let mut all: Vec<_> = files(root)
+        .map(|(_, path)| {
+            let changed = path.metadata().and_then(|m| m.modified()).ok();
+            (path, changed)
+        })
+        .collect();
+    all.sort();
+    let mut hasher = DefaultHasher::new();
+    all.hash(&mut hasher);
+    hasher.finish()
+}
+
+const CELL: usize = 192;
+const LABEL: usize = 20;
+const COLUMNS: usize = 4;
+
+/// A PNG of lit spheres, one per named material, in reading order.
+pub fn sheet(root: &Path, names: &[String]) -> Result<Vec<u8>, String> {
+    let columns = names.len().clamp(1, COLUMNS);
+    let rows = names.len().div_ceil(columns).max(1);
+    let mut out = Canvas::new(columns * CELL, rows * (CELL + LABEL), [24, 24, 28, 255]);
+    for (index, name) in names.iter().enumerate() {
+        let (x, y) = (index % columns * CELL, index / columns * (CELL + LABEL));
+        let doc = files(root)
+            .filter(|(found, _)| found == name)
+            .find_map(|(_, path)| read(&path));
+        let baked = doc.and_then(|doc| {
+            let samples = Samples::tile(256, doc.tile);
+            let channels = bake(&doc.nodes, &doc.params, &samples, true).ok()?;
+            Some(sphere_preview(&doc, &channels, CELL, doc.tile * 2.))
+        });
+        if let Some(sphere) = &baked {
+            for row in 0..CELL {
+                let to = ((y + row) * out.w + x) * 4;
+                out.px[to..to + CELL * 4].copy_from_slice(&sphere.px[row * CELL * 4..][..CELL * 4]);
             }
         }
+        let label = match baked {
+            Some(_) => name.clone(),
+            None => format!("{name} (broken)"),
+        };
+        out.text(x + 4, y + CELL + 4, &label, 1);
     }
-    found.into_iter().collect()
+    out.to_png()
 }
 
 type Cache = HashMap<PathBuf, (SystemTime, Arc<Baked>)>;
@@ -485,7 +597,11 @@ mod tests {
                 "nodes":[{"type":"output","name":"out","base_color":"#ff0000"}]}"##,
         )
         .unwrap();
-        assert!(list(&root).contains(&("mapper-test-red".into(), 2.0)));
+        assert!(
+            super::library(&root)
+                .iter()
+                .any(|entry| entry.name == "mapper-test-red" && entry.tile == 2.0)
+        );
         let baked = load(&root, "mapper-test-red").unwrap();
         assert_eq!(&baked.base[..4], &[255, 0, 0, 255]);
         assert!(load(&root, "../secret").is_err());

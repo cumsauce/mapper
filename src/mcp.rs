@@ -209,6 +209,18 @@ struct Document {
 }
 
 #[derive(Deserialize, Serialize, JsonSchema)]
+struct ListMaterials {
+    /// Active document ID as returned by inspect_map.
+    doc: u64,
+    /// Keep materials whose name, description or tags contain this.
+    #[serde(default)]
+    query: Option<String>,
+    /// Draw the first 24 matches, left to right then down. Default true.
+    #[serde(default)]
+    thumbnails: Option<bool>,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 enum MapSectionAxis {
     X,
@@ -708,21 +720,51 @@ impl Server {
     }
 
     /// List the tiling materials saved in Modeler's library, as a brush or
-    /// terrain `material` value with the meters one repeat covers.
+    /// terrain `material` value with the meters one repeat covers, what it
+    /// was saved as and a picture of each on a sphere. Save a new one with
+    /// Modeler's `material_catalog` to make it appear here.
     #[tool]
     fn list_materials(
         &self,
-        Parameters(args): Parameters<Document>,
+        Parameters(args): Parameters<ListMaterials>,
     ) -> Result<CallToolResult, ErrorData> {
+        const MOST: usize = 24;
         let (_, _, root) = self.snapshot(args.doc)?;
-        let materials: Vec<_> =
-            mapper::material::list(root.as_deref().unwrap_or(std::path::Path::new(".")))
-                .into_iter()
-                .map(|(name, tile)| {
-                    json!({"material": format!("{}{name}", mapper::material::PREFIX), "tile_m": tile})
+        let root = root.unwrap_or_else(|| ".".into());
+        let query = args.query.unwrap_or_default().to_lowercase();
+        let mut found = mapper::material::library(&root);
+        found.retain(|entry| {
+            std::iter::once(&entry.name)
+                .chain(std::iter::once(&entry.description))
+                .chain(&entry.tags)
+                .any(|text| text.to_lowercase().contains(&query))
+        });
+        let materials: Vec<_> = found
+            .iter()
+            .map(|entry| {
+                json!({
+                    "material": format!("{}{}", mapper::material::PREFIX, entry.name),
+                    "tile_m": entry.tile,
+                    "description": entry.description,
+                    "tags": entry.tags,
+                    "folder": entry.folder,
                 })
-                .collect();
-        Ok(CallToolResult::structured(json!({"materials": materials})))
+            })
+            .collect();
+        let shown: Vec<String> = found
+            .iter()
+            .take(MOST)
+            .map(|entry| entry.name.clone())
+            .collect();
+        let mut content = Vec::new();
+        if args.thumbnails.unwrap_or(true) && !shown.is_empty() {
+            let png = mapper::material::sheet(&root, &shown).map_err(problem)?;
+            content.push(Content::image(STANDARD.encode(png), "image/png"));
+        }
+        let pictured = if content.is_empty() { 0 } else { shown.len() };
+        let mut result = CallToolResult::success(content);
+        result.structured_content = Some(json!({"materials": materials, "pictured": pictured}));
+        Ok(result)
     }
 
     /// List the glTF models in the map's folder with their size in meters, as

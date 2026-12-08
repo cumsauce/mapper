@@ -150,6 +150,18 @@ overrides both per face, for example
 `front` (+Z), `back`, `left` and `right` (+X). Export fails on a missing
 material.
 
+Author materials with Modeler's MCP (`material_ops`), then save each one with
+`material_catalog` `save`, giving a description and tags; unsaved working
+materials are not visible here. Mapper looks in `.modeler/materials` above the
+map, then the shared library, then the other projects Modeler has saved into.
+The first folder holding a name wins. An open window redraws within a second or
+so of a save.
+
+`list_materials` takes `doc`, an optional `query` (matched against name,
+description and tags) and `thumbnails` (default true). It returns each
+material's value, tile size, description, tags and folder, with a sheet picturing
+the first `pictured` of them on spheres, left to right then down.
+
 ## Brush shapes and cuts
 
 A brush's `shape` is fitted into its `size`: `{"type":"box"}` (default),
@@ -196,7 +208,6 @@ soften, plus the layers and weight maps in that material's
 everything, and channel `n` of the weight maps blends layer `n + 1` over those
 before it.
 
-`list_materials` returns the library's materials and their tile sizes.
 `view_map` with `"textures": true` draws materials and paint with normal,
 roughness, metallic and emissive maps under a fixed sun and sky. It has no
 shadows or reflections of the scene.
