@@ -216,6 +216,94 @@ shadows or reflections of the scene.
 {"op":"terrain_sculpt","id":"ground","mode":"raise","at":[4,2],"radius":6,"amount":1.5}
 ```
 
+## Cities: reusable blocks, roads and buildings
+
+These are authored entities that generate geometry. Editing one regenerates it,
+in an open window too. Call `describe_op` with `instance`, `road`, `road_node`
+or `building` for every field.
+
+**Reusable blocks.** Build a master once, off to the side, and `group` it. Then
+`{"op":"prefab_place","id":"lamp-1","prefab":"lamp","at":[4,0,2],"yaw":0}`
+places a live copy (an `instance`); editing the master changes every copy.
+Brushes, meshes, models, lights, colliders and other instances are copied, and
+cuts stay inside the copy.
+
+**Roads.** `shape_map` `road` adds a road through world points:
+
+```json
+{"op":"road","id":"main","preset":"avenue","points":[[-100,0,0],[0,0,0],[80,0,60]],
+ "radius":40,"furniture":[{"prefab":"lamp","spacing":18,"offset":0.5}]}
+```
+
+- Presets: `alley`, `street`, `avenue`, `boulevard`, `highway`, `dirt` and
+  `track` (one lane of dirt). `profile` overrides any field: 1 to 12 lanes of
+  1 to 10 m, parking, bike lanes, median, sidewalk. Traffic keeps right.
+- Lane lines, arrows, stop lines and crosswalks are baked into the road's
+  textures. A road whose `asphalt` is an image file gets no markings; use a
+  `#RRGGBB` color or a `mat:` library material.
+- `profile.weather` (0 to 1, default 0.4) ages roads and intersections: tyre
+  marks, oil, dust, cracks, repairs and faded paint. `wear` fades paint alone,
+  `grain` mottles, `ruts` presses wheel tracks and `shoulder` adds a ragged
+  soft verge (run `road_conform` so the ground meets it). A building's
+  `facade.weather` (default 0.35) adds grime and rain streaks.
+- `profile.bank` tilts the road into its curves by up to that many degrees.
+- `profile.signal_prefab` and `sign_prefab` stand your own group at each
+  approach in place of the plain signal or stop sign, facing local +Z towards
+  arriving traffic.
+- Roads join what they cross or end on within `snap` meters, splitting existing
+  roads. Roads 3 m or more apart in height pass over each other, on piers where
+  they stand over terrain. A road does not intersect itself.
+- Each middle point becomes a straight, clothoid (`spiral` meters), arc
+  (`radius`), clothoid, straight curve. Heights run in straight grades rounded
+  by parabolas and are level through intersections.
+- Intersections, curb returns, sidewalks, lane lines, stop lines and crosswalks
+  are generated. Move a `road_node` to move its roads.
+- `{"op":"road_conform","terrain":"ground"}` levels terrain to the roads. Run it
+  again after changing them.
+- `furniture` repeats a prefab or glTF along one or both sides; local +Z faces
+  the road.
+
+`inspect_roads` reports lengths, tightest curves, steepest grades, problems,
+lane count and the **blocks** the roads enclose. A block's `corners` are world
+`[x, z]` points inside the sidewalks.
+
+**Stunts.** Put a `stunt` entity with `piece.shape` of `kicker` (`width`,
+`length`, `height`), `loop` (`width`, `radius`, `shift`), `corkscrew` (`width`,
+`length`, `radius`, `turns`) or `half_pipe` (`length`, `radius`, `flat`). Each
+starts at the entity's origin heading +Z; move and turn it to meet a road. They
+get collision. Whether a car makes the loop depends on the game's physics.
+
+**Buildings.** Put a `building` with a `footprint` of local `[x, z]` corners.
+`facade` sets floors and heights, window bays, shopfront, parapet and materials;
+`window_prefab` places a group in every upper window.
+
+**Intersections.** `{"op":"road_junction","at":[0,0],"control":"signals"}` sets
+the nearest `road_node` (or give `node`) to `none`, `signals`, `stop` or
+`roundabout` (`island_radius`, default 8). Signals and stop signs are generated
+as simple placeholder geometry. `profile.turn_lane` is a turn lane's length
+before each intersection: left turns from a median of 2.5 m or more, else right
+turns from parking. Boulevards have 30 m by default.
+
+**Interchanges and ramps.** Cross a highway with a road at least 3 m higher or
+lower, then `{"op":"road_interchange","id":"ic","highway":"hw-1","cross":
+"over-1","reach":150,"spread":40}` adds the four ramps of a diamond. Both IDs
+are single road segments that actually cross. Lengthen `reach` if the ramps are
+too steep. One ramp is a `road` entity with `merge` (`at`, `exit`, `lane`,
+`taper`), starting at a `road_node` and ending alongside the road at `at`.
+
+**Routing over terrain.** `{"op":"road_route","id":"pass","terrain":"ground",
+"from":[-90,0],"to":[90,0],"max_grade":0.08,"water":0}` finds a way that keeps
+the grade down, goes round water and favors existing roads, then draws it. Run
+`road_conform` afterwards, and check `max_grade_percent` in `inspect_roads`:
+curve easing can make it slightly steeper than asked.
+
+Export writes the generated geometry, plus `NAME.lanes.json`: lane center lines,
+`next` links, each crossing path's `turn`, `beside` for turn lanes and ramp
+lanes (which a game merges into or out of), and `signals` with the two phases of
+road IDs at each signalled node. Signal timing is the game's. Roads and
+buildings and stunts are written to the collision file without authored
+colliders; brushes and prefabs still need colliders.
+
 ## Working in an open editor
 
 Open a map in Mapper and agents on the same machine work in it: `mapper --mcp`

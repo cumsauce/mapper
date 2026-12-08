@@ -1,4 +1,5 @@
 //! Authoritative, renderer-independent Mapper project and editing model.
+pub mod city;
 pub mod collab;
 pub mod definitions;
 pub mod diagnostics;
@@ -94,6 +95,56 @@ pub enum EntityKind {
     },
     Marker {
         category: String,
+    },
+    /// A jump, loop, corkscrew or half-pipe, solid in a game.
+    Stunt {
+        piece: city::Stunt,
+    },
+    /// A live copy of the entities in the group `prefab`, moved by this
+    /// entity's transform about `pivot`. Editing the group changes every copy.
+    Instance {
+        prefab: String,
+        /// The group's origin; its bottom center when absent.
+        #[serde(default)]
+        pivot: Option<[f32; 3]>,
+    },
+    /// Where roads end and meet, at the entity's position.
+    RoadNode {
+        /// Curb radius here, in place of the roads' own.
+        #[serde(default)]
+        corner_radius: Option<f32>,
+        #[serde(default)]
+        control: city::Control,
+        /// Radius of a roundabout's central island. Default 8.
+        #[serde(default)]
+        island_radius: Option<f32>,
+    },
+    /// A road between two road_node entities. Its transform is unused.
+    Road {
+        from: EntityId,
+        to: EntityId,
+        /// World points of intersection of the straights, in order. The axis
+        /// rounds each and takes its height.
+        #[serde(default)]
+        via: Vec<[f32; 3]>,
+        profile: city::RoadProfile,
+        /// Curve radius wanted at each point.
+        radius: f32,
+        /// Length of the clothoid easing into and out of each curve.
+        #[serde(default)]
+        spiral: f32,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        furniture: Vec<city::Furniture>,
+        /// Makes this a one-way ramp from `from` into the side of another
+        /// road; `to` then names that road.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        merge: Option<city::Merge>,
+    },
+    /// A building standing on its footprint of local `[x, z]` corners.
+    Building {
+        footprint: Vec<[f32; 2]>,
+        #[serde(default)]
+        facade: city::Facade,
     },
 }
 /// The solid a brush fills its `size` with. Cylinders and cones stand along
@@ -673,6 +724,9 @@ fn validate_entity(e: &Entity) -> Result<(), Error> {
             ));
         }
     }
+    if let Some(problem) = city_problem(e) {
+        return Err(Error::Invalid(format!("{}: {problem}", e.id)));
+    }
     if let EntityKind::Terrain {
         width,
         depth,
@@ -749,6 +803,59 @@ fn validate_entity(e: &Entity) -> Result<(), Error> {
         }
     }
     Ok(())
+}
+fn city_problem(e: &Entity) -> Option<&'static str> {
+    let finite = |v: &[f32]| v.iter().all(|v| v.is_finite());
+    let ok = match &e.kind {
+        EntityKind::Instance { prefab, pivot } => {
+            let [x, y, z] = e.transform.scale;
+            return (prefab.is_empty()
+                || x <= 0.
+                || x != y
+                || x != z
+                || !pivot.iter().all(|p| finite(p)))
+            .then_some("an instance needs a prefab group name and an even, positive scale");
+        }
+        EntityKind::Stunt { piece } => piece.is_valid(),
+        EntityKind::RoadNode {
+            corner_radius,
+            island_radius,
+            ..
+        } => {
+            finite(&e.transform.translation)
+                && island_radius.is_none_or(|r| (2. ..=100.).contains(&r))
+                && corner_radius.is_none_or(|r| (0. ..=50.).contains(&r))
+        }
+        EntityKind::Road {
+            via,
+            profile,
+            radius,
+            spiral,
+            furniture,
+            merge,
+            ..
+        } => {
+            merge.as_ref().is_none_or(|m| {
+                finite(&m.at) && (0. ..=1000.).contains(&m.lane) && (1. ..=500.).contains(&m.taper)
+            }) && via.len() <= 200
+                && via.iter().all(|p| finite(p))
+                && profile.is_valid()
+                && (0.5..=10_000.).contains(radius)
+                && (0. ..=500.).contains(spiral)
+                && furniture.iter().all(|f| {
+                    f.spacing >= 0.5
+                        && finite(&[f.spacing, f.offset, f.yaw])
+                        && (f.prefab.is_some() != f.asset.is_some())
+                })
+        }
+        EntityKind::Building { footprint, facade } => {
+            (3..=200).contains(&footprint.len())
+                && footprint.iter().all(|p| finite(p))
+                && facade.is_valid()
+        }
+        _ => true,
+    };
+    (!ok).then_some("road or building values are out of range; see describe_op")
 }
 #[derive(Debug)]
 pub enum Error {

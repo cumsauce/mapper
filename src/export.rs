@@ -469,6 +469,10 @@ fn prepare_project(
         Ok(s)
     };
     let evaluated = crate::geometry::evaluate(project).map_err(|e| e.to_string())?;
+    // Blocks, roads and buildings export as what they are made of.
+    let authored = project;
+    let (lowered, _) = crate::city::lower(project);
+    let project = lowered.as_ref();
     let mut outputs: Vec<(String, Vec<u8>)> = Vec::new();
     let mut scene = Scene {
         world: Some(project.world.clone()),
@@ -546,6 +550,11 @@ fn prepare_project(
                     range: *range,
                 }),
             ),
+            crate::EntityKind::Instance { .. }
+            | crate::EntityKind::RoadNode { .. }
+            | crate::EntityKind::Road { .. }
+            | crate::EntityKind::Building { .. }
+            | crate::EntityKind::Stunt { .. } => continue,
             crate::EntityKind::Brush { .. }
             | crate::EntityKind::MeshPatch { .. }
             | crate::EntityKind::Terrain { .. }
@@ -592,7 +601,7 @@ fn prepare_project(
         let name = relative(&format!("{stem}.mapper.glb"))?;
         outputs.push((
             name.clone(),
-            encode_glb(project, &evaluated.meshes, &project_root)?,
+            encode_glb(authored, &evaluated.meshes, &project_root)?,
         ));
         scene.entities.push(Entity {
             name: format!("{stem}_ground"),
@@ -628,7 +637,17 @@ fn prepare_project(
             });
         }
     }
-    let collision = encode_collision(project)?;
+    // Drivable lanes for traffic and navigation.
+    let network = crate::city::road::Network::new(authored);
+    let lanes = network.lanes();
+    if !lanes.is_empty() {
+        outputs.push((
+            relative(&format!("{stem}.lanes.json"))?,
+            serde_json::to_vec(&serde_json::json!({"lanes": lanes, "signals": network.signals()}))
+                .map_err(|e| e.to_string())?,
+        ));
+    }
+    let collision = encode_collision(project, &built_solids(authored, &evaluated.meshes))?;
     let has_collision = collision.is_some();
     if let Some(bytes) = collision {
         let name = relative(&format!("{stem}.collision"))?;
@@ -817,6 +836,15 @@ fn baked_uvs(
     }
 }
 
+/// A road surface's identity is its whole recipe, too long to name it by.
+fn material_name(identity: &str) -> &str {
+    if identity.starts_with(crate::city::paint::NAME) {
+        "road surface"
+    } else {
+        identity
+    }
+}
+
 fn encode_glb(
     project: &crate::Project,
     meshes: &[crate::geometry::EvaluatedMesh],
@@ -912,8 +940,7 @@ fn encode_glb(
                     textures.push(json!({"source":source}));
                     json!({"index":textures.len() - 1,"texCoord":0})
                 };
-                let mut entry =
-                    json!({"name":identity.as_deref().unwrap_or("default"),"alphaMode":"OPAQUE"});
+                let mut entry = json!({"name":identity.as_deref().map(material_name).unwrap_or("default"),"alphaMode":"OPAQUE"});
                 let mut pbr = json!({"baseColorFactor":[1., 1., 1., 1.],"metallicFactor":0.0,"roughnessFactor":0.8});
                 let surface = crate::material::surface(project, mesh, project_root)?;
                 // Generic viewers see a painted terrain as one baked picture;
@@ -958,7 +985,7 @@ fn encode_glb(
                     }});
                 }
                 if let Some(baked) = baked {
-                    let name = identity.as_deref().unwrap_or("material");
+                    let name = identity.as_deref().map(material_name).unwrap_or("material");
                     let png =
                         |pixels: &[u8]| scene_raster::encode_png(baked.size, baked.size, pixels);
                     pbr["metallicFactor"] = json!(1.0);
@@ -1120,9 +1147,35 @@ fn encode_heights(
     bytes.resize(bytes.len() + heights.len(), 0);
     Ok(bytes)
 }
-fn encode_collision(project: &crate::Project) -> Result<Option<Vec<u8>>, String> {
+/// Roads, buildings and stunt pieces are solid without authored colliders.
+fn built_solids<'a>(
+    project: &crate::Project,
+    meshes: &'a [crate::geometry::EvaluatedMesh],
+) -> Vec<&'a crate::geometry::EvaluatedMesh> {
+    use crate::EntityKind::{Building, Road, RoadNode, Stunt};
+    meshes
+        .iter()
+        .filter(|mesh| {
+            let kind = project.entities.get(&mesh.entity_id).map(|e| &e.kind);
+            matches!(
+                kind,
+                Some(Road { .. } | RoadNode { .. } | Building { .. } | Stunt { .. })
+            )
+        })
+        .collect()
+}
+
+fn encode_collision(
+    project: &crate::Project,
+    solids: &[&crate::geometry::EvaluatedMesh],
+) -> Result<Option<Vec<u8>>, String> {
     let mut vertices = Vec::<[f32; 3]>::new();
     let mut indices = Vec::<u32>::new();
+    for mesh in solids {
+        let base = u32::try_from(vertices.len()).map_err(|_| "too many collision vertices")?;
+        vertices.extend(&mesh.positions);
+        indices.extend(mesh.indices.iter().map(|i| base + i));
+    }
     for entity in project.entities.values().filter(|e| !e.hidden) {
         let crate::EntityKind::Collider { shape } = &entity.kind else {
             continue;
@@ -1178,7 +1231,7 @@ mod tests {
         entity.transform.scale = [1., 2., -1.];
         let geometry = collider_geometry(&entity, &capsule)?;
         project.entities.insert(entity.id.clone(), entity);
-        let data = encode_collision(&project)?.ok_or("missing collision data")?;
+        let data = encode_collision(&project, &[])?.ok_or("missing collision data")?;
         let mut expected = Vec::new();
         expected.extend_from_slice(b"MCL1");
         expected.extend_from_slice(&(geometry.vertices.len() as u32).to_le_bytes());

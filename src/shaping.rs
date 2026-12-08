@@ -156,6 +156,89 @@ pub enum ShapeOp {
         from: String,
         to: String,
     },
+    /// Add a road through world points, joining the roads and intersections
+    /// it crosses or ends on. Curves round the middle points.
+    Road {
+        id: String,
+        points: Vec<[f32; 3]>,
+        /// `alley`, `street` (default), `avenue`, `boulevard` or `highway`.
+        #[serde(default)]
+        preset: Option<String>,
+        /// Road profile fields to change from the preset.
+        #[serde(default)]
+        profile: Option<serde_json::Map<String, serde_json::Value>>,
+        /// Curve radius at the middle points. Default 30.
+        #[serde(default)]
+        radius: Option<f32>,
+        /// Clothoid length easing each curve. Default 12.
+        #[serde(default)]
+        spiral: Option<f32>,
+        #[serde(default)]
+        furniture: Vec<crate::city::Furniture>,
+        /// Join what lies this many meters away. Default 3.
+        #[serde(default)]
+        snap: Option<f32>,
+        /// Take the points' heights from the terrain.
+        #[serde(default)]
+        drape: bool,
+    },
+    /// Set how an intersection is governed.
+    RoadJunction {
+        /// A road_node ID, or give `at`.
+        #[serde(default)]
+        node: Option<String>,
+        /// World `[x, z]` nearest the intersection.
+        #[serde(default)]
+        at: Option<[f32; 2]>,
+        control: crate::city::Control,
+        #[serde(default)]
+        island_radius: Option<f32>,
+        #[serde(default)]
+        corner_radius: Option<f32>,
+    },
+    /// A diamond interchange where `cross` passes over or under `highway`.
+    RoadInterchange {
+        id: String,
+        highway: String,
+        cross: String,
+        /// Meters along the highway from the crossing to each ramp's merge.
+        #[serde(default)]
+        reach: Option<f32>,
+        /// Meters along the cross road to where the ramps meet it.
+        #[serde(default)]
+        spread: Option<f32>,
+    },
+    /// Find a way over a terrain that keeps the grade down, and build it.
+    RoadRoute {
+        id: String,
+        terrain: String,
+        /// World `[x, z]`.
+        from: [f32; 2],
+        to: [f32; 2],
+        #[serde(default)]
+        preset: Option<String>,
+        /// Steepest rise over run. Default 0.1.
+        #[serde(default)]
+        max_grade: Option<f32>,
+        /// Ground below this height is water to go around.
+        #[serde(default)]
+        water: Option<f32>,
+    },
+    /// Level a terrain under the roads, easing back over `margin` meters.
+    RoadConform {
+        terrain: String,
+        #[serde(default)]
+        margin: Option<f32>,
+    },
+    /// Place a live copy of a group standing at a point.
+    PrefabPlace {
+        id: String,
+        prefab: String,
+        at: [f32; 3],
+        /// Turn about Y in radians.
+        #[serde(default)]
+        yaw: f32,
+    },
     /// Stand entities on the surface under their origin, resting their lowest
     /// point on it. Cuts follow their brush.
     Drop {
@@ -925,6 +1008,149 @@ fn run(project: &mut Project, op: &ShapeOp, touched: &mut BTreeSet<String>) -> R
                 entity(project, id)?.group = group.clone();
                 touched.insert(id.clone());
             }
+        }
+        ShapeOp::Road {
+            id,
+            points,
+            preset,
+            profile,
+            radius,
+            spiral,
+            furniture,
+            snap,
+            drape,
+        } => {
+            let name = preset.as_deref().unwrap_or("street");
+            let base = crate::city::RoadProfile::preset(name)
+                .ok_or_else(|| format!("no road preset `{name}`"))?;
+            let mut value = serde_json::to_value(base).map_err(|e| e.to_string())?;
+            for (key, set) in profile.iter().flatten() {
+                value[key] = set.clone();
+            }
+            let drawn = crate::city::edit::Drawn {
+                id,
+                points,
+                profile: serde_json::from_value(value).map_err(|e| format!("profile: {e}"))?,
+                radius: radius.unwrap_or(30.),
+                spiral: spiral.unwrap_or(12.),
+                furniture,
+                snap: snap.unwrap_or(3.),
+                drape: *drape,
+            };
+            touched.extend(crate::city::edit::draw_road(project, drawn)?);
+        }
+        ShapeOp::RoadJunction {
+            node,
+            at,
+            control,
+            island_radius,
+            corner_radius,
+        } => {
+            let id = match (node, at) {
+                (Some(id), _) => id.clone(),
+                (None, Some([x, z])) => project
+                    .entities
+                    .values()
+                    .filter(|e| matches!(e.kind, EntityKind::RoadNode { .. }))
+                    .min_by(|a, b| {
+                        let far = |e: &Entity| {
+                            let t = e.transform.translation;
+                            (t[0] - x).hypot(t[2] - z)
+                        };
+                        far(a).total_cmp(&far(b))
+                    })
+                    .map(|e| e.id.clone())
+                    .ok_or("there are no intersections")?,
+                (None, None) => return Err("give node or at".into()),
+            };
+            let EntityKind::RoadNode {
+                control: own,
+                island_radius: island,
+                corner_radius: corner,
+            } = &mut entity(project, &id)?.kind
+            else {
+                return Err(format!("`{id}` is not a road_node"));
+            };
+            *own = *control;
+            *island = island_radius.or(*island);
+            *corner = corner_radius.or(*corner);
+            touched.insert(id);
+        }
+        ShapeOp::RoadInterchange {
+            id,
+            highway,
+            cross,
+            reach,
+            spread,
+        } => {
+            touched.extend(crate::city::edit::interchange(
+                project,
+                id,
+                highway,
+                cross,
+                reach.unwrap_or(150.),
+                spread.unwrap_or(40.),
+            )?);
+        }
+        ShapeOp::RoadRoute {
+            id,
+            terrain,
+            from,
+            to,
+            preset,
+            max_grade,
+            water,
+        } => {
+            let name = preset.as_deref().unwrap_or("street");
+            let profile = crate::city::RoadProfile::preset(name)
+                .ok_or_else(|| format!("no road preset `{name}`"))?;
+            let points = crate::city::route::find(
+                project,
+                terrain,
+                *from,
+                *to,
+                max_grade.unwrap_or(0.1),
+                *water,
+            )?;
+            let drawn = crate::city::edit::Drawn {
+                id,
+                points: &points,
+                profile,
+                radius: 25.,
+                spiral: 10.,
+                furniture: &[],
+                snap: 3.,
+                drape: false,
+            };
+            touched.extend(crate::city::edit::draw_road(project, drawn)?);
+        }
+        ShapeOp::RoadConform { terrain, margin } => {
+            crate::city::edit::conform(project, terrain, margin.unwrap_or(6.))?;
+            touched.insert(terrain.clone());
+        }
+        ShapeOp::PrefabPlace {
+            id,
+            prefab,
+            at,
+            yaw,
+        } => {
+            if project.entities.contains_key(id) {
+                return Err(format!("`{id}` is already in use"));
+            }
+            let pivot = crate::city::pivot(project, prefab)
+                .ok_or_else(|| format!("no group `{prefab}`"))?;
+            let mut copy = Entity::new(
+                id.clone(),
+                prefab.clone(),
+                EntityKind::Instance {
+                    prefab: prefab.clone(),
+                    pivot: Some(pivot),
+                },
+            );
+            copy.transform.translation = *at;
+            copy.transform.rotation[1] = *yaw;
+            project.entities.insert(id.clone(), copy);
+            touched.insert(id.clone());
         }
         ShapeOp::RenameGroup { from, to } => {
             let mut found = false;

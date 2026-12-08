@@ -81,19 +81,32 @@ impl<'a> Geometry<'a> {
             surfaces: vec![],
             unavailable: vec![],
         };
-        for entity in project.entities.values().filter(|e| {
-            !e.hidden
-                && selected
-                    .as_ref()
-                    .is_none_or(|ids| ids.contains(e.id.as_str()))
-        }) {
-            let id = entity.id.as_str();
-            if let Some(mesh) = meshes.remove(id) {
+        // Generated blocks, roads and buildings, under their authored IDs.
+        let wanted = |id: &str| selected.as_ref().is_none_or(|ids| ids.contains(id));
+        for entity in project
+            .entities
+            .values()
+            .filter(|e| !e.hidden && wanted(&e.id))
+        {
+            if let Some(mesh) = meshes.remove(entity.id.as_str()) {
                 geometry.surfaces.push(Surface {
-                    id,
+                    id: &entity.id,
                     source: SurfaceSource::MapGeometry,
                     mesh,
                 });
+            }
+        }
+        let (lowered, _) = crate::city::lower(project);
+        for entity in lowered.entities.values().filter(|e| !e.hidden) {
+            let Some((id, _)) = project.entities.get_key_value(&entity.id).or_else(|| {
+                project
+                    .entities
+                    .get_key_value(crate::city::owner(&entity.id))
+            }) else {
+                continue;
+            };
+            let id = id.as_str();
+            if !wanted(id) {
                 continue;
             }
             match &entity.kind {
@@ -143,6 +156,8 @@ impl<'a> Geometry<'a> {
                 _ => {}
             }
         }
+        // Authored order, whichever pass a surface came from.
+        geometry.surfaces.sort_by(|a, b| a.id.cmp(b.id));
         Ok(geometry)
     }
 

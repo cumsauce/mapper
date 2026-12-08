@@ -193,6 +193,29 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
 - Open: a `mat:` name found only through another project depends on this
   machine's Modeler setup, and material files are not sent to collaborators.
 
+## City tools (December 8, 2026)
+
+- Prefab instances, a road network (`shape_map` `road`, `road_conform`,
+  `inspect_roads`) and generated buildings, in `src/city`. They lower into plain
+  mesh patches, models and lights, so views, the window and export share them.
+- Checked headless: unit tests in `src/city/tests.rs`, and a test city built
+  through MCP, viewed, saved and exported.
+- Not checked on screen in the editor window, and the exported scene was not
+  loaded in a game. There is no editor UI for these yet.
+- Added after: collision export for roads and buildings, signals, stop signs,
+  roundabouts, turn lanes, slip-lane ramps and diamond interchanges
+  (`road_junction`, `road_interchange`) and terrain routing (`road_route`).
+  Checked by unit tests and headless renders.
+- Open: a crossing found on a curve's straight-line points can shift the curve
+  when it splits. Stubs shorter than their intersections draw badly (warned).
+  Roundabouts are single-lane in the lane graph. Ramps assume a host without
+  sidewalks. Only diamond interchanges are generated.
+- Then: markings baked into road textures (`road:` materials, `city/paint.rs`),
+  dirt roads, banking, stunt pieces and weathering. Checked by unit tests and
+  headless renders; stunts were not driven in a game.
+- **Wanted later:** editor UI for drawing and editing roads by hand. Design it
+  in the HTML first (`../modeler/design/mapper/index.html`), then build it.
+
 ## Open friction from that trial
 
 - Subtract `targets` are set through MCP; the desktop Inspector has no control.

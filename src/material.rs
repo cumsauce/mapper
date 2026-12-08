@@ -478,9 +478,14 @@ pub fn surface(
         )
         .map(|splat| Some(Surface::Blend(Box::new(splat))));
     }
-    mesh.material
-        .as_deref()
-        .and_then(|material| material.strip_prefix(PREFIX))
+    let Some(material) = mesh.material.as_deref() else {
+        return Ok(None);
+    };
+    if let Some(sheet) = material.strip_prefix(crate::city::paint::NAME) {
+        return crate::city::paint::load(root, sheet).map(|baked| Some(Surface::One(baked)));
+    }
+    material
+        .strip_prefix(PREFIX)
         .map(|name| load(root, name).map(Surface::One))
         .transpose()
 }

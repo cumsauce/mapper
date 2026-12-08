@@ -1,0 +1,349 @@
+use super::{edit, road::Axis, road::Network, *};
+use crate::{BrushOperation, Command, Editor, geometry::evaluate, shaping};
+use serde_json::{Value, json};
+
+fn shape(editor: &mut Editor, ops: Value) {
+    let ops: Vec<shaping::ShapeOp> = serde_json::from_value(ops).unwrap();
+    let commands = shaping::apply(&editor.project, &ops).unwrap();
+    editor.apply(commands).unwrap();
+}
+
+fn roads(ops: Value) -> Editor {
+    let mut editor = Editor::new(Project::new("city")).unwrap();
+    shape(&mut editor, ops);
+    editor
+}
+
+fn road(id: &str, points: Value) -> Value {
+    json!({"op": "road", "id": id, "points": points})
+}
+
+#[test]
+fn a_curve_eases_between_its_straights() {
+    let axis = Axis::new(&[[0., 0.], [100., 0.], [100., 100.]], 30., 15.);
+    let end = axis.stations.last().unwrap();
+    assert!((end.p[0] - 100.).abs() < 0.05 && (end.p[1] - 100.).abs() < 0.05);
+    assert!(end.d[1] > 0.999);
+    assert_eq!(axis.min_radius, 30.);
+    // The clothoid corner meets the outgoing straight without a jog.
+    assert!(
+        axis.stations
+            .iter()
+            .filter(|s| s.p[1] > 50.)
+            .all(|s| (s.p[0] - 100.).abs() < 0.05)
+    );
+    // Heading changes gradually everywhere.
+    for w in axis.stations.windows(2) {
+        let turn = draw::cross(w[0].d, w[1].d).abs();
+        assert!(turn < 0.2, "{turn}");
+    }
+}
+
+#[test]
+fn crossing_roads_share_an_intersection() {
+    let editor = roads(json!([
+        road("a", json!([[-50, 0, 0], [50, 0, 0]])),
+        road("b", json!([[0, 0, -50], [0, 0, 50]])),
+    ]));
+    let network = Network::new(&editor.project);
+    assert_eq!(network.roads.len(), 4);
+    assert_eq!(network.nodes.len(), 5);
+    assert!(network.nodes.values().any(|n| n.degree() == 4));
+    assert!(network.warnings.is_empty(), "{:?}", network.warnings);
+    // Street half width 5.4 plus a 5 m curb return.
+    for r in &network.roads {
+        let cut = r.setback[0].max(r.setback[1]);
+        assert!((cut - 10.4).abs() < 0.01, "{cut}");
+    }
+    // Every way in turns three ways out.
+    let lanes = network.lanes();
+    assert_eq!(lanes.iter().filter(|l| l.next.len() == 3).count(), 4);
+    assert!(!evaluate(&editor.project).unwrap().meshes.is_empty());
+}
+
+#[test]
+fn a_high_road_passes_over() {
+    let editor = roads(json!([
+        road("a", json!([[-50, 0, 0], [50, 0, 0]])),
+        road("b", json!([[0, 6, -50], [0, 6, 50]])),
+    ]));
+    assert_eq!(Network::new(&editor.project).roads.len(), 2);
+}
+
+#[test]
+fn roads_enclose_blocks() {
+    let editor = roads(json!([
+        road("n", json!([[-60, 0, -40], [60, 0, -40]])),
+        road("s", json!([[-60, 0, 40], [60, 0, 40]])),
+        road("w", json!([[-40, 0, -60], [-40, 0, 60]])),
+        road("e", json!([[40, 0, -60], [40, 0, 60]])),
+    ]));
+    let blocks = edit::blocks(&editor.project);
+    assert_eq!(blocks.len(), 1);
+    // 80 m square less the half width and sidewalk of each side.
+    let side = 80. - 2. * (5.4 + 2.5);
+    assert!((blocks[0].area_m2 - side * side).abs() < 1.);
+}
+
+#[test]
+fn prefab_copies_follow_their_master() {
+    let mut editor = Editor::new(Project::new("p")).unwrap();
+    let mut master = Entity::new(
+        "box",
+        "box",
+        EntityKind::Brush {
+            operation: BrushOperation::Add,
+            size: [2., 1., 1.],
+            material: None,
+            targets: vec![],
+            mapping: Default::default(),
+            faces: Default::default(),
+            shape: Default::default(),
+        },
+    );
+    master.group = Some("kit".into());
+    master.transform.translation = [10., 0.5, 0.];
+    editor
+        .apply(vec![Command::Put {
+            entity: master.clone(),
+        }])
+        .unwrap();
+    shape(
+        &mut editor,
+        json!([{"op": "prefab_place", "id": "copy", "prefab": "kit", "at": [0, 0, 20],
+                "yaw": std::f32::consts::FRAC_PI_2}]),
+    );
+    let extent = |editor: &Editor| {
+        let scene = evaluate(&editor.project).unwrap();
+        let mesh = scene.meshes.iter().find(|m| m.entity_id == "copy").unwrap();
+        std::array::from_fn::<_, 3, _>(|i| {
+            let axis = mesh.positions.iter().map(|p| p[i]);
+            axis.clone().fold(f32::MIN, f32::max) - axis.fold(f32::MAX, f32::min)
+        })
+    };
+    let turned = extent(&editor);
+    assert!((turned[0] - 1.).abs() < 1e-3 && (turned[2] - 2.).abs() < 1e-3);
+    if let EntityKind::Brush { size, .. } = &mut master.kind {
+        size[1] = 3.;
+    }
+    master.revision = editor.project.entities["box"].revision;
+    editor.apply(vec![Command::Put { entity: master }]).unwrap();
+    assert!((extent(&editor)[1] - 3.).abs() < 1e-3);
+}
+
+#[test]
+fn composed_turns_match_turning_twice() {
+    let outer = Transform {
+        translation: [1., 2., 3.],
+        rotation: [0.4, 0.9, -0.3],
+        scale: [2.; 3],
+    };
+    let child = Transform {
+        translation: [0.5, 0., 1.],
+        rotation: [-0.7, 0.2, 1.1],
+        scale: [1.; 3],
+    };
+    let both = compose(&outer, [0.; 3], &child);
+    let p = [0.3, -0.8, 0.6];
+    let once = transformed(p, &both);
+    let twice = transformed(transformed(p, &child), &outer);
+    for i in 0..3 {
+        assert!((once[i] - twice[i]).abs() < 1e-4, "{once:?} {twice:?}");
+    }
+}
+
+#[test]
+fn a_building_has_floors_and_a_roof() {
+    let mut editor = Editor::new(Project::new("b")).unwrap();
+    let building = Entity::new(
+        "tower",
+        "tower",
+        EntityKind::Building {
+            footprint: vec![
+                [0., 0.],
+                [12., 0.],
+                [12., 6.],
+                [6., 6.],
+                [6., 12.],
+                [0., 12.],
+            ],
+            facade: Facade {
+                floors: 3,
+                ..Default::default()
+            },
+        },
+    );
+    editor
+        .apply(vec![Command::Put { entity: building }])
+        .unwrap();
+    let scene = evaluate(&editor.project).unwrap();
+    assert!(scene.meshes.iter().all(|m| m.entity_id == "tower"));
+    let top = scene
+        .meshes
+        .iter()
+        .flat_map(|m| &m.positions)
+        .map(|p| p[1])
+        .fold(0., f32::max);
+    assert!((top - (4. + 2. * 3.2 + 0.8)).abs() < 1e-3);
+}
+
+#[test]
+fn a_roundabout_turns_traffic_one_way() {
+    let editor = roads(json!([
+        road("a", json!([[-60, 0, 0], [60, 0, 0]])),
+        road("b", json!([[0, 0, -60], [0, 0, 60]])),
+        {"op": "road_junction", "at": [0, 0], "control": "roundabout"},
+    ]));
+    let network = Network::new(&editor.project);
+    assert!(network.warnings.is_empty(), "{:?}", network.warnings);
+    // Every path across turns the same way round the island.
+    for lane in network.lanes().iter().filter(|l| l.turn.is_some()) {
+        let inner = &lane.points[1..lane.points.len() - 1];
+        for w in inner.windows(2) {
+            assert!(
+                w[0][0] * w[1][2] - w[0][2] * w[1][0] < 0.,
+                "{:?}",
+                lane.points
+            );
+        }
+    }
+    assert!(evaluate(&editor.project).is_ok());
+}
+
+#[test]
+fn turn_lanes_take_the_turns() {
+    let editor = roads(json!([
+        {"op": "road", "id": "a", "preset": "boulevard", "points": [[-120, 0, 0], [120, 0, 0]]},
+        {"op": "road", "id": "b", "preset": "boulevard", "points": [[0, 0, -120], [0, 0, 120]]},
+        {"op": "road_junction", "at": [0, 0], "control": "signals"},
+    ]));
+    let network = Network::new(&editor.project);
+    let lanes = network.lanes();
+    let pockets: Vec<_> = lanes
+        .iter()
+        .filter(|l| l.turn == Some("left") && l.beside.is_some())
+        .collect();
+    assert_eq!(pockets.len(), 4);
+    for pocket in pockets {
+        assert!(!pocket.next.is_empty());
+        assert!(pocket.next.iter().all(|&n| lanes[n].turn == Some("left")));
+    }
+    let signals = network.signals();
+    assert_eq!(signals.len(), 1);
+    assert_eq!(
+        [signals[0].phases[0].len(), signals[0].phases[1].len()],
+        [2, 2]
+    );
+}
+
+#[test]
+fn a_diamond_interchange_has_four_ramps() {
+    let editor = roads(json!([
+        {"op": "road", "id": "hw", "preset": "highway", "points": [[-300, 0, 0], [300, 0, 0]]},
+        {"op": "road", "id": "over", "points": [[0, 7, -150], [0, 7, 150]]},
+        {"op": "road_interchange", "id": "x", "highway": "hw-1", "cross": "over-1"},
+        {"op": "terrain_create", "id": "land", "center": [0, -0.4, 0], "size": [600, 300], "spacing": 4},
+        {"op": "road_conform", "terrain": "land"},
+    ]));
+    let network = Network::new(&editor.project);
+    assert!(network.warnings.is_empty(), "{:?}", network.warnings);
+    let ramps: Vec<_> = network.roads.iter().filter(|r| r.slip.is_some()).collect();
+    assert_eq!(ramps.len(), 4);
+    assert_eq!(ramps.iter().filter(|r| r.slip.unwrap().exit).count(), 2);
+    for ramp in ramps {
+        // Down from the bridge to the highway.
+        assert!((ramp.axis.stations[0].y - 7.).abs() < 0.2);
+        assert!(ramp.axis.stations.last().unwrap().y.abs() < 0.2);
+        assert!(ramp.axis.max_grade() < 0.12, "{}", ramp.axis.max_grade());
+    }
+    assert!(
+        network
+            .lanes()
+            .iter()
+            .any(|l| l.on.starts_with('x') && l.beside.is_some())
+    );
+    assert!(evaluate(&editor.project).is_ok());
+}
+
+#[test]
+fn a_route_goes_round_a_hill() {
+    let editor = roads(json!([
+        {"op": "terrain_create", "id": "land", "center": [0, 0, 0], "size": [200, 200], "spacing": 4},
+        {"op": "terrain_sculpt", "id": "land", "mode": "raise", "at": [0, 0], "radius": 50, "amount": 25},
+        {"op": "road_route", "id": "pass", "terrain": "land", "from": [-90, 0], "to": [90, 0], "max_grade": 0.08},
+    ]));
+    let network = Network::new(&editor.project);
+    let road = &network.roads[0];
+    assert!(road.axis.length > 185., "{}", road.axis.length);
+    assert!(road.axis.max_grade() < 0.1, "{}", road.axis.max_grade());
+}
+
+#[test]
+fn markings_are_textures_not_geometry() {
+    let editor = roads(json!([
+        road("a", json!([[-60, 0, 0], [60, 0, 0]])),
+        road("b", json!([[0, 0, -60], [0, 0, 60]])),
+    ]));
+    let meshes = evaluate(&editor.project).unwrap().meshes;
+    // Nothing floats over the asphalt: below the curbs all is at grade.
+    for mesh in &meshes {
+        for p in &mesh.positions {
+            assert!(!(0.001..0.1).contains(&p[1]), "{p:?}");
+        }
+    }
+    assert!(meshes.iter().any(|m| {
+        m.material
+            .as_deref()
+            .is_some_and(|m| m.starts_with("road:") && m.contains("#e6e6de"))
+    }));
+}
+
+#[test]
+fn a_banked_curve_raises_its_outside() {
+    let editor = roads(json!([
+        {"op": "road", "id": "race", "points": [[-80, 0, 0], [0, 0, 0], [0, 0, 80]],
+         "profile": {"bank": 25, "sidewalk": 0}},
+    ]));
+    let network = Network::new(&editor.project);
+    let axis = &network.roads[0].axis;
+    let middle = axis.sample(axis.length / 2.);
+    // This curve turns right, so the left edge is the high one.
+    assert!(middle.point(-4., 0.)[1] > middle.point(4., 0.)[1] + 1.);
+    assert!(middle.point(4., 0.)[1] > -0.5);
+    assert!(axis.sample(0.).tilt == 0.);
+}
+
+#[test]
+fn stunts_and_dirt_roads_build() {
+    let mut editor = roads(json!([
+        {"op": "road", "id": "d", "preset": "dirt", "points": [[0, 0, 0], [60, 0, 0]]},
+    ]));
+    let pieces = [
+        json!({"shape": "kicker", "width": 6, "length": 10, "height": 3}),
+        json!({"shape": "loop", "width": 6, "radius": 8}),
+        json!({"shape": "corkscrew", "width": 6, "length": 40, "radius": 5, "turns": 1}),
+        json!({"shape": "half_pipe", "length": 20, "radius": 4, "flat": 6}),
+    ];
+    for (i, piece) in pieces.into_iter().enumerate() {
+        let id = format!("s{i}");
+        let entity = crate::Entity::new(
+            id.clone(),
+            "Stunt",
+            crate::EntityKind::Stunt {
+                piece: serde_json::from_value(piece).unwrap(),
+            },
+        );
+        editor.project.entities.insert(id, entity);
+    }
+    let meshes = evaluate(&editor.project).unwrap().meshes;
+    for i in 0..4 {
+        assert!(meshes.iter().any(|m| m.entity_id == format!("s{i}")));
+    }
+    let top = meshes
+        .iter()
+        .filter(|m| m.entity_id == "s1")
+        .flat_map(|m| &m.positions)
+        .map(|p| p[1])
+        .fold(0., f32::max);
+    assert!((top - 16.3).abs() < 0.5, "{top}");
+}

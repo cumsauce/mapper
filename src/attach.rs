@@ -170,7 +170,12 @@ impl Upstream {
 }
 
 /// Tools that leave a private map untouched, so a window may still take over.
-const LOOKING: [&str; 3] = ["inspect_map", "describe_op", "list_materials"];
+const LOOKING: [&str; 4] = [
+    "inspect_map",
+    "describe_op",
+    "list_materials",
+    "inspect_roads",
+];
 
 struct Proxy {
     own: Upstream,

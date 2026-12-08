@@ -294,6 +294,8 @@ struct MapDraw(Option<String>);
 
 #[derive(Component)]
 struct LinkedDraw {
+    /// The entity drawn; for a copy inside a block, its own lowered ID.
+    id: String,
     asset: PathBuf,
     loaded: bool,
 }
@@ -316,6 +318,11 @@ fn baked_geometry(project: &mapper::Project) -> impl Iterator<Item = &MapEntity>
                 EntityKind::Brush { .. }
                     | EntityKind::MeshPatch { .. }
                     | EntityKind::Terrain { .. }
+                    | EntityKind::Instance { .. }
+                    | EntityKind::RoadNode { .. }
+                    | EntityKind::Road { .. }
+                    | EntityKind::Building { .. }
+                    | EntityKind::Stunt { .. }
             )
     })
 }
@@ -4608,8 +4615,10 @@ fn rebuild_scene(
     geometry.document = Some(document);
     view.scene_revision = Some(key);
     let mut retained = std::collections::BTreeSet::new();
-    for (draw, id, linked, current_transform, current_visibility) in &linked_draws {
-        let object = id.0.as_ref().and_then(|id| project.entities.get(id));
+    // Models and lights inside blocks and along roads draw as their own.
+    let (lowered, _) = mapper::city::lower(project);
+    for (draw, _, linked, current_transform, current_visibility) in &linked_draws {
+        let object = lowered.entities.get(&linked.id);
         let retained_object = object.filter(|object| {
             same_context
                 && !(object.hidden && view.shading == Shading::Wireframe)
@@ -4708,8 +4717,14 @@ fn rebuild_scene(
             }
         }
     }
-    for entity in project.entities.values() {
+    for entity in lowered.entities.values() {
         let transform = to_transform(entity);
+        let drawn = if project.entities.contains_key(&entity.id) {
+            entity.id.as_str()
+        } else {
+            mapper::city::owner(&entity.id)
+        }
+        .to_owned();
         match &entity.kind {
             EntityKind::LinkedProp { asset, .. }
                 if !retained.contains(entity.id.as_str())
@@ -4718,8 +4733,9 @@ fn rebuild_scene(
                 let visibility = linked_visibility(entity.hidden, view.shading);
                 if let Some(path) = asset_path(root, asset) {
                     commands.spawn((
-                        MapDraw(Some(entity.id.clone())),
+                        MapDraw(Some(drawn)),
                         LinkedDraw {
+                            id: entity.id.clone(),
                             asset: asset.clone(),
                             loaded: true,
                         },
@@ -4732,8 +4748,9 @@ fn rebuild_scene(
                         view.status = format!("Missing asset {}", asset.display());
                     }
                     commands.spawn((
-                        MapDraw(Some(entity.id.clone())),
+                        MapDraw(Some(drawn)),
                         LinkedDraw {
+                            id: entity.id.clone(),
                             asset: asset.clone(),
                             loaded: false,
                         },
@@ -4752,8 +4769,7 @@ fn rebuild_scene(
             } if !entity.hidden && lighting.authored => {
                 let color = Color::srgb(color[0], color[1], color[2]);
                 let (intensity, range) = (*intensity, *range);
-                let mut light =
-                    commands.spawn((MapDraw(Some(entity.id.clone())), LightDraw, transform));
+                let mut light = commands.spawn((MapDraw(Some(drawn)), LightDraw, transform));
                 match light_type {
                     LightType::Point => light.insert(PointLight {
                         color,

@@ -767,6 +767,47 @@ impl Server {
         Ok(result)
     }
 
+    /// Report the road network: each road's length, tightest curve and
+    /// steepest grade, intersections, problems, and the blocks the roads
+    /// enclose, whose corners can be used as building footprints.
+    #[tool]
+    fn inspect_roads(
+        &self,
+        Parameters(args): Parameters<Document>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let (project, heads, _) = self.snapshot(args.doc)?;
+        let network = mapper::city::road::Network::new(&project);
+        let roads: Vec<_> = network
+            .roads
+            .iter()
+            .map(|road| {
+                json!({
+                    "id": road.entity.id,
+                    "from": road.from,
+                    "to": road.to,
+                    "length_m": road.axis.length,
+                    "width_m": road.profile.width(),
+                    "min_radius_m": road.axis.min_radius.is_finite().then_some(road.axis.min_radius),
+                    "max_grade_percent": road.axis.max_grade() * 100.,
+                })
+            })
+            .collect();
+        let intersections: Vec<_> = network
+            .nodes
+            .iter()
+            .map(|(id, node)| json!({"id": id, "at": [node.p[0], node.y, node.p[1]], "roads": node.degree()}))
+            .collect();
+        let (_, warnings) = mapper::city::lower(&project);
+        Ok(CallToolResult::structured(json!({
+            "heads": heads,
+            "roads": roads,
+            "intersections": intersections,
+            "blocks": mapper::city::edit::blocks(&project),
+            "lane_count": network.lanes().len(),
+            "warnings": warnings,
+        })))
+    }
+
     /// List the glTF models in the map's folder with their size in meters, as
     /// linked_prop `asset` paths. `min` and `max` are relative to the model's
     /// origin, so a prop resting on height h goes at y = h - min[1].
@@ -1245,6 +1286,11 @@ fn describe_operation(kind: Option<&str>) -> Result<Value, String> {
         "light",
         "collider",
         "marker",
+        "instance",
+        "road_node",
+        "road",
+        "stunt",
+        "building",
     ];
     let Some(kind) = kind else {
         return Ok(json!({
@@ -1338,6 +1384,53 @@ fn describe_operation(kind: Option<&str>) -> Result<Value, String> {
                 category: "spawn".into(),
             },
             "Create or update a marker. Its category identifies its purpose.",
+        ),
+        "instance" => (
+            EntityKind::Instance {
+                prefab: "lamp".into(),
+                pivot: Some([0.; 3]),
+            },
+            "A live copy of every entity in the group named by prefab, moved, turned and evenly scaled by this transform about pivot. Build the master once, group it, then use shape_map prefab_place; editing the master changes every copy. Cuts in a prefab stay inside it. Terrain, roads and buildings inside a prefab are skipped.",
+        ),
+        "road_node" => (
+            EntityKind::RoadNode {
+                corner_radius: None,
+                control: Default::default(),
+                island_radius: None,
+            },
+            "An intersection or road end at the transform's position. Move it to move the roads that use it. control is none, signals, stop or roundabout (island_radius sets its size). Normally made by shape_map road; set control with road_junction.",
+        ),
+        "stunt" => (
+            EntityKind::Stunt {
+                piece: mapper::city::Stunt::Loop {
+                    width: 7.,
+                    radius: 8.,
+                    shift: None,
+                    material: "#c8553d".into(),
+                    trim: "#3b3d40".into(),
+                },
+            },
+            "A jump (kicker), loop, corkscrew or half_pipe, solid in a game. It starts at the entity's origin heading +Z.",
+        ),
+        "road" => (
+            EntityKind::Road {
+                from: "node-a".into(),
+                to: "node-b".into(),
+                via: vec![[40., 0., 10.]],
+                profile: mapper::city::RoadProfile::preset("street").unwrap_or_default(),
+                radius: 30.,
+                spiral: 12.,
+                furniture: vec![],
+                merge: None,
+            },
+            "A road between two road_node entities. Prefer shape_map road, which makes the nodes and splits crossings. via are the points where the straights would meet; each becomes a clothoid, arc, clothoid curve and sets the height there. profile sets lanes (traffic keeps right), parking, bike, median, sidewalk, curb, corner_radius, markings and materials. profile.turn_lane adds turn lanes. merge makes it a one-way ramp into another road's side. furniture repeats a prefab group or glTF along either side. inspect_roads reports curves, grades, lanes and the blocks enclosed.",
+        ),
+        "building" => (
+            EntityKind::Building {
+                footprint: vec![[-8., -6.], [8., -6.], [8., 6.], [-8., 6.]],
+                facade: Default::default(),
+            },
+            "A building generated from a footprint of local [x, z] corners (any simple polygon) at the transform's height. facade sets floors, floor and ground heights, window bay, window size, sill and recess, shopfront, parapet, materials and window_prefab, a group placed in each upper window. The longest wall gets a door.",
         ),
         _ => {
             return Err(format!(

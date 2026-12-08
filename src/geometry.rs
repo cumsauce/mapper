@@ -159,6 +159,9 @@ pub fn evaluate(project: &Project) -> Result<EvaluatedScene, GeometryError> {
     project
         .validate()
         .map_err(|e| GeometryError(e.to_string()))?;
+    let authored = project;
+    let (lowered, _) = crate::city::lower(project);
+    let project = lowered.as_ref();
     let mut scene = EvaluatedScene::default();
     let mut solids = Vec::new();
     for e in project.entities.values() {
@@ -261,8 +264,35 @@ pub fn evaluate(project: &Project) -> Result<EvaluatedScene, GeometryError> {
         }
     }
     brushes::evaluate(&solids, &mut scene)?;
+    gather(&mut scene, authored);
     scene.meshes.sort_by(|a, b| a.entity_id.cmp(&b.entity_id));
     Ok(scene)
+}
+/// Names generated meshes after the entity that was authored, and joins
+/// those sharing a material so a block of copies draws as few meshes.
+fn gather(scene: &mut EvaluatedScene, authored: &Project) {
+    let mut joined: BTreeMap<(String, Option<String>, bool), EvaluatedMesh> = BTreeMap::new();
+    let mut kept = Vec::new();
+    for mut mesh in std::mem::take(&mut scene.meshes) {
+        if authored.entities.contains_key(&mesh.entity_id) {
+            kept.push(mesh);
+            continue;
+        }
+        mesh.entity_id = crate::city::owner(&mesh.entity_id).to_owned();
+        let key = (
+            mesh.entity_id.clone(),
+            mesh.material.clone(),
+            mesh.natural_tile,
+        );
+        match joined.get_mut(&key) {
+            Some(into) => into.append(mesh),
+            None => {
+                joined.insert(key, mesh);
+            }
+        }
+    }
+    kept.extend(joined.into_values());
+    scene.meshes = kept;
 }
 fn emit_triangle(
     mesh: &mut EvaluatedMesh,
