@@ -103,7 +103,7 @@ def check(binary, root):
         mapper.stdin.close()
 
     with subprocess.Popen([binary, "--mcp", "--open", str(path)], stdin=subprocess.PIPE,
-                          stdout=subprocess.PIPE, text=True) as reopened:
+                          stdout=subprocess.PIPE, text=True, env=env) as reopened:
         reopened.stdin.write(json.dumps({
             "jsonrpc": "2.0", "id": 1, "method": "initialize",
             "params": {"protocolVersion": "2025-06-18", "capabilities": {},

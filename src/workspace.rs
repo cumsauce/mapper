@@ -59,6 +59,9 @@ pub enum RemoteEdit {
     World {
         author: String,
         world: crate::World,
+        /// Entity edits that belong to the same undo step.
+        #[serde(default)]
+        commands: Vec<Command>,
     },
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -79,7 +82,6 @@ pub struct Workspace {
     pub editor: Editor,
     pub collab: CollabDocument,
     remote: Option<RemoteCallback>,
-    pub remote_error: Option<String>,
     saved_heads: Vec<String>,
     pub document_id: u64,
     pub path: Option<PathBuf>,
@@ -101,7 +103,6 @@ impl Workspace {
             editor: Editor::new(initial).map_err(|e| e.to_string())?,
             collab,
             remote: None,
-            remote_error: None,
             saved_heads,
             document_id: 1,
             path: None,
@@ -273,6 +274,11 @@ impl Workspace {
     }
 
     pub fn review(&mut self, id: u64, accept: bool) -> Result<()> {
+        self.review_as(actor_id("You"), id, accept)
+    }
+
+    /// Accepting is the reviewer's own action, so it lands in their undo history.
+    fn review_as(&mut self, reviewer: Uuid, id: u64, accept: bool) -> Result<()> {
         if let Some(remote) = &self.remote {
             return match remote(RemoteEdit::Review { id, accept }, None)? {
                 RemoteResponse::Applied => Ok(()),
@@ -284,12 +290,12 @@ impl Workspace {
             .get(&id)
             .ok_or_else(|| format!("Unknown proposal {id}"))?;
         if accept {
-            self.collab.apply(
-                pending
-                    .edit
-                    .clone()
-                    .ok_or("proposal has no local transaction")?,
-            )?;
+            let mut edit = pending
+                .edit
+                .clone()
+                .ok_or("proposal has no local transaction")?;
+            edit.actor = reviewer;
+            self.collab.apply(edit)?;
             self.editor = Editor::new(self.collab.project()?).map_err(|e| e.to_string())?;
             self.latest_activity = Some(Activity {
                 author: pending.preview.author.clone(),
@@ -375,49 +381,36 @@ impl Workspace {
         Ok(())
     }
 
-    pub fn history(&mut self, author: String, redo: bool) -> bool {
+    /// Undo or redo the author's latest change. `Ok(false)` means there is none.
+    pub fn history(&mut self, author: String, redo: bool) -> Result<bool> {
         if let Some(remote) = &self.remote {
-            return match remote(RemoteEdit::History { author, redo }, None) {
-                Ok(RemoteResponse::History(v)) => v,
-                Ok(_) => {
-                    self.remote_error = Some("invalid remote response".into());
-                    false
-                }
-                Err(e) => {
-                    self.remote_error = Some(e);
-                    false
-                }
+            return match remote(RemoteEdit::History { author, redo }, None)? {
+                RemoteResponse::History(changed) => Ok(changed),
+                _ => Err("invalid remote response".into()),
             };
         }
-        let changed = {
-            match if redo {
-                self.collab.redo(actor_id(&author), Uuid::new_v4())
-            } else {
-                self.collab.undo(actor_id(&author), Uuid::new_v4())
-            } {
-                Ok(v) => v,
-                Err(e) => {
-                    self.remote_error = Some(e);
-                    false
-                }
-            }
+        self.history_as(actor_id(&author), Uuid::new_v4(), author, redo)
+    }
+
+    fn history_as(&mut self, actor: Uuid, id: Uuid, author: String, redo: bool) -> Result<bool> {
+        let result = if redo {
+            self.collab.redo(actor, id)
+        } else {
+            self.collab.undo(actor, id)
         };
-        if changed {
-            if let Ok(project) = self.collab.project() {
-                if let Ok(editor) = Editor::new(project) {
-                    self.editor = editor;
-                }
-            }
+        // A skipped step also changes the document, so refresh either way.
+        if !matches!(result, Ok(false)) {
+            self.editor = Editor::new(self.collab.project()?).map_err(|e| e.to_string())?;
+            self.generation += 1;
         }
-        if changed {
+        if matches!(result, Ok(true)) {
             self.latest_activity = Some(Activity {
                 author,
                 description: if redo { "Redo".into() } else { "Undo".into() },
                 selection: Vec::new(),
             });
-            self.generation += 1;
         }
-        changed
+        result
     }
     fn persist_proposal(&mut self, id: u64) -> Result<()> {
         let pending = self.pending.get(&id).ok_or("proposal missing")?;
@@ -460,21 +453,55 @@ impl Workspace {
         Ok(())
     }
     pub fn set_world(&mut self, author: String, world: crate::World) -> Result<()> {
+        self.change_world(author, world, Vec::new())
+    }
+
+    /// World settings and the entity edits that go with them, as one undo step.
+    pub fn change_world(
+        &mut self,
+        author: String,
+        world: crate::World,
+        commands: Vec<Command>,
+    ) -> Result<()> {
         if let Some(remote) = &self.remote {
-            return remote(RemoteEdit::World { author, world }, None).map(|_| ());
+            return remote(
+                RemoteEdit::World {
+                    author,
+                    world,
+                    commands,
+                },
+                None,
+            )
+            .map(|_| ());
         }
-        let mut project = self.collab.project()?;
-        if project.world == world {
-            return Ok(());
+        let heads = self.collab.heads();
+        self.world_as(actor_id(&author), Uuid::new_v4(), heads, world, commands)
+    }
+
+    fn world_as(
+        &mut self,
+        actor: Uuid,
+        id: Uuid,
+        base: Vec<String>,
+        world: crate::World,
+        commands: Vec<Command>,
+    ) -> Result<()> {
+        let mut project = self.collab.project_at_heads(&base)?;
+        if !commands.is_empty() {
+            let mut editor = Editor::new(project).map_err(|e| e.to_string())?;
+            editor.apply(commands).map_err(|e| e.to_string())?;
+            project = editor.project;
+        }
+        let path = |world: &crate::World| world.atmosphere.as_ref().and_then(|a| a.sun.clone());
+        if let Some(sun) = path(&world).filter(|sun| Some(sun) != path(&project.world).as_ref()) {
+            sun.aim(&mut project.entities);
         }
         project.world = world;
-        let heads = self.collab.heads();
-        let tx = self
-            .collab
-            .replace_project(actor_id(&author), Uuid::new_v4(), heads, project)?;
-        self.collab.apply(tx)?;
-        self.editor = Editor::new(self.collab.project()?).map_err(|e| e.to_string())?;
-        self.generation += 1;
+        let tx = self.collab.replace_project(actor, id, base, project)?;
+        if self.collab.apply(tx)? {
+            self.editor = Editor::new(self.collab.project()?).map_err(|e| e.to_string())?;
+            self.generation += 1;
+        }
         Ok(())
     }
     pub fn install_remote_proposals(&mut self, proposals: Vec<ProposedEdit>) {
@@ -494,7 +521,6 @@ impl Workspace {
     }
     pub fn set_remote(&mut self, remote: Option<RemoteCallback>) {
         self.remote = remote;
-        self.remote_error = None;
     }
     pub fn crdt_bytes(&mut self) -> Result<Vec<u8>> {
         Ok(self.collab.save())
@@ -615,25 +641,20 @@ impl Workspace {
                 Ok(RemoteResponse::Proposal(proposal_id))
             }
             RemoteEdit::Review { id, accept } => {
-                self.review(id, accept)?;
+                self.review_as(actor, id, accept)?;
                 Ok(RemoteResponse::Applied)
             }
-            RemoteEdit::World { author, world } => {
-                self.set_world(author, world)?;
+            RemoteEdit::World {
+                author: _,
+                world,
+                commands,
+            } => {
+                self.world_as(actor, id, base_heads, world, commands)?;
                 Ok(RemoteResponse::Applied)
             }
-            RemoteEdit::History { author: _, redo } => {
-                let changed = if redo {
-                    self.collab.redo(actor, id)?
-                } else {
-                    self.collab.undo(actor, id)?
-                };
-                if changed {
-                    self.editor = Editor::new(self.collab.project()?).map_err(|e| e.to_string())?;
-                    self.generation += 1;
-                }
-                Ok(RemoteResponse::History(changed))
-            }
+            RemoteEdit::History { author, redo } => Ok(RemoteResponse::History(
+                self.history_as(actor, id, author, redo)?,
+            )),
         }
     }
 }
@@ -661,6 +682,164 @@ fn actor_id(name: &str) -> Uuid {
 
 #[cfg(test)]
 mod tests {
+    fn put_marker(id: &str, name: &str) -> crate::Command {
+        let mut entity = crate::Entity::new(
+            id,
+            name,
+            crate::EntityKind::Marker {
+                category: "spawn".into(),
+            },
+        );
+        entity.name = name.into();
+        crate::Command::Put { entity }
+    }
+
+    #[test]
+    fn a_new_edit_ends_redo_and_a_no_op_is_not_a_step() {
+        let mut w = super::Workspace::new(None).unwrap();
+        let you = || "You".to_string();
+        w.edit(you(), "a".into(), vec![put_marker("a", "a")])
+            .unwrap();
+        assert_eq!(w.history(you(), false), Ok(true));
+        w.edit(you(), "b".into(), vec![put_marker("b", "b")])
+            .unwrap();
+        assert_eq!(w.history(you(), true), Ok(false));
+        w.edit(you(), "same".into(), vec![put_marker("b", "b")])
+            .unwrap();
+        assert_eq!(w.history(you(), false), Ok(true));
+        assert!(w.editor.project.entities.is_empty());
+    }
+
+    #[test]
+    fn someone_elses_later_change_skips_one_step_instead_of_blocking() {
+        let mut w = super::Workspace::new(None).unwrap();
+        let you = || "You".to_string();
+        w.edit(you(), "a".into(), vec![put_marker("a", "a")])
+            .unwrap();
+        w.edit(you(), "b".into(), vec![put_marker("b", "b")])
+            .unwrap();
+        w.edit(
+            "agent".into(),
+            "rename".into(),
+            vec![put_marker("b", "theirs")],
+        )
+        .unwrap();
+        assert!(
+            w.history(you(), false)
+                .unwrap_err()
+                .starts_with("Skipped one undo")
+        );
+        assert_eq!(w.history(you(), false), Ok(true));
+        assert_eq!(w.editor.project.entities.keys().collect::<Vec<_>>(), ["b"]);
+    }
+
+    #[test]
+    fn a_world_change_and_its_entities_are_one_step_and_so_is_accepting() {
+        let mut w = super::Workspace::new(None).unwrap();
+        let you = || "You".to_string();
+        let mut world = w.editor.project.world.clone();
+        world.atmosphere = Some(crate::Atmosphere::preset(crate::Planet::Earth));
+        w.change_world(you(), world, vec![put_marker("sun", "Sun")])
+            .unwrap();
+        assert_eq!(w.history(you(), false), Ok(true));
+        assert!(w.editor.project.world.atmosphere.is_none());
+        assert!(w.editor.project.entities.is_empty());
+        assert_eq!(w.history(you(), true), Ok(true));
+        assert!(w.editor.project.world.atmosphere.is_some());
+        assert_eq!(w.editor.project.entities.len(), 1);
+
+        let id = w
+            .propose("agent".into(), "c".into(), vec![put_marker("c", "c")])
+            .unwrap();
+        w.review(id, true).unwrap();
+        assert_eq!(w.history(you(), false), Ok(true));
+        assert!(!w.editor.project.entities.contains_key("c"));
+    }
+
+    #[test]
+    fn undo_survives_awkward_floats() {
+        let mut workspace = super::Workspace::new(None).unwrap();
+        let mut entity = crate::Entity::new(
+            "a",
+            "a",
+            crate::EntityKind::Marker {
+                category: "spawn".into(),
+            },
+        );
+        workspace
+            .edit(
+                "You".into(),
+                "add".into(),
+                vec![crate::Command::Put {
+                    entity: entity.clone(),
+                }],
+            )
+            .unwrap();
+        for step in 1..400 {
+            entity.transform.translation =
+                [step as f32 * 0.1137, (step as f32).sin(), 1. / step as f32];
+            workspace
+                .edit(
+                    "You".into(),
+                    "move".into(),
+                    vec![crate::Command::Put {
+                        entity: entity.clone(),
+                    }],
+                )
+                .unwrap();
+            assert_eq!(
+                workspace.history("You".into(), false),
+                Ok(true),
+                "undo {step}"
+            );
+            assert_eq!(
+                workspace.history("You".into(), true),
+                Ok(true),
+                "redo {step}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_sun_path_aims_the_sun_light_in_the_same_edit() {
+        let mut workspace = super::Workspace::new(None).unwrap();
+        let light = crate::Entity::new(
+            "sun",
+            "Sun",
+            crate::EntityKind::Light {
+                light_type: crate::LightType::Directional,
+                color: [1.; 3],
+                intensity: 1.,
+                range: 0.,
+            },
+        );
+        workspace
+            .edit(
+                "You".into(),
+                "sun".into(),
+                vec![crate::Command::Put { entity: light }],
+            )
+            .unwrap();
+        let mut world = workspace.editor.project.world.clone();
+        let mut air = crate::Atmosphere::preset(crate::Planet::Custom);
+        // Local noon on the equator at an equinox: straight overhead.
+        let path = crate::SunPath {
+            rotation_deg: 0.,
+            orbit_deg: 0.,
+            latitude_deg: 0.,
+            ..Default::default()
+        };
+        assert!((path.elevation_deg() - 90.).abs() < 0.1);
+        air.sun = Some(path);
+        world.atmosphere = Some(air);
+        workspace.set_world("You".into(), world).unwrap();
+        let sun = &workspace.editor.project.entities["sun"];
+        assert!((sun.transform.rotation[0] + std::f32::consts::FRAC_PI_2).abs() < 1e-3);
+        assert!(
+            matches!(sun.kind, crate::EntityKind::Light { intensity, .. } if intensity == 130_000.)
+        );
+    }
+
     #[test]
     fn atmosphere_can_be_added_removed_and_added_again() {
         let mut workspace = super::Workspace::new(None).unwrap();
@@ -707,9 +886,9 @@ mod tests {
         assert_eq!(restored.proposals().len(), 1);
         restored.review(id, true).unwrap();
         assert!(restored.editor.project.entities["one"].hidden);
-        assert!(restored.history("alice".into(), false));
+        assert!(restored.history("You".into(), false).unwrap());
         assert!(!restored.editor.project.entities["one"].hidden);
-        assert!(restored.history("alice".into(), true));
+        assert!(restored.history("You".into(), true).unwrap());
         assert!(restored.editor.project.entities["one"].hidden);
         std::fs::remove_file(file).unwrap();
     }

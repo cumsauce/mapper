@@ -16,6 +16,7 @@ use bevy::{
     },
     light::{SunDisk, light_consts::lux},
     mesh::{Indices, PrimitiveTopology},
+    picking::events::{PointerDragDrop, PointerDragEnter, PointerDragLeave},
     picking::hover::Hovered,
     picking::mesh_picking::ray_cast::{MeshRayCast, MeshRayCastSettings, RayCastVisibility},
     prelude::*,
@@ -31,7 +32,7 @@ use bevy::{
         atmosphere::{Falloff, PhaseFunction, ScatteringMedium, ScatteringTerm},
     },
     pbr::{AtmosphereMode, AtmosphereSettings},
-    ui_widgets::{ValueChange, popover::Popover},
+    ui_widgets::{SliderValue, ValueChange, popover::Popover},
 };
 use mapper::{
     BrushOperation, ColliderShape, Command, Entity as MapEntity, EntityKind, LightType, Planet,
@@ -90,6 +91,12 @@ mod selection;
 
 #[derive(Default, Resource)]
 struct View {
+    /// Outline lines folded away: "g:" a group, "e:" a brush with cuts.
+    collapsed: std::collections::BTreeSet<String>,
+    /// How far the sidebar is scrolled, kept across panel rebuilds.
+    sidebar_scroll: f32,
+    /// The World tab's Location group is open.
+    locating: bool,
     selected: Option<String>,
     /// The rest of a multi-selection, and the primary it belongs to.
     also: (Option<String>, std::collections::BTreeSet<String>),
@@ -213,6 +220,8 @@ struct Drag {
     base: EditBase,
     entity: MapEntity,
     others: Vec<MapEntity>,
+    /// The center of a selection of several objects.
+    pivot: Option<Vec3>,
     start: Vec3,
     offset: Vec3,
     mode: usize,
@@ -325,6 +334,9 @@ enum Action {
     AddAtmosphere(Planet),
     RemoveAtmosphere,
     AddSun,
+    ToggleLocation,
+    ToggleOutline(String),
+    SelectGroup(String),
     SetSkyRendering(SkyRendering),
     Add,
     Select(String),
@@ -433,6 +445,7 @@ pub fn run(workspace: SharedWorkspace, network: Option<crate::network::Collabora
     .add_systems(Startup, setup)
     .add_systems(Update, (fill_color_swatches, materials::commit))
     .add_systems(Update, (selection::modifiers, selection::outlines))
+    .add_systems(Update, scroll_sidebar)
     .add_systems(
         Update,
         (
@@ -892,6 +905,14 @@ fn button(
         Action::Tab(_) => (ds::Kind::Tab, None),
         Action::RemoveAtmosphere => (ds::Kind::IconButton, Some(ds::Icon::X)),
         Action::AddSun => (ds::Kind::Button, Some(ds::Icon::Sun)),
+        Action::ToggleLocation => (
+            ds::Kind::Button,
+            Some(if active {
+                ds::Icon::Chevron
+            } else {
+                ds::Icon::ChevronRight
+            }),
+        ),
         Action::Menu(DesktopMenu::Atmosphere) => (ds::Kind::Button, Some(ds::Icon::Plus)),
         Action::Menu(DesktopMenu::Face | DesktopMenu::Material) | Action::ResetFace => {
             (ds::Kind::Button, None)
@@ -1185,7 +1206,13 @@ fn rebuild_ui(
                         },
                         BackgroundColor(ds::OVERLAY),
                         ds::overlay_shadow(),
+                        Sidebar,
+                        // Rows take their own drops; this one is the space
+                        // around them, which ungroups.
+                        OutlineDrop(None),
+                        ScrollPosition(Vec2::new(0., view.sidebar_scroll)),
                     ))
+                    .observe(drop_on_outline)
                     .with_children(|outline| {
                         outline
                             .spawn(Node {
@@ -1239,7 +1266,6 @@ fn rebuild_ui(
                             button(outline, &theme, "Import linked asset…", Action::Add, false);
                         }
                         if view.tab == SidebarTab::Scene {
-                            outline_heading(outline, &project.name, 0, ds::Icon::Cube);
                             let mut groups: Vec<&str> = project
                                 .entities
                                 .values()
@@ -1247,15 +1273,21 @@ fn rebuild_ui(
                                 .collect();
                             groups.sort_unstable();
                             groups.dedup();
+                            let chosen = selection::chosen(&view);
                             for group in groups {
-                                outline_heading(outline, group, 1, ds::Icon::FolderOpen);
+                                let all = selection::members(project, group)
+                                    .iter()
+                                    .all(|id| chosen.contains(id));
+                                if !outline_heading(outline, &view, group, all) {
+                                    continue;
+                                }
                                 for object in project
                                     .entities
                                     .values()
                                     .filter(|entity| entity.group.as_deref() == Some(group))
                                     .filter(|entity| !nested(project, entity))
                                 {
-                                    outline_branch(outline, project, object, &view, 2);
+                                    outline_branch(outline, project, object, &view, 1);
                                 }
                             }
                             for object in project
@@ -1264,7 +1296,7 @@ fn rebuild_ui(
                                 .filter(|entity| entity.group.is_none())
                                 .filter(|entity| !nested(project, entity))
                             {
-                                outline_branch(outline, project, object, &view, 1);
+                                outline_branch(outline, project, object, &view, 0);
                             }
                         }
                     });
@@ -1877,22 +1909,73 @@ fn shading_icon(shading: Shading) -> ds::Icon {
     }
 }
 
-fn outline_heading(parent: &mut ChildSpawnerCommands, label: &str, depth: usize, icon: ds::Icon) {
+/// The sidebar panel, which scrolls under the mouse wheel.
+#[derive(Component)]
+struct Sidebar;
+
+/// Where an outline line puts what is dropped on it; `None` is ungrouped.
+#[derive(Component, Clone)]
+struct OutlineDrop(Option<String>);
+
+/// A group's line. Clicking it selects the group, and its arrow folds it.
+/// Returns whether it is unfolded.
+fn outline_heading(
+    parent: &mut ChildSpawnerCommands,
+    view: &View,
+    group: &str,
+    active: bool,
+) -> bool {
+    let key = format!("g:{group}");
+    let open = !view.collapsed.contains(&key);
+    let (fold, verb) = if open {
+        (ds::Icon::Chevron, "Collapse")
+    } else {
+        (ds::Icon::ChevronRight, "Expand")
+    };
     parent
-        .spawn(Node {
-            height: px(28),
-            width: percent(100),
-            padding: UiRect::left(px((depth * 12) as f32)),
-            align_items: AlignItems::Center,
-            column_gap: px(5),
-            overflow: Overflow::clip_x(),
-            ..default()
-        })
+        .spawn((
+            Button,
+            Action::SelectGroup(group.to_owned()),
+            AccessibleLabel(format!("Select group {group}")),
+            ds::piece(ds::Kind::Row),
+        ))
+        .insert((
+            ds::Ui::new(ds::Kind::Row).on(active),
+            OutlineDrop(Some(group.to_owned())),
+            Hovered::default(),
+            Node {
+                height: px(28),
+                flex_shrink: 0.,
+                width: percent(100),
+                align_items: AlignItems::Center,
+                column_gap: px(6),
+                overflow: Overflow::clip_x(),
+                border_radius: BorderRadius::all(px(ds::RADIUS)),
+                ..default()
+            },
+        ))
+        .observe(activate)
+        .observe(drag_over_outline)
+        .observe(drag_off_outline)
+        .observe(drop_on_outline)
         .with_children(|row| {
-            row.spawn((PendingIcon(ds::Icon::Chevron),));
-            row.spawn((PendingIcon(icon),));
             row.spawn((
-                Text::new(label.to_owned()),
+                Button,
+                Action::ToggleOutline(key),
+                AccessibleLabel(format!("{verb} {group}")),
+                Node {
+                    width: px(14),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ))
+            .observe(activate)
+            .with_children(|button| {
+                button.spawn((PendingIcon(fold), Pickable::IGNORE));
+            });
+            row.spawn((PendingIcon(ds::Icon::FolderOpen), Pickable::IGNORE));
+            row.spawn((
+                Text::new(group.to_owned()),
                 SharedText,
                 TextFont {
                     font_size: FontSize::Px(13.),
@@ -1900,6 +1983,7 @@ fn outline_heading(parent: &mut ChildSpawnerCommands, label: &str, depth: usize,
                 },
                 TextColor(ds::DIM),
                 TextLayout::no_wrap(),
+                Pickable::IGNORE,
                 Node {
                     min_width: px(0),
                     overflow: Overflow::clip_x(),
@@ -1907,6 +1991,112 @@ fn outline_heading(parent: &mut ChildSpawnerCommands, label: &str, depth: usize,
                 },
             ));
         });
+    open
+}
+
+fn drag_over_outline(
+    mut over: On<PointerDragEnter>,
+    rows: Query<(), With<SceneRow>>,
+    mut commands: Commands,
+) {
+    if rows.contains(over.dragged) {
+        commands
+            .entity(over.entity)
+            .insert(Outline::new(px(1), px(-1), ds::ACCENT));
+    }
+    over.propagate(false);
+}
+
+fn drag_off_outline(mut off: On<PointerDragLeave>, mut commands: Commands) {
+    commands.entity(off.entity).remove::<Outline>();
+    off.propagate(false);
+}
+
+fn drop_on_outline(
+    mut drop: On<PointerDragDrop>,
+    rows: Query<&SceneRow>,
+    targets: Query<&OutlineDrop>,
+    session: Res<Session>,
+    mut view: ResMut<View>,
+    mut commands: Commands,
+) {
+    drop.propagate(false);
+    commands.entity(drop.entity).remove::<Outline>();
+    let (Ok(row), Ok(target)) = (rows.get(drop.dropped), targets.get(drop.entity)) else {
+        return;
+    };
+    let Ok(mut workspace) = session.0.lock() else {
+        return;
+    };
+    let commands = regroup(
+        &view,
+        &workspace.editor.project,
+        &row.0,
+        target.0.as_deref(),
+    );
+    if commands.is_empty() {
+        return;
+    }
+    let description = match &target.0 {
+        Some(group) => format!("Moved to {group}"),
+        None => "Removed from group".into(),
+    };
+    view.status = match workspace.edit("You".into(), description.clone(), commands) {
+        Ok(()) => description,
+        Err(error) => error,
+    };
+    view.ui_generation = None;
+}
+
+/// Edits that move a dragged row to `group`. Dragging a selected row takes the
+/// whole selection, and cuts go with their brush.
+fn regroup(
+    view: &View,
+    project: &mapper::Project,
+    dragged: &str,
+    group: Option<&str>,
+) -> Vec<Command> {
+    let mut ids = selection::chosen(view);
+    if !ids.iter().any(|id| id == dragged) {
+        ids = vec![dragged.into()];
+    }
+    let cuts = selection::children(project, &ids);
+    ids.iter()
+        .filter_map(|id| project.entities.get(id).cloned())
+        .chain(cuts)
+        .filter(|entity| entity.group.as_deref() != group)
+        .map(|mut entity| {
+            entity.group = group.map(str::to_owned);
+            Command::Put { entity }
+        })
+        .collect()
+}
+
+fn scroll_sidebar(
+    scroll: Res<AccumulatedMouseScroll>,
+    window: Query<&Window, With<PrimaryWindow>>,
+    mut panels: Query<(&mut ScrollPosition, &ComputedNode), With<Sidebar>>,
+    mut view: ResMut<View>,
+) {
+    let (Ok(window), Ok((mut position, node))) = (window.single(), panels.single_mut()) else {
+        return;
+    };
+    if scroll.delta.y == 0. || !over_sidebar(window) {
+        return;
+    }
+    let step = match scroll.unit {
+        MouseScrollUnit::Line => 30.,
+        MouseScrollUnit::Pixel => 1.,
+    };
+    let end = (node.content_size.y - node.size.y).max(0.) * node.inverse_scale_factor;
+    view.sidebar_scroll = (position.y - scroll.delta.y * step).clamp(0., end);
+    position.y = view.sidebar_scroll;
+}
+
+fn over_sidebar(window: &Window) -> bool {
+    window
+        .cursor_position()
+        .is_some_and(|cursor| cursor.x < OUTLINE + 12. && cursor.y > HEADER)
 }
 
 /// Whether the outline lists `entity` under the brush it cuts.
@@ -1925,11 +2115,15 @@ fn outline_branch(
     depth: usize,
 ) {
     let selected = selection::chosen(view);
-    outline_row(outline, object, &selected, depth);
-    for child in selection::children(project, std::slice::from_ref(&object.id)) {
-        if nested(project, &child) {
-            outline_row(outline, &child, &selected, depth + 1);
-        }
+    let cuts: Vec<_> = selection::children(project, std::slice::from_ref(&object.id))
+        .into_iter()
+        .filter(|child| nested(project, child))
+        .collect();
+    let open = !view.collapsed.contains(&format!("e:{}", object.id));
+    let fold = (!cuts.is_empty()).then_some(open);
+    outline_row(outline, object, &selected, depth, fold);
+    for child in cuts.iter().filter(|_| open) {
+        outline_row(outline, child, &selected, depth + 1, None);
     }
 }
 
@@ -1938,6 +2132,7 @@ fn outline_row(
     object: &MapEntity,
     selected: &[String],
     depth: usize,
+    fold: Option<bool>,
 ) {
     let active = selected.contains(&object.id);
     parent
@@ -1950,18 +2145,63 @@ fn outline_row(
         .insert((
             ds::Ui::new(ds::Kind::Row).on(active),
             SceneRow(object.id.clone()),
+            OutlineDrop(object.group.clone()),
             Node {
                 height: px(30),
+                flex_shrink: 0.,
                 width: percent(100),
                 align_items: AlignItems::Center,
-                padding: UiRect::left(px((depth * 12) as f32)),
+                // Fold arrows hang in the margin, so icons at one level line
+                // up with or without one.
+                padding: UiRect::left(
+                    px((depth * 12 + if fold.is_some() { 0 } else { 20 }) as f32),
+                ),
                 column_gap: px(6),
                 border_radius: BorderRadius::all(px(ds::RADIUS)),
                 ..default()
             },
         ))
         .observe(activate)
+        .observe(drag_over_outline)
+        .observe(drag_off_outline)
+        .observe(drop_on_outline)
         .with_children(|row| {
+            if object.group.is_some() {
+                // The guide that ties a member to its folder.
+                row.spawn((
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: px(7),
+                        top: px(-8),
+                        bottom: px(0),
+                        width: px(1),
+                        ..default()
+                    },
+                    BackgroundColor(ds::FAINT.with_alpha(0.5)),
+                    Pickable::IGNORE,
+                ));
+            }
+            if let Some(open) = fold {
+                let (icon, verb) = if open {
+                    (ds::Icon::Chevron, "Collapse")
+                } else {
+                    (ds::Icon::ChevronRight, "Expand")
+                };
+                row.spawn((
+                    Button,
+                    Action::ToggleOutline(format!("e:{}", object.id)),
+                    AccessibleLabel(format!("{verb} {}", object.name)),
+                    Node {
+                        width: px(14),
+                        flex_shrink: 0.,
+                        ..default()
+                    },
+                ))
+                .observe(activate)
+                .with_children(|button| {
+                    button.spawn((PendingIcon(icon), ds::Ink::Icon, Pickable::IGNORE));
+                });
+            }
             row.spawn((PendingIcon(ds::Icon::Part), ds::Ink::Icon, Pickable::IGNORE));
             row.spawn((
                 Text::new(object.name.clone()),
@@ -2069,6 +2309,7 @@ fn asset_search_input(
 
 fn history_shortcuts(
     keys: Res<ButtonInput<KeyCode>>,
+    mouse: Res<ButtonInput<MouseButton>>,
     focus: Res<InputFocus>,
     editors: Query<(), With<EditableText>>,
     session: Res<Session>,
@@ -2110,14 +2351,22 @@ fn history_shortcuts(
         view.ui_generation = None;
         return;
     }
-    if !keys.just_pressed(KeyCode::KeyZ) {
+    let redo = keys.just_pressed(KeyCode::KeyY) || shift && keys.just_pressed(KeyCode::KeyZ);
+    // Undoing in the middle of a drag would pull the map out from under it.
+    if !(redo || keys.just_pressed(KeyCode::KeyZ)) || mouse.pressed(MouseButton::Left) {
         return;
     }
     if let Ok(mut workspace) = session.0.lock() {
-        workspace.history(
-            "You".into(),
-            keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight),
-        );
+        let (done, none) = if redo {
+            ("Redo", "Nothing to redo")
+        } else {
+            ("Undo", "Nothing to undo")
+        };
+        view.status = match workspace.history("You".into(), redo) {
+            Ok(true) => done.into(),
+            Ok(false) => none.into(),
+            Err(error) => error,
+        };
         view.ui_generation = None;
     }
 }
@@ -2426,12 +2675,34 @@ enum WorldNumber {
     SkyLight,
     Haze,
     Samples,
+    GasThickness,
+    GasHeight,
+    DustThickness,
+    DustHeight,
+    Forward,
+    AbsorberThickness,
+    Latitude,
+    Tilt,
+    North,
+    SunSize,
+    Sunlight,
 }
 
 #[derive(Component, Clone, Copy)]
 enum WorldColor {
     Clear,
     Albedo,
+    Gas,
+    Dust,
+    Absorber,
+}
+
+/// A sun slider, with the readout that follows it.
+#[derive(Component, Clone, Copy)]
+struct SunSlider {
+    orbit: bool,
+    readout: Entity,
+    elevation: Entity,
 }
 
 fn world_row(parent: &mut ChildSpawnerCommands, theme: &Theme, label: &str) -> Entity {
@@ -2554,8 +2825,121 @@ fn world_color_changed(
                 air.ground_albedo = color;
             }
         }
+        WorldColor::Gas | WorldColor::Dust | WorldColor::Absorber => {
+            if let Some(atmosphere) = &mut world.atmosphere {
+                let air = own_air(atmosphere);
+                *match which {
+                    WorldColor::Gas => &mut air.gas_color,
+                    WorldColor::Dust => &mut air.dust_color,
+                    _ => &mut air.absorber_color,
+                } = color;
+            }
+        }
     }
     // Rebuilding the panel would close the open picker.
+    let current = view.ui_generation == Some(workspace.generation);
+    if let Err(error) = workspace.set_world("You".into(), world) {
+        view.status = error;
+        view.scene_revision = None;
+    } else if current {
+        view.ui_generation = Some(workspace.generation);
+    }
+}
+
+/// The map's own air, copied from its preset the first time it is edited.
+fn own_air(atmosphere: &mut mapper::Atmosphere) -> &mut mapper::Air {
+    let planet = atmosphere.planet;
+    atmosphere
+        .air
+        .get_or_insert_with(|| mapper::Air::preset(planet))
+}
+
+fn sun_path(atmosphere: &mapper::Atmosphere) -> mapper::SunPath {
+    atmosphere
+        .sun
+        .clone()
+        .unwrap_or_else(|| mapper::SunPath::preset(atmosphere.planet))
+}
+
+fn rotation_readout(degrees: f32) -> String {
+    if degrees == 0. {
+        "Noon".into()
+    } else {
+        format!("{degrees:+.0}° from noon")
+    }
+}
+
+fn elevation_readout(path: &mapper::SunPath) -> String {
+    let angle = path.elevation_deg().round();
+    let side = if angle > 0. { "above" } else { "below" };
+    format!("Sun {:.0}° {side} the horizon", angle.abs())
+}
+
+fn slider_text(content: impl Into<String>, color: Color) -> impl Bundle {
+    (
+        Text::new(content),
+        SharedText,
+        TextFont {
+            font_size: FontSize::Px(12.),
+            ..default()
+        },
+        TextColor(color),
+    )
+}
+
+fn sun_slider_changed(
+    change: On<ValueChange<f32>>,
+    sliders: Query<&SunSlider>,
+    session: Res<Session>,
+    mut view: ResMut<View>,
+    mut texts: Query<&mut Text>,
+    mut commands: Commands,
+    mut lights: Query<(&MapDraw, &mut Transform, &mut DirectionalLight), With<LightDraw>>,
+) {
+    let Ok(slider) = sliders.get(change.source) else {
+        return;
+    };
+    let value = change.value.round();
+    commands.entity(change.source).insert(SliderValue(value));
+    let Ok(mut workspace) = session.0.lock() else {
+        return;
+    };
+    let mut world = workspace.editor.project.world.clone();
+    let Some(atmosphere) = &mut world.atmosphere else {
+        return;
+    };
+    let mut path = sun_path(atmosphere);
+    if slider.orbit {
+        path.orbit_deg = value;
+    } else {
+        path.rotation_deg = value;
+    }
+    if let Ok(mut text) = texts.get_mut(slider.readout) {
+        text.0 = if slider.orbit {
+            format!("{value:.0}°")
+        } else {
+            rotation_readout(value)
+        };
+    }
+    if let Ok(mut text) = texts.get_mut(slider.elevation) {
+        text.0 = elevation_readout(&path);
+    }
+    // Move the drawn sun as the handle moves; the sky follows it. The map
+    // itself changes on release, so a whole drag is one undo step.
+    if let Some(id) = mapper::SunPath::target(&workspace.editor.project.entities) {
+        let [x, y, z] = path.light_rotation();
+        for (draw, mut transform, mut light) in &mut lights {
+            if draw.0.as_ref() == Some(&id) {
+                transform.rotation = Quat::from_euler(EulerRot::XYZ, x, y, z);
+                light.illuminance = path.illuminance_lx;
+            }
+        }
+    }
+    if !change.is_final {
+        return;
+    }
+    atmosphere.sun = Some(path);
+    // Rebuilding the panel would drop the slider's keyboard focus.
     let current = view.ui_generation == Some(workspace.generation);
     if let Err(error) = workspace.set_world("You".into(), world) {
         view.status = error;
@@ -2597,6 +2981,7 @@ fn world_panel(
                     ("Mars", ds::Icon::CircleDot, Planet::Mars),
                     ("Venus", ds::Icon::CircleDot, Planet::Venus),
                     ("Titan", ds::Icon::CircleDot, Planet::Titan),
+                    ("Custom", ds::Icon::Plus, Planet::Custom),
                 ]
                 .map(|(label, icon, planet)| MenuEntry {
                     icon: Some(icon),
@@ -2654,6 +3039,68 @@ fn world_panel(
             BackgroundColor(theme.field),
         ));
     };
+    if sunlit {
+        let path = sun_path(air);
+        text(parent, "SUN", 11., ds::DIM);
+        // Spawned now so the sliders can update it; placed below them.
+        let elevation = parent.commands().spawn_empty().id();
+        for (label, orbit, value, start, end) in [
+            ("Rotation", false, path.rotation_deg, -180., 180.),
+            ("Orbit", true, path.orbit_deg, 0., 360.),
+        ] {
+            let shown = if orbit {
+                format!("{value:.0}°")
+            } else {
+                rotation_readout(value)
+            };
+            let (slider, readout) = ds::slider(
+                parent,
+                slider_text(label, theme.fg),
+                slider_text(shown, ds::DIM),
+                value,
+                start,
+                end,
+            );
+            parent
+                .commands()
+                .entity(slider)
+                .insert((
+                    SunSlider {
+                        orbit,
+                        readout,
+                        elevation,
+                    },
+                    AccessibleLabel(label.into()),
+                ))
+                .observe(sun_slider_changed);
+        }
+        let panel = parent.target_entity();
+        parent.commands().entity(elevation).insert((
+            slider_text(elevation_readout(&path), ds::DIM),
+            ChildOf(panel),
+        ));
+        button(
+            parent,
+            theme,
+            "Location",
+            Action::ToggleLocation,
+            view.locating,
+        );
+        if view.locating {
+            for (label, which, value) in [
+                ("Latitude (°)", WorldNumber::Latitude, path.latitude_deg),
+                ("Axial tilt (°)", WorldNumber::Tilt, path.axial_tilt_deg),
+                ("North (°)", WorldNumber::North, path.north_deg),
+                ("Sun size (°)", WorldNumber::SunSize, path.size_deg),
+                ("Sunlight (lx)", WorldNumber::Sunlight, path.illuminance_lx),
+            ] {
+                number(parent, label, which, value.to_string());
+            }
+        }
+    } else {
+        button(parent, theme, "Add sun", Action::AddSun, false);
+    }
+    text(parent, "BODY", 11., ds::DIM);
     number(
         parent,
         "Radius (km)",
@@ -2679,6 +3126,54 @@ fn world_panel(
         WorldNumber::SkyLight,
         air.sky_light.to_string(),
     );
+    let values = air
+        .air
+        .clone()
+        .unwrap_or_else(|| mapper::Air::preset(air.planet));
+    text(parent, "GAS", 11., ds::DIM);
+    color_field(parent, theme, "Color", WorldColor::Gas, values.gas_color);
+    for (label, which, value) in [
+        ("Thickness", WorldNumber::GasThickness, values.gas_thickness),
+        (
+            "Scale height (km)",
+            WorldNumber::GasHeight,
+            values.gas_scale_height_km,
+        ),
+    ] {
+        number(parent, label, which, value.to_string());
+    }
+    text(parent, "DUST AND HAZE", 11., ds::DIM);
+    color_field(parent, theme, "Color", WorldColor::Dust, values.dust_color);
+    for (label, which, value) in [
+        (
+            "Thickness",
+            WorldNumber::DustThickness,
+            values.dust_thickness,
+        ),
+        (
+            "Scale height (km)",
+            WorldNumber::DustHeight,
+            values.dust_scale_height_km,
+        ),
+        ("Forward scatter", WorldNumber::Forward, values.dust_forward),
+    ] {
+        number(parent, label, which, value.to_string());
+    }
+    text(parent, "ABSORPTION", 11., ds::DIM);
+    color_field(
+        parent,
+        theme,
+        "Color",
+        WorldColor::Absorber,
+        values.absorber_color,
+    );
+    number(
+        parent,
+        "Thickness",
+        WorldNumber::AbsorberThickness,
+        values.absorber_thickness.to_string(),
+    );
+    text(parent, "RENDERING", 11., ds::DIM);
     let field = world_row(parent, theme, "Rendering");
     parent.commands().entity(field).with_children(|anchor| {
         let menu = DesktopMenu::SkyRendering;
@@ -2717,9 +3212,6 @@ fn world_panel(
         WorldNumber::Samples,
         air.sky_samples.to_string(),
     );
-    if !sunlit {
-        button(parent, theme, "Add sun", Action::AddSun, false);
-    }
     text(parent, "Shown in Lit shading.", 11., ds::DIM);
 }
 
@@ -2753,6 +3245,27 @@ fn commit_world_field(
         WorldNumber::SkyLight => air.sky_light = value,
         WorldNumber::Haze => air.haze_km = value,
         WorldNumber::Samples => air.sky_samples = value.round().max(0.) as u32,
+        WorldNumber::GasThickness => own_air(air).gas_thickness = value,
+        WorldNumber::GasHeight => own_air(air).gas_scale_height_km = value,
+        WorldNumber::DustThickness => own_air(air).dust_thickness = value,
+        WorldNumber::DustHeight => own_air(air).dust_scale_height_km = value,
+        WorldNumber::Forward => own_air(air).dust_forward = value,
+        WorldNumber::AbsorberThickness => own_air(air).absorber_thickness = value,
+        WorldNumber::Latitude
+        | WorldNumber::Tilt
+        | WorldNumber::North
+        | WorldNumber::SunSize
+        | WorldNumber::Sunlight => {
+            let mut path = sun_path(air);
+            match field {
+                WorldNumber::Latitude => path.latitude_deg = value,
+                WorldNumber::Tilt => path.axial_tilt_deg = value,
+                WorldNumber::North => path.north_deg = value,
+                WorldNumber::SunSize => path.size_deg = value,
+                _ => path.illuminance_lx = value,
+            }
+            air.sun = Some(path);
+        }
     }
     if let Err(error) = workspace.set_world("You".into(), world) {
         view.status = error;
@@ -2786,7 +3299,7 @@ fn mars_medium() -> ScatteringMedium {
 /// Bevy presets; their coefficients are chosen for the look, not measured.
 fn medium(planet: Planet) -> ScatteringMedium {
     match planet {
-        Planet::Earth => ScatteringMedium::default(),
+        Planet::Earth | Planet::Custom => ScatteringMedium::default(),
         Planet::HazyEarth => {
             let mut medium = ScatteringMedium::default();
             // Thicken the aerosol term.
@@ -2832,6 +3345,52 @@ fn thick_medium(scale: f32, scattering: Vec3, absorption: Vec3) -> ScatteringMed
                 scattering,
                 PhaseFunction::Mie { asymmetry: 0.7 },
             ),
+        ],
+    )
+}
+
+/// The medium for air of the map's own, in a body `height_km` tall.
+fn own_medium(air: &mapper::Air, height_km: f32) -> ScatteringMedium {
+    let linear = |[r, g, b]: [f32; 3]| {
+        let color = Color::srgb(r, g, b).to_linear();
+        Vec3::new(color.red, color.green, color.blue)
+    };
+    // Optical depth straight up becomes a ground coefficient per meter.
+    let ground = |thickness: f32, depth_km: f32| thickness / (depth_km * 1000.);
+    let exponential = |scale_km: f32| Falloff::Exponential {
+        scale: scale_km / height_km,
+    };
+    let gas = ground(air.gas_thickness, air.gas_scale_height_km);
+    let dust = ground(air.dust_thickness, air.dust_scale_height_km);
+    ScatteringMedium::new(
+        256,
+        256,
+        [
+            ScatteringTerm {
+                absorption: Vec3::ZERO,
+                scattering: linear(air.gas_color) * gas,
+                falloff: exponential(air.gas_scale_height_km),
+                phase: PhaseFunction::Rayleigh,
+            },
+            ScatteringTerm {
+                absorption: (Vec3::ONE - linear(air.dust_color)) * dust,
+                scattering: linear(air.dust_color) * dust,
+                falloff: exponential(air.dust_scale_height_km),
+                phase: PhaseFunction::Mie {
+                    asymmetry: air.dust_forward,
+                },
+            },
+            // An upper layer like Earth's ozone; its tent covers 0.15 of the height.
+            ScatteringTerm {
+                absorption: linear(air.absorber_color)
+                    * ground(air.absorber_thickness, 0.15 * height_km),
+                scattering: Vec3::ZERO,
+                falloff: Falloff::Tent {
+                    center: 0.75,
+                    width: 0.3,
+                },
+                phase: PhaseFunction::Isotropic,
+            },
         ],
     )
 }
@@ -2886,7 +3445,10 @@ fn sync_world(
             inner_radius: radius,
             outer_radius: radius + air.height_km * 1000.,
             ground_albedo: Vec3::new(r, g, b),
-            medium: media.add(medium(air.planet)),
+            medium: media.add(match &air.air {
+                Some(own) => own_medium(own, air.height_km),
+                None => medium(air.planet),
+            }),
         },
         Transform::from_translation(Vec3::NEG_Y * radius),
     ));
@@ -3065,9 +3627,7 @@ fn activate(
         return;
     };
     if let Action::Select(id) = action {
-        if let Ok(workspace) = session.0.lock() {
-            selection::click(&mut view, &workspace.editor.project, Some(id.clone()));
-        }
+        selection::pick(&mut view, vec![id.clone()]);
         if view.menu.take().is_some() {
             view.ui_generation = None;
         }
@@ -3396,44 +3956,50 @@ fn run_action(
                 vec![Command::Put { entity: sun }],
             )?;
         }
-        Action::Tab(tab) => view.tab = *tab,
+        Action::Tab(tab) => {
+            view.tab = *tab;
+            view.sidebar_scroll = 0.;
+        }
+        Action::ToggleLocation => view.locating = !view.locating,
+        Action::ToggleOutline(key) => {
+            if !view.collapsed.remove(key) {
+                view.collapsed.insert(key.clone());
+            }
+        }
         Action::AddAtmosphere(planet) => {
             let mut world = workspace.editor.project.world.clone();
-            world.atmosphere = Some(mapper::Atmosphere::preset(*planet));
-            // The sky needs a sun, and only shows in Lit shading.
-            let sun = if has_sun(&workspace.editor.project) {
-                None
-            } else {
-                Some(new_sun(&world)?)
-            };
-            workspace.set_world("You".into(), world)?;
-            view.shading = Shading::Lit;
-            if let Some(entity) = sun {
-                workspace.edit(
-                    "You".into(),
-                    "Added sun".into(),
-                    vec![Command::Put { entity }],
-                )?;
+            let mut atmosphere = mapper::Atmosphere::preset(*planet);
+            // The sky needs a sun, and only shows in Lit shading. A sun the
+            // map already has stays where it was put.
+            let lit = has_sun(&workspace.editor.project);
+            if !lit {
+                atmosphere.sun = Some(mapper::SunPath::preset(*planet));
             }
+            world.atmosphere = Some(atmosphere);
+            let sun = if lit { None } else { Some(new_sun(&world)?) };
+            let commands = sun.map(|entity| Command::Put { entity });
+            workspace.change_world("You".into(), world, commands.into_iter().collect())?;
+            view.shading = Shading::Lit;
         }
         Action::RemoveAtmosphere => {
             let mut world = workspace.editor.project.world.clone();
-            world.atmosphere = None;
-            workspace.set_world("You".into(), world)?;
+            let strength = world
+                .atmosphere
+                .take()
+                .and_then(|a| a.sun)
+                .map_or(lux::RAW_SUNLIGHT, |sun| sun.illuminance_lx);
             // Sunlight at daylight strength washes out a map with no sky.
             let suns: Vec<_> = workspace
                 .editor
                 .project
                 .entities
                 .values()
-                .filter(|entity| is_daylight_sun(entity))
+                .filter(|entity| is_daylight_sun(entity, strength))
                 .map(|entity| Command::Delete {
                     id: entity.id.clone(),
                 })
                 .collect();
-            if !suns.is_empty() {
-                workspace.edit("You".into(), "Removed sun".into(), suns)?;
-            }
+            workspace.change_world("You".into(), world, suns)?;
         }
         Action::SetSkyRendering(rendering) => {
             let mut world = workspace.editor.project.world.clone();
@@ -3442,8 +4008,9 @@ fn run_action(
             }
             workspace.set_world("You".into(), world)?;
         }
-        Action::Select(id) => {
-            selection::click(view, &workspace.editor.project, Some(id.clone()));
+        Action::Select(id) => selection::pick(view, vec![id.clone()]),
+        Action::SelectGroup(group) => {
+            selection::pick(view, selection::members(&workspace.editor.project, group))
         }
         Action::Preview(id) => view.proposal = (view.proposal != Some(*id)).then_some(*id),
         Action::Review(id, accepted) => {
@@ -3651,15 +4218,15 @@ fn has_sun(project: &mapper::Project) -> bool {
 }
 
 /// The sun added with an atmosphere, while it keeps its name and strength.
-fn is_daylight_sun(entity: &MapEntity) -> bool {
+fn is_daylight_sun(entity: &MapEntity, strength: f32) -> bool {
     entity.name == "Sun"
         && matches!(
             entity.kind,
             EntityKind::Light {
                 light_type: LightType::Directional,
-                intensity: lux::RAW_SUNLIGHT,
+                intensity,
                 ..
-            }
+            } if intensity == lux::RAW_SUNLIGHT || intensity == strength
         )
 }
 
@@ -3674,6 +4241,12 @@ fn new_sun(world: &mapper::World) -> Result<MapEntity, String> {
         0.,
     ];
     daylight_sun(&mut sun, world);
+    if let Some(path) = world.atmosphere.as_ref().and_then(|a| a.sun.as_ref()) {
+        sun.transform.rotation = path.light_rotation();
+        if let EntityKind::Light { intensity, .. } = &mut sun.kind {
+            *intensity = path.illuminance_lx;
+        }
+    }
     Ok(sun)
 }
 
@@ -4198,17 +4771,28 @@ fn rebuild_scene(
                             shadow_maps_enabled: true,
                             ..default()
                         },
-                        match project.world.atmosphere.as_ref().map(|air| air.planet) {
-                            Some(Planet::Mars) => SunDisk::MARS,
-                            Some(Planet::Venus) => SunDisk {
-                                angular_size: 0.0129,
+                        match project
+                            .world
+                            .atmosphere
+                            .as_ref()
+                            .and_then(|a| a.sun.as_ref())
+                        {
+                            Some(path) => SunDisk {
+                                angular_size: path.size_deg.to_radians(),
                                 ..SunDisk::EARTH
                             },
-                            Some(Planet::Titan) => SunDisk {
-                                angular_size: 0.00098,
-                                ..SunDisk::EARTH
+                            None => match project.world.atmosphere.as_ref().map(|air| air.planet) {
+                                Some(Planet::Mars) => SunDisk::MARS,
+                                Some(Planet::Venus) => SunDisk {
+                                    angular_size: 0.0129,
+                                    ..SunDisk::EARTH
+                                },
+                                Some(Planet::Titan) => SunDisk {
+                                    angular_size: 0.00098,
+                                    ..SunDisk::EARTH
+                                },
+                                _ => SunDisk::EARTH,
                             },
-                            _ => SunDisk::EARTH,
                         },
                     )),
                     LightType::Rect => light.insert(RectLight {
@@ -4446,11 +5030,15 @@ fn draw_guides(
             .and_then(|id| project.entities.get(id))
             .filter(|object| !object.hidden)
         {
-            let position = view
-                .drag
-                .as_ref()
-                .map(|drag| Vec3::from_array(drag.entity.transform.translation) + drag.offset)
-                .unwrap_or_else(|| Vec3::from_array(object.transform.translation));
+            let position = match &view.drag {
+                Some(drag) => {
+                    drag.pivot
+                        .unwrap_or(Vec3::from_array(drag.entity.transform.translation))
+                        + drag.offset
+                }
+                None => selection::center(&view, project)
+                    .unwrap_or(Vec3::from_array(object.transform.translation)),
+            };
             let scale = cameras.single().map_or(1., |(camera, transform)| {
                 gizmo_scale(camera, transform, position)
             });
@@ -4758,7 +5346,12 @@ fn place_drag(
             if drag.offset != Vec3::ZERO || drag.value != 0. {
                 view.scene_revision = None;
             }
-            if drag.offset.length_squared() > 0.00001 || drag.value.abs() > 0.00001 {
+            let still = drag.offset.length_squared() <= 0.00001 && drag.value.abs() <= 0.00001;
+            // A click on a member of the selection, not a drag, picks it alone.
+            if still && drag.mode == 0 && drag.axis == 3 && !drag.others.is_empty() {
+                selection::set(&mut view, vec![drag.entity.id.clone()]);
+            }
+            if !still {
                 let Ok(mut workspace) = session.0.lock() else {
                     return;
                 };
@@ -5109,7 +5702,8 @@ fn place_drag(
                 .filter(|entity| !entity.hidden)
                 .cloned()
             {
-                let origin = Vec3::from_array(entity.transform.translation);
+                let pivot = selection::center(&view, &workspace.editor.project);
+                let origin = pivot.unwrap_or(Vec3::from_array(entity.transform.translation));
                 let scale = gizmo_scale(camera, transform, origin);
                 let lines = gizmo_geometry(origin, scale, TRANSFORM_MODES);
                 let mut best = None;
@@ -5143,6 +5737,7 @@ fn place_drag(
                         selection::companions(&view, &workspace.editor.project, &entity.id);
                     view.drag = Some(Drag {
                         others,
+                        pivot,
                         base: workspace.edit_base(),
                         entity,
                         start: origin,
@@ -5164,6 +5759,7 @@ fn place_drag(
             return;
         };
         let others = selection::companions(&view, &workspace.editor.project, id);
+        let pivot = selection::center(&view, &workspace.editor.project);
         let entities = &workspace.editor.project.entities;
         if let Some(entity) = entities.get(id).cloned() {
             let original = Vec3::from_array(entity.transform.translation);
@@ -5172,6 +5768,7 @@ fn place_drag(
                     base: workspace.edit_base(),
                     entity,
                     others,
+                    pivot,
                     start: ray.get_point(distance),
                     offset: Vec3::ZERO,
                     mode: 0,
@@ -5248,13 +5845,33 @@ fn watch_modeler(mut view: ResMut<View>, assets: Res<AssetServer>) {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn dropping_a_row_moves_the_selection_or_just_that_row() {
+        let mut project = mapper::Project::new("t");
+        for (id, group) in [("a", None), ("b", None), ("c", Some("Props"))] {
+            let kind = mapper::EntityKind::Marker {
+                category: "spawn".into(),
+            };
+            let mut entity = mapper::Entity::new(id, id, kind);
+            entity.group = group.map(str::to_owned);
+            project.entities.insert(id.into(), entity);
+        }
+        let view = super::View {
+            selected: Some("a".into()),
+            ..Default::default()
+        };
+        assert_eq!(super::regroup(&view, &project, "a", Some("Props")).len(), 1);
+        assert_eq!(super::regroup(&view, &project, "c", None).len(), 1);
+        assert!(super::regroup(&view, &project, "c", Some("Props")).is_empty());
+    }
+
+    #[test]
     fn added_sun_is_daylight_under_an_atmosphere() {
         let world = mapper::World {
             atmosphere: Some(Default::default()),
             ..Default::default()
         };
         let sun = super::new_sun(&world).unwrap();
-        assert!(super::is_daylight_sun(&sun));
+        assert!(super::is_daylight_sun(&sun, lux::RAW_SUNLIGHT));
         for planet in [
             mapper::Planet::Earth,
             mapper::Planet::HazyEarth,

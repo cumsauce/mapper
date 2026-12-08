@@ -19,6 +19,30 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
 
 ## Evidence and reproduction
 
+- Scene outline: group and brush-with-cuts lines fold; rows drag onto
+  a group (or a row in it) and onto empty space to ungroup, as one undo step;
+  the sidebar scrolls. Design updated first and checked in the browser; the app
+  has unit coverage for the drop edits only, not an on-screen check.
+- Groups in the outline: a folder line selects the group and its arrow folds
+  it; an item line selects one object. In the viewport a click picks the group,
+  clicking a member again picks it, and Option picks a member straight away.
+- A selection of several objects has one gizmo at its center; move, rotate and
+  scale act on all of them about it. Unit tested, not checked on screen.
+- Sun sliders move the drawn sun while dragging and commit on release.
+- Undo/redo reworked (December 8). Causes fixed: stored floats read back
+  inexactly, so moves were refused as "changed" (now `float_roundtrip`); the
+  error was never shown; one such step blocked all earlier ones; redo survived
+  new edits; no-op edits were steps; guest and headless world changes and
+  accepted suggestions landed in the wrong history; adding or removing an
+  atmosphere took two undos. Regression tests are in `src/workspace.rs`.
+  Cmd/Ctrl+Y also redoes, and undo is ignored while the mouse button is held.
+- World tab: sun controls at the top of Atmosphere, editable air for any body,
+  a `custom` planet, and `modeler_ui`'s pill slider, following the design.
+  Open: design preset numbers (air, sun lux) differ from `Air::preset` and the
+  app's 130000 lux.
+- `cargo test` (86) and the stdio, multiplayer and window smokes passed; the
+  signed build is installed.
+
 - MCP-only features, UI to be designed later: brush shapes, cuts by any shape
   at any angle (all brushes now go through the solid kernel,
   `src/geometry/brushes.rs`), and `shape_map` for terrain, mesh, UV and group

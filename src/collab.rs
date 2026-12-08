@@ -187,6 +187,10 @@ impl CollabDocument {
             }
             return Ok(false);
         }
+        // Nothing changes, so there is nothing to undo either.
+        if tx.edits.is_empty() {
+            return Ok(false);
+        }
         let heads = parse_heads(&tx.base)?;
         self.check_heads(&heads)?;
         self.project_at(&heads)?;
@@ -290,6 +294,7 @@ impl CollabDocument {
             }
         }
         records.sort_by_key(|r| (r.order, r.transaction.id));
+        // An undo or redo is itself a record; reverting it revives its target.
         let mut inactive = BTreeSet::new();
         for r in records.iter().rev() {
             if !inactive.contains(&r.transaction.id) {
@@ -307,27 +312,58 @@ impl CollabDocument {
                 depths.insert(r.transaction.id, depth);
                 depths
             });
+        let dropped: BTreeSet<String> = self
+            .metadata("x:")?
+            .into_iter()
+            .map(|(key, _)| key)
+            .collect();
+        // A new edit ends the redo stack, as in any editor.
+        let last_edit = records
+            .iter()
+            .filter(|r| {
+                r.transaction.actor == actor
+                    && r.undo_of.is_none()
+                    && !r.transaction.edits.is_empty()
+            })
+            .map(|r| r.order)
+            .max();
         let record = records.into_iter().rev().find(|r| {
             r.transaction.actor == actor
+                && !r.transaction.edits.is_empty()
                 && !inactive.contains(&r.transaction.id)
+                && !dropped.contains(&format!("x:{}", r.transaction.id))
                 && (depths[&r.transaction.id] % 2 == 1) == redo
+                && (!redo || last_edit.is_none_or(|last| r.order > last))
         });
         let Some(record) = record else {
             return Ok(false);
         };
         let current = fields(&self.project()?)?;
-        for e in &record.transaction.edits {
-            if current.get(&e.path) != e.value.as_ref() {
-                return Err(format!("cannot undo changed field {}", e.path));
+        let changed = record
+            .transaction
+            .edits
+            .iter()
+            .find(|e| current.get(&e.path) != e.value.as_ref())
+            .map(|e| format!("{} was changed since", e.path.trim_start_matches('/')));
+        let result = match changed {
+            Some(reason) => Err(reason),
+            None => {
+                let tx = Transaction {
+                    id,
+                    actor,
+                    base: self.heads(),
+                    edits: record.before,
+                };
+                self.apply_record(tx, Some(record.transaction.id))
             }
-        }
-        let tx = Transaction {
-            id,
-            actor,
-            base: self.heads(),
-            edits: record.before,
         };
-        self.apply_record(tx, Some(record.transaction.id))
+        result.or_else(|reason| {
+            // It can no longer be reverted without overwriting later work.
+            // Drop it, so the next press reaches the change before it.
+            self.put_metadata(&format!("x:{}", record.transaction.id), Some(""), actor)?;
+            let what = if redo { "redo" } else { "undo" };
+            Err(format!("Skipped one {what}: {reason}"))
+        })
     }
     pub fn metadata(&self, prefix: &str) -> Result<Vec<(String, String)>> {
         let mut values = Vec::new();

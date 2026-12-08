@@ -686,7 +686,8 @@ impl Server {
         Ok(CallToolResult::structured(json!({"path": session.path})))
     }
 
-    /// Replace the map-wide settings: clear color and atmosphere. Applies
+    /// Replace the map-wide settings: clear color and atmosphere (with its air
+    /// and sun path, which aims the Sun light). Applies
     /// directly; a joined agent needs the host's direct-edit permission.
     #[tool]
     fn set_world(
@@ -706,6 +707,7 @@ impl Server {
                     RemoteEdit::World {
                         author: args.author,
                         world: args.world.clone(),
+                        commands: Vec::new(),
                     },
                 )
                 .map_err(problem)?;
@@ -713,8 +715,20 @@ impl Server {
                 json!({"world": args.world, "heads": receipt.heads}),
             ));
         }
+        // Under this server's actor, so map_history can undo it.
+        let heads = session.heads();
+        let edit = RemoteEdit::World {
+            author: args.author,
+            world: args.world,
+            commands: Vec::new(),
+        };
         session
-            .set_world(args.author, args.world)
+            .execute_remote(
+                &self.actor.to_string(),
+                &Uuid::new_v4().to_string(),
+                heads,
+                edit,
+            )
             .map_err(problem)?;
         Ok(CallToolResult::structured(json!({
             "world": session.editor.project.world, "heads": session.heads(),
@@ -881,7 +895,8 @@ impl Server {
         ))
     }
 
-    /// Undo or redo one committed transaction.
+    /// Undo or redo your own latest change. A step someone else has since
+    /// changed is skipped with an error, and the next call reaches the one before.
     #[tool]
     fn map_history(
         &self,

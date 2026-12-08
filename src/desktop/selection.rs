@@ -29,8 +29,8 @@ pub(super) fn set(view: &mut View, mut ids: Vec<String>) {
     view.ui_generation = None;
 }
 
-/// A click picks a whole group; Option picks one member; Shift or Command
-/// adds to or removes from the selection.
+/// In the viewport a click picks a whole group, and clicking one of its members
+/// again picks that one. Option picks one member straight away.
 pub(super) fn click(view: &mut View, project: &mapper::Project, hit: Option<String>) {
     let Some(hit) = hit else {
         if !view.additive {
@@ -39,16 +39,27 @@ pub(super) fn click(view: &mut View, project: &mapper::Project, hit: Option<Stri
         return;
     };
     let group = project.entities.get(&hit).and_then(|e| e.group.clone());
-    let mut picked: Vec<String> = match group.filter(|_| !view.single) {
-        Some(group) => project
-            .entities
-            .values()
-            .filter(|e| e.group.as_ref() == Some(&group) && e.id != hit)
-            .map(|e| e.id.clone())
-            .collect(),
+    let mut picked = match group.filter(|_| !view.single) {
+        Some(group) => members(project, &group),
         None => vec![],
     };
+    picked.retain(|id| *id != hit);
     picked.push(hit);
+    pick(view, picked);
+}
+
+pub(super) fn members(project: &mapper::Project, group: &str) -> Vec<String> {
+    project
+        .entities
+        .values()
+        .filter(|e| e.group.as_deref() == Some(group))
+        .map(|e| e.id.clone())
+        .collect()
+}
+
+/// Select `picked`; with Shift or Command, add it to or remove it from the
+/// selection instead.
+pub(super) fn pick(view: &mut View, picked: Vec<String>) {
     if view.additive {
         let mut ids = chosen(view);
         let remove = picked.iter().all(|id| ids.contains(id));
@@ -300,9 +311,27 @@ pub(super) fn shortcut(
     true
 }
 
-/// Everything a drag changes: the primary object, and the rest of the
-/// selection moved, turned and scaled about it.
+/// The middle of a selection of several objects, where its gizmo sits and what
+/// it turns and scales about. One object, with its cuts, uses its own origin.
+pub(super) fn center(view: &View, project: &mapper::Project) -> Option<Vec3> {
+    let points: Vec<_> = entities(view, project)
+        .iter()
+        .map(|e| Vec3::from_array(e.transform.translation))
+        .collect();
+    (points.len() > 1).then(|| {
+        let (min, max) = points.iter().fold((points[0], points[0]), |(min, max), p| {
+            (min.min(*p), max.max(*p))
+        });
+        (min + max) / 2.
+    })
+}
+
+/// Everything a drag changes. Several objects move, turn and scale about their
+/// center along the gizmo's axes; one keeps its own origin and angles.
 pub(super) fn dragged(drag: &Drag) -> Vec<MapEntity> {
+    if let Some(pivot) = drag.pivot {
+        return about(drag, pivot);
+    }
     let mut primary = drag.entity.clone();
     let pivot = Vec3::from_array(primary.transform.translation);
     let quat = |r: [f32; 3]| Quat::from_euler(EulerRot::XYZ, r[0], r[1], r[2]);
@@ -339,6 +368,36 @@ pub(super) fn dragged(drag: &Drag) -> Vec<MapEntity> {
         all.push(entity);
     }
     all
+}
+
+fn about(drag: &Drag, pivot: Vec3) -> Vec<MapEntity> {
+    let quat = |r: [f32; 3]| Quat::from_euler(EulerRot::XYZ, r[0], r[1], r[2]);
+    std::iter::once(&drag.entity)
+        .chain(&drag.others)
+        .cloned()
+        .map(|mut entity| {
+            let at = Vec3::from_array(entity.transform.translation);
+            let moved = match drag.mode {
+                0 => at + drag.offset,
+                1 => {
+                    let turn = Quat::from_axis_angle(Vec3::AXES[drag.axis], drag.value);
+                    let rotation = turn * quat(entity.transform.rotation);
+                    let (x, y, z) = rotation.to_euler(EulerRot::XYZ);
+                    entity.transform.rotation = [x, y, z];
+                    pivot + turn * (at - pivot)
+                }
+                _ => {
+                    let mut factor = Vec3::ONE;
+                    factor[drag.axis] = (1. + drag.value).max(0.1);
+                    entity.transform.scale =
+                        (Vec3::from_array(entity.transform.scale) * factor).to_array();
+                    pivot + (at - pivot) * factor
+                }
+            };
+            entity.transform.translation = moved.to_array();
+            entity
+        })
+        .collect()
 }
 
 /// White around what a click would select, orange around the selection.
@@ -449,7 +508,7 @@ mod tests {
 
         set(&mut view, vec!["a".into(), "b".into()]);
         press(&session, &mut view, true, &[KeyCode::KeyG]);
-        // One click now picks the group, and Option-click one member.
+        // A viewport click picks the group, and Option-click one member.
         let project = session.0.lock().unwrap().editor.project.clone();
         set(&mut view, vec![]);
         click(&mut view, &project, Some("a".into()));
@@ -568,7 +627,8 @@ mod tests {
             entity
         };
         let mut workspace = mapper::workspace::Workspace::new(None).unwrap();
-        let drag = Drag {
+        let mut drag = Drag {
+            pivot: None,
             base: workspace.edit_base(),
             entity: marker("a", 0.),
             others: vec![marker("b", 2.)],
@@ -581,5 +641,11 @@ mod tests {
         };
         let turned = Vec3::from_array(dragged(&drag)[1].transform.translation);
         assert!(turned.distance(Vec3::new(0., 0., -2.)) < 1e-4, "{turned}");
+        // About the middle of the two, both swing round.
+        drag.pivot = Some(Vec3::X);
+        let all = dragged(&drag);
+        let at = |i: usize| Vec3::from_array(all[i].transform.translation);
+        assert!(at(0).distance(Vec3::new(1., 0., 1.)) < 1e-4, "{}", at(0));
+        assert!(at(1).distance(Vec3::new(1., 0., -1.)) < 1e-4, "{}", at(1));
     }
 }

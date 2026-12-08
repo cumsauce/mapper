@@ -35,8 +35,13 @@ A put against an earlier snapshot preserves concurrent changes to independent
 fields. Changes to the same field, and edits racing a delete, can conflict.
 A failed command leaves the batch unapplied. Set `suggest: true` to propose
 the whole batch for review. The host can require suggestions for an attached
-agent. Read pending proposals with `list_proposals`. A collaborator can
-undo or redo their own eligible batches with `map_history`.
+agent. Read pending proposals with `list_proposals`.
+
+`map_history` undoes or redoes your own latest change: edits, shaping and world
+settings alike. A new edit ends the redo stack, and an edit that changes nothing
+is not a step. If someone else has since changed what a step touched, the call
+fails with "Skipped one undo" and drops that step, so the next call reaches the
+one before it. An accepted suggestion belongs to the reviewer's history.
 
 This example places a brush whose top is at 1 m. Replace the document ID and
 head with values from the actual snapshot, and give the edit a fresh UUID.
@@ -204,8 +209,13 @@ out.png` draws an export without opening a window.
 ## World settings
 
 `inspect_map` returns `project.world`: `clear_color` and `atmosphere`, which is
-null until added (`planet` of `earth`, `hazy_earth`, `mars`, `venus` or `titan`, `radius_km`, `height_km`, `ground_albedo`, `sky_light`,
-`rendering` of `lookup` or `raymarched`, `haze_km`, `sky_samples`). Change it
+null until added (`planet` of `earth`, `hazy_earth`, `mars`, `venus`, `titan` or `custom`, `radius_km`, `height_km`, `ground_albedo`, `sky_light`,
+`rendering` of `lookup` or `raymarched`, `haze_km`, `sky_samples`, and the
+optional `air` and `sun`). `air` replaces the planet's gas, dust and absorbing
+layer with your own colors, thicknesses and scale heights; the `custom` planet
+always has one. `sun` places the sun from the body's rotation, orbit, latitude,
+axial tilt and north, with its angular size and lux; changing it aims the
+directional light named `Sun`, else the first, in the same edit. Change it
 with `set_world`, passing `doc`, `author`, and the whole `world`. It applies
 directly (a joined agent needs direct-edit permission, not Suggest). Export writes it to the `.map.json`; the BSN does not
 carry it. The sky is lit by directional lights in the map;

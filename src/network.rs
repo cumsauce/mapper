@@ -640,9 +640,12 @@ impl Host {
                         description,
                         commands,
                     },
-                    RemoteEdit::World { world, .. } => RemoteEdit::World {
+                    RemoteEdit::World {
+                        world, commands, ..
+                    } => RemoteEdit::World {
                         author: display_name.clone(),
                         world,
+                        commands,
                     },
                     other => other,
                 };
