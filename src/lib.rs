@@ -5,6 +5,7 @@ pub mod diagnostics;
 pub mod export;
 pub mod geometry;
 pub mod material;
+pub mod shaping;
 pub mod workspace;
 
 use serde::{Deserialize, Serialize};
@@ -51,6 +52,9 @@ pub enum EntityKind {
         /// Faces that differ from the brush's own material and mapping.
         #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
         faces: BTreeMap<Face, FaceStyle>,
+        /// The solid fitted into `size`.
+        #[serde(default, skip_serializing_if = "BrushShape::is_box")]
+        shape: BrushShape,
     },
     MeshPatch {
         vertices: Vec<[f32; 3]>,
@@ -58,6 +62,10 @@ pub enum EntityKind {
         #[serde(default)]
         uvs: Vec<[f32; 2]>,
         material: Option<String>,
+        /// The UVs count meters, so a Modeler material keeps its own tile
+        /// size. Otherwise they count texture repeats.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        uvs_in_meters: bool,
     },
     Terrain {
         width: u32,
@@ -65,6 +73,9 @@ pub enum EntityKind {
         spacing: f32,
         heights: Vec<f32>,
         material: Option<String>,
+        /// Materials painted over `material`, bottom first.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        layers: Vec<TerrainLayer>,
     },
     LinkedProp {
         asset: PathBuf,
@@ -85,6 +96,62 @@ pub enum EntityKind {
         category: String,
     },
 }
+/// The solid a brush fills its `size` with. Cylinders and cones stand along
+/// local Y. A wedge and stairs are low at the front (+Z) and full height at
+/// the back (-Z).
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum BrushShape {
+    #[default]
+    Box,
+    Wedge,
+    Cylinder {
+        sides: u32,
+    },
+    Cone {
+        sides: u32,
+    },
+    Sphere {
+        segments: u32,
+    },
+    Stairs {
+        steps: u32,
+    },
+    /// A half ring spanning X, open at the bottom, extruded along Z.
+    Arch {
+        segments: u32,
+        /// Ring thickness as a percentage of the half width and height.
+        thickness: u32,
+    },
+}
+impl BrushShape {
+    pub fn is_box(&self) -> bool {
+        *self == Self::Box
+    }
+    fn is_valid(&self) -> bool {
+        match *self {
+            Self::Box | Self::Wedge => true,
+            Self::Cylinder { sides } | Self::Cone { sides } => (3..=64).contains(&sides),
+            Self::Sphere { segments } => (4..=64).contains(&segments),
+            Self::Stairs { steps } => (1..=64).contains(&steps),
+            Self::Arch {
+                segments,
+                thickness,
+            } => (2..=64).contains(&segments) && (1..=99).contains(&thickness),
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct TerrainLayer {
+    /// "#RRGGBB" or "mat:name".
+    pub material: String,
+    /// Coverage at each height sample, 0 to 255.
+    pub weights: Vec<u8>,
+}
+/// Most painted layers one terrain holds.
+pub const MAX_LAYERS: usize = 8;
 /// A box brush face, named in the brush's own axes: top is +Y, front is +Z
 /// and right is +X.
 #[derive(
@@ -398,6 +465,33 @@ fn validate_entity(e: &Entity) -> Result<(), Error> {
         }) {
             return Err(Error::Invalid(
                 "asset path must be project-relative without traversal".into(),
+            ));
+        }
+    }
+    if let EntityKind::Terrain {
+        width,
+        depth,
+        layers,
+        ..
+    } = &e.kind
+    {
+        let samples = u64::from(*width) * u64::from(*depth);
+        if layers.len() > MAX_LAYERS
+            || layers.iter().any(|layer| {
+                layer.weights.len() as u64 != samples
+                    || !(layer.material.starts_with('#') || layer.material.starts_with("mat:"))
+            })
+        {
+            return Err(Error::Invalid(
+                "terrain layers (at most 8) need a #RRGGBB or mat: material and one weight per height".into(),
+            ));
+        }
+    }
+    if let EntityKind::Brush { shape, .. } = &e.kind {
+        if !shape.is_valid() {
+            return Err(Error::Invalid(
+                "cylinder and cone sides are 3 to 64, sphere segments 4 to 64, stair steps 1 to 64, arch segments 2 to 64 and thickness 1 to 99"
+                    .into(),
             ));
         }
     }

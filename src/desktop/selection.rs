@@ -504,6 +504,7 @@ mod tests {
                     targets: targets.iter().map(|t| t.to_string()).collect(),
                     mapping: Default::default(),
                     faces: Default::default(),
+                    shape: Default::default(),
                 },
             );
             entity.transform.translation = [0., 1., 0.];

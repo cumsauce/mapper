@@ -1,10 +1,12 @@
 //! The inspector's Material section and how materials are drawn.
 use super::*;
-use bevy::{
-    image::{ImageAddressMode, ImageFilterMode, ImageSamplerDescriptor},
-    render::render_resource::{Extent3d, TextureDimension, TextureFormat},
-};
 use mapper::{Face, FaceStyle, Mapping, material};
+use mapper_terrain::{Kind, Layer, SplatMaps, texture};
+pub(super) use mapper_terrain::{TerrainMaterial, TerrainSplat, repeating};
+use std::{
+    collections::HashMap,
+    hash::{DefaultHasher, Hash, Hasher},
+};
 
 const FACES: [(&str, Option<Face>); 7] = [
     ("All faces", None),
@@ -326,68 +328,106 @@ pub(super) fn commit(
     focus.clear();
 }
 
-fn texture(images: &mut Assets<Image>, size: u32, pixels: &[u8], color: bool) -> Handle<Image> {
-    let format = if color {
-        TextureFormat::Rgba8UnormSrgb
-    } else {
-        TextureFormat::Rgba8Unorm
-    };
-    let mut image = Image::new(
-        Extent3d {
-            width: size,
-            height: size,
-            depth_or_array_layers: 1,
-        },
-        TextureDimension::D2,
-        pixels.to_vec(),
-        format,
-        RenderAssetUsages::default(),
-    );
-    image.sampler = ImageSampler::Descriptor(repeating());
-    images.add(image)
+/// Textures of the last rebuild by content, so an edit does not filter and
+/// upload unchanged ones again.
+#[derive(Default)]
+pub(super) struct Textures {
+    used: HashMap<u64, Handle<Image>>,
+    previous: HashMap<u64, Handle<Image>>,
 }
 
-/// Textures tile across faces rather than stretching their edge pixels.
-pub(super) fn repeating() -> ImageSamplerDescriptor {
-    ImageSamplerDescriptor {
-        address_mode_u: ImageAddressMode::Repeat,
-        address_mode_v: ImageAddressMode::Repeat,
-        mag_filter: ImageFilterMode::Linear,
-        min_filter: ImageFilterMode::Linear,
-        ..default()
+impl Textures {
+    pub(super) fn start(&mut self) {
+        self.previous = std::mem::take(&mut self.used);
+    }
+
+    /// A square or weight-map texture array; `layers` of one size, packed.
+    fn get(
+        &mut self,
+        images: &mut Assets<Image>,
+        [width, height, layers]: [u32; 3],
+        pixels: &[u8],
+        kind: Kind,
+    ) -> Handle<Image> {
+        let mut hasher = DefaultHasher::new();
+        (width, height, layers, kind as u8, pixels).hash(&mut hasher);
+        let key = hasher.finish();
+        if let Some(handle) = self.used.get(&key) {
+            return handle.clone();
+        }
+        let handle = self
+            .previous
+            .remove(&key)
+            .unwrap_or_else(|| images.add(texture([width, height, layers], pixels, kind)));
+        self.used.insert(key, handle.clone());
+        handle
     }
 }
 
-/// The surface of a Modeler material, or `None` when it cannot be read.
+pub(super) enum Look {
+    Standard(Box<StandardMaterial>),
+    Terrain(TerrainSplat),
+}
+
+/// The textured look of a mesh, or `None` for plain colors and images or
+/// when a material cannot be read.
 pub(super) fn surface(
-    value: Option<&str>,
+    project: &mapper::Project,
+    mesh: &EvaluatedMesh,
     root: Option<&Path>,
     images: &mut Assets<Image>,
-) -> Option<StandardMaterial> {
-    let name = value?.strip_prefix(material::PREFIX)?;
-    let baked = material::load(root.unwrap_or(Path::new(".")), name).ok()?;
-    let size = baked.size;
-    let metal_rough = texture(images, size, &baked.metal_rough, false);
-    Some(StandardMaterial {
-        base_color_texture: Some(texture(images, size, &baked.base, true)),
-        metallic: 1.,
-        perceptual_roughness: 1.,
-        metallic_roughness_texture: Some(metal_rough),
-        normal_map_texture: Some(texture(images, size, &baked.normal, false)),
-        emissive: if baked.emissive.is_some() {
-            LinearRgba::WHITE
-        } else {
-            LinearRgba::BLACK
-        },
-        emissive_texture: baked
-            .emissive
-            .as_ref()
-            .map(|pixels| texture(images, size, pixels, true)),
-        alpha_mode: if baked.translucent {
-            AlphaMode::Blend
-        } else {
-            AlphaMode::Opaque
-        },
-        ..default()
-    })
+    textures: &mut Textures,
+) -> Option<Look> {
+    match material::surface(project, mesh, root.unwrap_or(Path::new("."))).ok()?? {
+        material::Surface::One(baked) => {
+            let square = [baked.size, baked.size, 1];
+            let metal_rough = textures.get(images, square, &baked.metal_rough, Kind::Data);
+            Some(Look::Standard(Box::new(StandardMaterial {
+                base_color_texture: Some(textures.get(images, square, &baked.base, Kind::Color)),
+                metallic: 1.,
+                perceptual_roughness: 1.,
+                metallic_roughness_texture: Some(metal_rough),
+                normal_map_texture: Some(textures.get(images, square, &baked.normal, Kind::Data)),
+                emissive: if baked.emissive.is_some() {
+                    LinearRgba::WHITE
+                } else {
+                    LinearRgba::BLACK
+                },
+                emissive_texture: baked
+                    .emissive
+                    .as_ref()
+                    .map(|pixels| textures.get(images, square, pixels, Kind::Color)),
+                alpha_mode: if baked.translucent {
+                    AlphaMode::Blend
+                } else {
+                    AlphaMode::Opaque
+                },
+                ..default()
+            })))
+        }
+        material::Surface::Blend(splat) => {
+            let maps = SplatMaps {
+                size: splat.size,
+                layers: splat
+                    .layers
+                    .iter()
+                    .map(|l| Layer {
+                        tile_m: l.tile,
+                        base: &l.base,
+                        normal: &l.normal,
+                        metal_rough: &l.metal_rough,
+                    })
+                    .collect(),
+                grid: splat.grid,
+                spacing_m: splat.spacing,
+                weights: &splat.weights,
+            };
+            // The editor's terrain UVs already count meters.
+            Some(Look::Terrain(
+                maps.extension(Vec2::ONE, |size, pixels, kind| {
+                    textures.get(images, size, pixels, kind)
+                }),
+            ))
+        }
+    }
 }

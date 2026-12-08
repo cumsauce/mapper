@@ -1,5 +1,6 @@
 """End-to-end Mapper stdio, persistence, and export smoke test."""
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -7,7 +8,9 @@ import tempfile
 
 
 def check(binary, root):
-    with subprocess.Popen([binary, "--mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as mapper:
+    # Never attach to a window the person running this has open.
+    env = {**os.environ, "MAPPER_WINDOWS_DIR": str(root / "windows")}
+    with subprocess.Popen([binary, "--mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=env) as mapper:
         request_id = 0
 
         def send(message):
@@ -45,6 +48,21 @@ def check(binary, root):
         assert brush["command_schema"] == delete["command_schema"]
         assert tool("inspect_map")["heads"] == before["heads"]
         example_id = brush["example"]["entity"]["id"]
+        tool("shape_map", doc=doc, author="Test agent", description="Sculpt a hill", ops=[
+            {"op": "terrain_create", "id": "hill", "center": [40, 0, 40], "size": [8, 8], "spacing": 1},
+            {"op": "terrain_sculpt", "id": "hill", "mode": "raise", "at": [40, 40], "radius": 3, "amount": 2},
+        ])
+        assert max(tool("inspect_map")["project"]["entities"]["hill"]["kind"]["heights"]) == 2
+        # Shaping the same field twice after one inspection must not conflict.
+        for _ in range(2):
+            tool("shape_map", doc=doc, author="Test agent", description="Raise again", ops=[
+                {"op": "terrain_sculpt", "id": "hill", "mode": "raise", "at": [40, 40], "radius": 3, "amount": 1},
+            ])
+        tool("shape_map", doc=doc, author="Test agent", description="Group it",
+             ops=[{"op": "group", "ids": ["hill"], "group": "land"}])
+        tool("edit_map", doc=doc, base_heads=tool("inspect_map")["heads"], author="Test agent",
+             description="Remove the hill", commands=[{"command": "delete", "id": "hill"}])
+        before = tool("inspect_map")
         tool("edit_map", doc=doc, base_heads=before["heads"], author="Test agent",
              description="Place the documented brush", commands=[brush["example"]])
         placed = tool("inspect_map")

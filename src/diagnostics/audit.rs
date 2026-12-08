@@ -462,6 +462,7 @@ mod tests {
                 spacing: 1.,
                 heights: vec![0.; 4],
                 material: None,
+                layers: Default::default(),
             },
         );
         terrain.transform.rotation[1] = 0.2;

@@ -295,6 +295,7 @@ mod tests {
                 targets: vec![],
                 mapping: Default::default(),
                 faces: Default::default(),
+                shape: Default::default(),
             },
         );
         project.entities.insert(floor.id.clone(), floor);

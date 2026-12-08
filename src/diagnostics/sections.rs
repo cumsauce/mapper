@@ -133,6 +133,7 @@ mod tests {
                 targets: vec![],
                 mapping: Default::default(),
                 faces: Default::default(),
+                shape: Default::default(),
             },
         );
         let mut collider = Entity::new(
@@ -201,6 +202,7 @@ mod tests {
                 indices: vec![0, 1, 2],
                 uvs: vec![],
                 material: None,
+                uvs_in_meters: Default::default(),
             },
         );
         project.entities.insert(patch.id.clone(), patch);

@@ -38,8 +38,10 @@ pub struct Server {
     session: SharedWorkspace,
     tool_router: ToolRouter<Self>,
     actor: Uuid,
-    collaboration: Option<Collaboration>,
+    collaboration: Arc<Mutex<Option<Collaboration>>>,
     inspected: Arc<Mutex<Option<(u64, Vec<String>)>>>,
+    /// This connection edits the map a person has open.
+    window: bool,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -156,6 +158,10 @@ struct ViewMap {
     width: Option<usize>,
     /// Height in pixels (64–1024). Defaults to 512.
     height: Option<usize>,
+    /// Draw Modeler materials and painted terrain with their textures
+    /// instead of entity colors.
+    #[serde(default)]
+    textures: bool,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -262,6 +268,15 @@ struct SaveMap {
 }
 
 #[derive(Deserialize, JsonSchema)]
+struct JoinMap {
+    /// The invite file. It is a credential for editing that map.
+    invite: PathBuf,
+    /// Name shown to the people in the session.
+    #[serde(default)]
+    name: Option<String>,
+}
+
+#[derive(Deserialize, JsonSchema)]
 struct SetWorld {
     doc: u64,
     author: String,
@@ -281,6 +296,21 @@ struct EditMap {
     /// A put carries the complete entity with id, name, transform, and kind.
     commands: Vec<Value>,
     /// Unique edit identifier. Reuse it when retrying.
+    #[schemars(with = "Option<String>")]
+    operation_id: Option<Uuid>,
+    /// Document heads from inspect_map. Pass these when editing concurrently.
+    base_heads: Option<Vec<String>>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct ShapeMap {
+    doc: u64,
+    author: String,
+    description: String,
+    /// The entire batch is sent for human review when this is true.
+    #[serde(default)]
+    suggest: bool,
+    ops: Vec<mapper::shaping::ShapeOp>,
     #[schemars(with = "Option<String>")]
     operation_id: Option<Uuid>,
     /// Document heads from inspect_map. Pass these when editing concurrently.
@@ -316,15 +346,27 @@ impl Server {
             session,
             tool_router: Self::tool_router(),
             actor: Uuid::new_v4(),
-            collaboration,
+            collaboration: Arc::new(Mutex::new(collaboration)),
             inspected: Arc::new(Mutex::new(None)),
+            window: false,
         }
     }
 
-    fn attached(&self) -> Option<&Collaboration> {
+    #[cfg(unix)]
+    pub fn in_window(session: SharedWorkspace, collaboration: Option<Collaboration>) -> Self {
+        Self {
+            window: true,
+            ..Self::new(session, collaboration)
+        }
+    }
+
+    /// The shared session this agent joined, if it is a guest in one.
+    fn attached(&self) -> Option<Collaboration> {
         self.collaboration
-            .as_ref()
-            .filter(|network| !network.is_host())
+            .lock()
+            .ok()?
+            .clone()
+            .filter(|collaboration| !collaboration.is_host())
     }
 
     fn session(&self) -> Result<MutexGuard<'_, Workspace>, ErrorData> {
@@ -382,8 +424,9 @@ impl Server {
             Some((session.document_id, heads.clone()));
         Ok(CallToolResult::structured(json!({
             "doc": session.document_id, "path": session.path, "dirty": session.dirty(),
-            "heads": heads, "actor": self.attached().and_then(Collaboration::actor).unwrap_or_else(|| self.actor.to_string()), "connected": self.attached().is_none_or(Collaboration::connected),
+            "heads": heads, "actor": self.attached().and_then(|guest| guest.actor()).unwrap_or_else(|| self.actor.to_string()), "connected": self.attached().is_none_or(|guest| guest.connected()),
             "project": session.editor.project, "activity": session.latest_activity,
+            "window": self.window,
         })))
     }
 
@@ -484,6 +527,24 @@ impl Server {
         })))
     }
 
+    /// List the tiling materials saved in Modeler's library, as a brush or
+    /// terrain `material` value with the meters one repeat covers.
+    #[tool]
+    fn list_materials(
+        &self,
+        Parameters(args): Parameters<Document>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let (_, _, root) = self.snapshot(args.doc)?;
+        let materials: Vec<_> =
+            mapper::material::list(root.as_deref().unwrap_or(std::path::Path::new(".")))
+                .into_iter()
+                .map(|(name, tile)| {
+                    json!({"material": format!("{}{name}", mapper::material::PREFIX), "tile_m": tile})
+                })
+                .collect();
+        Ok(CallToolResult::structured(json!({"materials": materials})))
+    }
+
     /// Render an auto-framed PNG of evaluated geometry using diagnostic colors and shading.
     #[tool]
     fn view_map(&self, Parameters(args): Parameters<ViewMap>) -> Result<CallToolResult, ErrorData> {
@@ -498,7 +559,14 @@ impl Server {
         .map_err(problem)?;
         let width = args.width.unwrap_or(768);
         let height = args.height.unwrap_or(512);
-        let (png, colors) = view(&geometry, args.view.into(), width, height).map_err(problem)?;
+        let textures = args.textures.then(|| {
+            (
+                &project,
+                root.as_deref().unwrap_or(std::path::Path::new(".")),
+            )
+        });
+        let (png, colors) =
+            view(&geometry, args.view.into(), width, height, textures).map_err(problem)?;
         let mut result =
             CallToolResult::success(vec![Content::image(STANDARD.encode(png), "image/png")]);
         result.structured_content = Some(json!({
@@ -618,22 +686,81 @@ impl Server {
         Ok(CallToolResult::structured(json!({"path": session.path})))
     }
 
-    /// Apply one undoable batch, or queue it as one proposed edit for review.
-    /// Replace the map-wide settings: clear color and atmosphere. Host only; applies directly.
+    /// Replace the map-wide settings: clear color and atmosphere. Applies
+    /// directly; a joined agent needs the host's direct-edit permission.
     #[tool]
     fn set_world(
         &self,
         Parameters(args): Parameters<SetWorld>,
     ) -> Result<CallToolResult, ErrorData> {
         let mut session = self.session()?;
-        if session.document_id != args.doc {
-            return Err(problem("stale doc: call inspect_map again".into()));
+        session.authorize(args.doc).map_err(problem)?;
+        if let Some(guest) = self.attached() {
+            let heads = session.heads();
+            drop(session);
+            let receipt = guest
+                .remote_edit_receipt(
+                    args.doc,
+                    heads,
+                    Uuid::new_v4(),
+                    RemoteEdit::World {
+                        author: args.author,
+                        world: args.world.clone(),
+                    },
+                )
+                .map_err(problem)?;
+            return Ok(CallToolResult::structured(
+                json!({"world": args.world, "heads": receipt.heads}),
+            ));
         }
         session
             .set_world(args.author, args.world)
             .map_err(problem)?;
         Ok(CallToolResult::structured(json!({
             "world": session.editor.project.world, "heads": session.heads(),
+        })))
+    }
+
+    /// Join a map someone is editing, using the invite file they saved from
+    /// Mapper's Settings > Invite agent. Edits then appear in their window.
+    /// Save or discard changes to this session's own map first.
+    #[tool]
+    fn join_map(&self, Parameters(args): Parameters<JoinMap>) -> Result<CallToolResult, ErrorData> {
+        {
+            let mut slot = self
+                .collaboration
+                .lock()
+                .map_err(|_| problem("MCP session unavailable".into()))?;
+            if slot.is_some() {
+                return Err(problem(
+                    "this process is already in a shared session".into(),
+                ));
+            }
+            if self.session()?.dirty() {
+                return Err(problem(
+                    "the open map has unsaved changes; save_map first".into(),
+                ));
+            }
+            let name = args.name.unwrap_or_else(|| "Agent".into());
+            *slot = Some(
+                Collaboration::join(&args.invite, name, self.session.clone()).map_err(problem)?,
+            );
+        }
+        let started = std::time::Instant::now();
+        while !self.attached().is_some_and(|guest| guest.connected()) {
+            if started.elapsed() > std::time::Duration::from_secs(20) {
+                return Err(problem(
+                    "no answer from the host yet; it keeps retrying, so call inspect_map shortly"
+                        .into(),
+                ));
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        let session = self.session()?;
+        Ok(CallToolResult::structured(json!({
+            "doc": session.document_id,
+            "name": session.editor.project.name,
+            "entities": session.editor.project.entities.len(),
         })))
     }
 
@@ -685,6 +812,39 @@ impl Server {
             "revision": revision, "heads": heads, "operation_id": operation,
             "proposal": match response { RemoteResponse::Proposal(id) => Some(id), _ => None },
         })))
+    }
+
+    /// Sculpt terrain, edit meshes and UVs, and manage groups. The operations
+    /// run in order on the current map and are submitted as one edit. After a
+    /// timeout, inspect the map before retrying.
+    #[tool]
+    fn shape_map(
+        &self,
+        Parameters(args): Parameters<ShapeMap>,
+    ) -> Result<CallToolResult, ErrorData> {
+        // The commands come from the current map, so that is their base, not
+        // whatever was last inspected.
+        let (commands, heads) = {
+            let mut session = self.session()?;
+            session.authorize(args.doc).map_err(problem)?;
+            let commands =
+                mapper::shaping::apply(&session.editor.project, &args.ops).map_err(problem)?;
+            (commands, session.heads())
+        };
+        let commands = commands
+            .into_iter()
+            .map(serde_json::to_value)
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|error| problem(error.to_string()))?;
+        self.edit_map(Parameters(EditMap {
+            doc: args.doc,
+            author: args.author,
+            description: args.description,
+            suggest: args.suggest,
+            commands,
+            operation_id: args.operation_id,
+            base_heads: args.base_heads.or(Some(heads)),
+        }))
     }
 
     /// Show an agent's active selection in the desktop viewport.
@@ -822,6 +982,7 @@ fn describe_operation(kind: Option<&str>) -> Result<Value, String> {
                 targets: vec![],
                 mapping: Default::default(),
                 faces: Default::default(),
+                shape: Default::default(),
             },
             "Create or update an entity by its stable ID. This example creates a brush; choose an entity kind to see its fields.",
         ),
@@ -833,8 +994,9 @@ fn describe_operation(kind: Option<&str>) -> Result<Value, String> {
                 targets: vec![],
                 mapping: Default::default(),
                 faces: Default::default(),
+                shape: Default::default(),
             },
-            "Create or update a box brush with positive finite dimensions in meters. Rotation is in radians. A subtract brush cuts every additive brush it overlaps unless targets lists the additive brush IDs to cut. material is \"#RRGGBB\", a project-relative image, or \"mat:NAME\" for a tiling material saved in Modeler's library. mapping {tile, offset, rotation} places it (meters, meters, degrees); faces overrides material and mapping per face: top, bottom, front, back, left, right. An intersection between a rotated brush and a subtractor that applies to it is unsupported.",
+            "Create or update a brush with positive finite dimensions in meters. Rotation is in radians. A subtract brush cuts every additive brush it overlaps unless targets lists the additive brush IDs to cut. material is \"#RRGGBB\", a project-relative image, or \"mat:NAME\" for a tiling material saved in Modeler's library. mapping {tile, offset, rotation} places it (meters, meters, degrees); faces overrides material and mapping per face: top, bottom, front, back, left, right. shape fills size: {type: box} (default), wedge, cylinder {sides}, cone {sides}, sphere {segments} or stairs {steps}; wedges and stairs rise toward -Z. Any shape cuts any other at any angle.",
         ),
         "mesh_patch" => (
             EntityKind::MeshPatch {
@@ -842,6 +1004,7 @@ fn describe_operation(kind: Option<&str>) -> Result<Value, String> {
                 indices: vec![0, 2, 1],
                 uvs: vec![],
                 material: None,
+                uvs_in_meters: Default::default(),
             },
             "Create or update a triangle mesh patch. Indices refer to the vertex array.",
         ),
@@ -852,6 +1015,7 @@ fn describe_operation(kind: Option<&str>) -> Result<Value, String> {
                 spacing: 1.,
                 heights: vec![0., 0., 0., 0.],
                 material: None,
+                layers: Default::default(),
             },
             "Create or update a height field with at least 2 by 2 samples, positive finite spacing, and width times depth finite heights. BSN export requires no rotation and equal positive X/Z scale.",
         ),

@@ -6,9 +6,10 @@ for a handoff or [the MCP reference](docs/mcp.md) for tool calls and examples.
 
 ## Work on a map
 
-- Start the service with `mapper --mcp`. Use `mapper --with-mcp` for an editor
-  window backed by that process, or `mapper --mcp --join INVITE` to edit an
-  existing shared map. Treat invite files as credentials.
+- Start the service with `mapper --mcp`. When a Mapper window is open, it works
+  in that window's map (`inspect_map` reports `window: true`); otherwise it is
+  headless. `mapper --mcp --join INVITE` edits a map shared from another
+  machine. Treat invite files as credentials.
 - Call `inspect_map` first. Keep its `doc`, `heads`, and stable entity IDs.
   Use `describe_op` to look up edit commands and entity kinds.
 - Submit related changes together with `edit_map`. Pass the inspected heads

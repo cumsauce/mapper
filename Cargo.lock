@@ -4539,6 +4539,8 @@ dependencies = [
  "gltf",
  "iroh",
  "jackdaw_bsn",
+ "manifold-csg",
+ "mapper_terrain",
  "modeler_material",
  "modeler_ui",
  "rfd",
@@ -4552,6 +4554,15 @@ dependencies = [
  "sha2",
  "tokio",
  "uuid",
+]
+
+[[package]]
+name = "mapper_terrain"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

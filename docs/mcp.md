@@ -122,13 +122,92 @@ overrides both per face, for example
 `front` (+Z), `back`, `left` and `right` (+X). Export fails on a missing
 material.
 
+## Brush shapes and cuts
+
+A brush's `shape` is fitted into its `size`: `{"type":"box"}` (default),
+`{"type":"wedge"}`, `{"type":"cylinder","sides":16}`,
+`{"type":"cone","sides":16}`, `{"type":"sphere","segments":16}`,
+`{"type":"stairs","steps":8}` or
+`{"type":"arch","segments":12,"thickness":30}` (a half ring spanning X; the
+thickness is a percentage). Wedges and stairs are low at +Z and full height
+at -Z. Any additive shape can be cut by any subtract shape at any angle. Faces
+of a curved or sloped surface take the face name they point closest to.
+
+## Shaping: terrain, meshes, UVs and groups
+
+`shape_map` takes `doc`, `author`, `description`, an `ops` array, and the same
+`suggest`, `operation_id` and `base_heads` as `edit_map`. Operations run in
+order and land as one edit. They are computed from the current map, so after a
+timeout inspect before sending them again.
+
+| `op` | Fields |
+| --- | --- |
+| `terrain_create` | `id`, `center`, `size` [x, z], `spacing`, optional `material` |
+| `terrain_sculpt` | `id`, `mode` (`raise`, `lower`, `smooth`, `flatten`), `at` [x, z] world, `radius`, `amount`, `height` for flatten |
+| `terrain_noise` | `id`, `amount`, `feature` (meters between hills), `seed` |
+| `brush_to_mesh` | `id`; applies its cuts, keeps the main material only |
+| `mesh_move` | `id`, `vertices`, `by` |
+| `mesh_extrude` | `id`, `triangles`, `distance` |
+| `mesh_delete` | `id`, `triangles` |
+| `mesh_uv_project` | `id`, optional `mapping`; renumbers vertices |
+| `mesh_uv_set` | `id`, `vertices`, `uvs` |
+| `terrain_paint` | `id`, `material` (`#RRGGBB` or `mat:`), `at`, `radius`, `strength` 0 to 1; painting the terrain's own material wears paint away |
+| `array` | `ids`, `count`, `offset` |
+| `mirror` | `ids`, `axis` (`x`, `y`, `z`), `at`, `copy` (default true) |
+| `scatter` | `id`, `count`, `min` [x, z], `max`, `seed`, optional terrain `on`, `spin` |
+| `group` | `ids`, `group` (omit to ungroup) |
+| `rename_group` | `from`, `to` |
+
+Triangle numbers count `indices` in threes. Copies are named `id-2`, `id-3`
+and so on, and take along the cuts that target only them. The editor and
+textured views blend a painted terrain's layers at their own tile sizes (splat
+mapping). glTF has no splat standard, so the exported GLB carries a baked
+picture of up to 2048 pixels a side for generic viewers, which large terrains
+soften, plus the layers and weight maps in that material's
+`extras.mapper_splat` for an engine to blend itself: layer 0 covers
+everything, and channel `n` of the weight maps blends layer `n + 1` over those
+before it.
+
+`list_materials` returns the library's materials and their tile sizes.
+`view_map` with `"textures": true` draws materials and paint with normal,
+roughness, metallic and emissive maps under a fixed sun and sky. It has no
+shadows or reflections of the scene.
+
+```json
+{"op":"terrain_sculpt","id":"ground","mode":"raise","at":[4,2],"radius":6,"amount":1.5}
+```
+
+## Working in an open editor
+
+Open a map in Mapper and agents on the same machine work in it: `mapper --mcp`
+finds the window, and `inspect_map` reports `"window": true`. Nothing needs to
+be invited or configured. Edits appear on screen and are undoable.
+
+- `inspect_map` attaches to the open window (the most recently changed one if
+  there are several), unless this process has already opened or edited a map of
+  its own.
+- `open_map` with the path of a file that is open joins that window.
+- `open_map` with another path, or none, gives a private map with no window.
+
+The window listens on a socket only the current user can reach. For an agent on
+another machine, use **Settings > Invite agent…** and `join_map`; the invite is
+a credential.
+
+## Painted terrain in a game
+
+Add `mapper_terrain = { path = "../mapper/crates/mapper_terrain" }` and
+`MapperTerrainPlugin` to a Bevy 0.20 app, then load the exported scene as usual.
+Meshes with splat data replace their baked fallback material once the layer
+textures load. `cargo run -p mapper_terrain --example snapshot -- x.mapper.glb
+out.png` draws an export without opening a window.
+
 ## World settings
 
 `inspect_map` returns `project.world`: `clear_color` and `atmosphere`, which is
 null until added (`planet` of `earth`, `hazy_earth`, `mars`, `venus` or `titan`, `radius_km`, `height_km`, `ground_albedo`, `sky_light`,
 `rendering` of `lookup` or `raymarched`, `haze_km`, `sky_samples`). Change it
-with `set_world`, passing `doc`, `author`, and the whole `world`. It is host
-only and not undoable. Export writes it to the `.map.json`; the BSN does not
+with `set_world`, passing `doc`, `author`, and the whole `world`. It applies
+directly (a joined agent needs direct-edit permission, not Suggest). Export writes it to the `.map.json`; the BSN does not
 carry it. The sky is lit by directional lights in the map;
 `set_world` does not create one. As in
 Bevy's atmosphere example, give the sun 130000 lux and view it with a camera

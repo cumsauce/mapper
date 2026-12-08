@@ -1,9 +1,9 @@
 //! Deterministic evaluation of authored geometry into world-space triangles.
-//! Axis-aligned brush CSG is exact; rotated additive boxes are emitted as
-//! independent meshes, with intersecting rotated cuts refused explicitly.
+//! Brushes of any shape and angle are cut and joined by the solid kernel.
+mod brushes;
 mod colliders;
 
-use crate::{BrushOperation, Entity, EntityKind, Face, FaceStyle, Mapping, Project, Transform};
+use crate::{BrushShape, Entity, EntityKind, Face, FaceStyle, Mapping, Project, Transform};
 pub(crate) use colliders::collider_geometry;
 use std::{collections::BTreeMap, fmt};
 
@@ -18,15 +18,6 @@ pub struct EvaluatedMesh {
     /// The UVs count meters, to be divided by the material's own tile size.
     pub natural_tile: bool,
 }
-/// Face order used when boxes are emitted.
-const FACES: [Face; 6] = [
-    Face::Left,
-    Face::Right,
-    Face::Bottom,
-    Face::Top,
-    Face::Back,
-    Face::Front,
-];
 /// A box brush's material and how it lies on each face.
 #[derive(Clone, Copy)]
 struct Skin<'a> {
@@ -57,6 +48,20 @@ fn face_uv(face: Face, [x, y, z]: [f32; 3], mapping: &Mapping) -> [f32; 2] {
     let (sin, cos) = mapping.rotation.to_radians().sin_cos();
     let tile = mapping.tile.unwrap_or(1.);
     [(cos * u + sin * v) / tile, (cos * v - sin * u) / tile]
+}
+/// Projects along whichever axis the surface faces most.
+pub(crate) fn box_uv(normal: [f32; 3], p: [f32; 3], mapping: &Mapping) -> [f32; 2] {
+    let [x, y, z] = normal;
+    let face = if y.abs() >= x.abs().max(z.abs()) {
+        if y > 0. { Face::Top } else { Face::Bottom }
+    } else if x.abs() > z.abs() {
+        if x > 0. { Face::Right } else { Face::Left }
+    } else if z > 0. {
+        Face::Front
+    } else {
+        Face::Back
+    };
+    face_uv(face, p, mapping)
 }
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct EvaluatedScene {
@@ -116,7 +121,7 @@ impl EvaluatedMesh {
 fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
-fn transformed(p: [f32; 3], t: &Transform) -> [f32; 3] {
+pub(crate) fn transformed(p: [f32; 3], t: &Transform) -> [f32; 3] {
     let [x, y, z] = [p[0] * t.scale[0], p[1] * t.scale[1], p[2] * t.scale[2]];
     let (sx, cx) = t.rotation[0].sin_cos();
     let (sy, cy) = t.rotation[1].sin_cos();
@@ -148,16 +153,6 @@ pub(crate) fn validate_transform(t: &Transform) -> Result<(), GeometryError> {
     }
     Ok(())
 }
-struct Brush<'a> {
-    entity: &'a Entity,
-    min: [f32; 3],
-    max: [f32; 3],
-    operation: BrushOperation,
-    skin: Skin<'a>,
-}
-fn contains(b: &Brush<'_>, p: [f32; 3]) -> bool {
-    (0..3).all(|i| p[i] > b.min[i] && p[i] < b.max[i])
-}
 /// Evaluates all renderable surfaces. Linked assets, lights, markers and explicit
 /// colliders remain authored metadata; mesh triangles can also be used as collision.
 pub fn evaluate(project: &Project) -> Result<EvaluatedScene, GeometryError> {
@@ -165,8 +160,7 @@ pub fn evaluate(project: &Project) -> Result<EvaluatedScene, GeometryError> {
         .validate()
         .map_err(|e| GeometryError(e.to_string()))?;
     let mut scene = EvaluatedScene::default();
-    let mut brushes = Vec::new();
-    let mut oriented = Vec::new();
+    let mut solids = Vec::new();
     for e in project.entities.values() {
         if e.hidden {
             continue;
@@ -178,13 +172,9 @@ pub fn evaluate(project: &Project) -> Result<EvaluatedScene, GeometryError> {
                 material,
                 mapping,
                 faces,
+                shape,
                 ..
             } => {
-                let skin = Skin {
-                    material,
-                    mapping,
-                    faces,
-                };
                 validate_transform(&e.transform)?;
                 if size.iter().any(|x| !x.is_finite() || *x <= 0.) {
                     return Err(GeometryError(format!(
@@ -192,33 +182,28 @@ pub fn evaluate(project: &Project) -> Result<EvaluatedScene, GeometryError> {
                         e.id
                     )));
                 }
-                let half =
-                    std::array::from_fn::<_, 3, _>(|i| size[i] * e.transform.scale[i].abs() / 2.);
-                let min = std::array::from_fn(|i| e.transform.translation[i] - half[i]);
-                let max = std::array::from_fn(|i| e.transform.translation[i] + half[i]);
-                if min.iter().chain(max.iter()).any(|v| !v.is_finite()) {
-                    return Err(GeometryError("brush bounds overflow".into()));
-                }
-                let rotated = e.transform.rotation.iter().any(|x| *x != 0.0);
-                oriented.push((e, *operation, *size, skin, rotated));
-                if !rotated {
-                    brushes.push(Brush {
-                        entity: e,
-                        min,
-                        max,
-                        operation: *operation,
-                        skin,
-                    });
-                }
+                solids.push(brushes::Brush {
+                    entity: e,
+                    operation: *operation,
+                    size: *size,
+                    shape: *shape,
+                    skin: Skin {
+                        material,
+                        mapping,
+                        faces,
+                    },
+                });
             }
             EntityKind::MeshPatch {
                 vertices,
                 indices,
                 uvs,
                 material,
+                uvs_in_meters,
             } => {
                 validate_transform(&e.transform)?;
                 let mut mesh = EvaluatedMesh::new(e, material);
+                mesh.natural_tile = uvs.is_empty() || *uvs_in_meters;
                 for tri in indices.chunks_exact(3) {
                     let i = [tri[0] as usize, tri[1] as usize, tri[2] as usize];
                     let p = i.map(|j| transformed(vertices[j], &e.transform));
@@ -239,6 +224,7 @@ pub fn evaluate(project: &Project) -> Result<EvaluatedScene, GeometryError> {
                 spacing,
                 heights,
                 material,
+                ..
             } => {
                 validate_transform(&e.transform)?;
                 if *width < 2
@@ -253,6 +239,7 @@ pub fn evaluate(project: &Project) -> Result<EvaluatedScene, GeometryError> {
                     )));
                 }
                 let mut mesh = EvaluatedMesh::new(e, material);
+                mesh.natural_tile = true;
                 let w = *width as usize;
                 for z in 0..(*depth as usize - 1) {
                     for x in 0..(w - 1) {
@@ -273,29 +260,7 @@ pub fn evaluate(project: &Project) -> Result<EvaluatedScene, GeometryError> {
             _ => {}
         }
     }
-    for (add, operation, size, _, rotated) in &oriented {
-        if *operation != BrushOperation::Add {
-            continue;
-        }
-        for (cut, cut_operation, cut_size, _, cut_rotated) in &oriented {
-            if *cut_operation == BrushOperation::Subtract
-                && (*rotated || *cut_rotated)
-                && cuts(cut, add)
-                && boxes_intersect(&add.transform, *size, &cut.transform, *cut_size)
-            {
-                return Err(GeometryError(format!(
-                    "rotated brush `{}` intersects subtractor `{}`; rotated CSG is unsupported",
-                    add.id, cut.id
-                )));
-            }
-        }
-    }
-    evaluate_brushes(&brushes, &mut scene)?;
-    for (entity, operation, size, skin, rotated) in oriented {
-        if rotated && operation == BrushOperation::Add {
-            scene.meshes.extend(rotated_box(entity, size, skin)?);
-        }
-    }
+    brushes::evaluate(&solids, &mut scene)?;
     scene.meshes.sort_by(|a, b| a.entity_id.cmp(&b.entity_id));
     Ok(scene)
 }
@@ -312,45 +277,6 @@ fn emit_triangle(
         uv.swap(1, 2);
     }
     mesh.triangle(points, uv)
-}
-
-fn rotated_box(
-    entity: &Entity,
-    size: [f32; 3],
-    skin: Skin<'_>,
-) -> Result<Vec<EvaluatedMesh>, GeometryError> {
-    validate_transform(&entity.transform)?;
-    if size.iter().any(|value| !value.is_finite() || *value <= 0.) {
-        return Err(GeometryError(
-            "box must have positive finite dimensions".into(),
-        ));
-    }
-    let [x, y, z] = size.map(|v| v * 0.5);
-    let faces = [
-        [[-x, -y, -z], [-x, -y, z], [-x, y, z], [-x, y, -z]],
-        [[x, -y, z], [x, -y, -z], [x, y, -z], [x, y, z]],
-        [[-x, -y, z], [-x, -y, -z], [x, -y, -z], [x, -y, z]],
-        [[-x, y, -z], [-x, y, z], [x, y, z], [x, y, -z]],
-        [[x, -y, -z], [-x, -y, -z], [-x, y, -z], [x, y, -z]],
-        [[-x, -y, z], [x, -y, z], [x, y, z], [-x, y, z]],
-    ];
-    let mut parts = Vec::new();
-    for (name, face) in FACES.into_iter().zip(faces) {
-        let (material, mapping) = skin.face(name);
-        let mesh = part(&mut parts, entity, material, mapping);
-        let scale = entity.transform.scale;
-        let uv = face.map(|p| face_uv(name, std::array::from_fn(|i| p[i] * scale[i]), mapping));
-        let p = face.map(|p| transformed(p, &entity.transform));
-        for [a, b, c] in [[0, 1, 2], [0, 2, 3]] {
-            emit_triangle(
-                mesh,
-                [p[a], p[b], p[c]],
-                [uv[a], uv[b], uv[c]],
-                &entity.transform,
-            )?;
-        }
-    }
-    Ok(parts)
 }
 
 /// The mesh collecting the faces that share a material and tile rule.
@@ -373,58 +299,6 @@ fn part<'a>(
     &mut parts[at]
 }
 
-fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
-fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
-    [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    ]
-}
-
-// Separating-axis test for arbitrary oriented boxes. Strict separation also
-// treats a shared boundary as non-intersecting, preserving adjacent brushes.
-fn boxes_intersect(a: &Transform, size_a: [f32; 3], b: &Transform, size_b: [f32; 3]) -> bool {
-    let axes = |t: &Transform| -> [[f32; 3]; 3] {
-        let (sx, cx) = t.rotation[0].sin_cos();
-        let (sy, cy) = t.rotation[1].sin_cos();
-        let (sz, cz) = t.rotation[2].sin_cos();
-        [
-            [cy * cz, cx * sz + sx * sy * cz, sx * sz - cx * sy * cz],
-            [-cy * sz, cx * cz - sx * sy * sz, sx * cz + cx * sy * sz],
-            [sy, -sx * cy, cx * cy],
-        ]
-    };
-    let aa = axes(a);
-    let bb = axes(b);
-    let ea = std::array::from_fn::<_, 3, _>(|i| size_a[i] * a.scale[i].abs() * 0.5);
-    let eb = std::array::from_fn::<_, 3, _>(|i| size_b[i] * b.scale[i].abs() * 0.5);
-    let delta = sub(b.translation, a.translation);
-    let mut candidates = Vec::with_capacity(15);
-    candidates.extend(aa);
-    candidates.extend(bb);
-    for x in aa {
-        for y in bb {
-            candidates.push(cross(x, y));
-        }
-    }
-    for axis in candidates {
-        let length = dot(axis, axis).sqrt();
-        if length < 1e-6 {
-            continue;
-        }
-        let n = axis.map(|v| v / length);
-        let ra: f32 = (0..3).map(|i| ea[i] * dot(aa[i], n).abs()).sum();
-        let rb: f32 = (0..3).map(|i| eb[i] * dot(bb[i], n).abs()).sum();
-        if dot(delta, n).abs() >= ra + rb {
-            return false;
-        }
-    }
-    true
-}
-
 /// Whether the subtract brush `cut` applies to the additive brush `add`.
 /// A grouped cut only reaches its own group.
 fn cuts(cut: &Entity, add: &Entity) -> bool {
@@ -434,118 +308,12 @@ fn cuts(cut: &Entity, add: &Entity) -> bool {
         if targets.is_empty() || targets.contains(&add.id))
 }
 
-/// Brush faces closer than this share one grid plane.
-const PLANE_MERGE_M: f32 = 1e-4;
-
-fn evaluate_brushes(
-    brushes: &[Brush<'_>],
-    scene: &mut EvaluatedScene,
-) -> Result<(), GeometryError> {
-    if brushes.is_empty() {
-        return Ok(());
-    }
-    let mut axes: [Vec<f32>; 3] = std::array::from_fn(|_| vec![]);
-    for b in brushes {
-        for (i, axis) in axes.iter_mut().enumerate() {
-            axis.extend([b.min[i], b.max[i]]);
-        }
-    }
-    for axis in &mut axes {
-        axis.sort_by(f32::total_cmp);
-        // Faces meant to be flush can differ by f32 rounding. Keeping both
-        // planes would make sliver cells with degenerate triangles.
-        axis.dedup_by(|next, kept| *next - *kept <= PLANE_MERGE_M);
-    }
-    let dims = axes.each_ref().map(|a| a.len() - 1);
-    let count = dims[0]
-        .checked_mul(dims[1])
-        .and_then(|n| n.checked_mul(dims[2]))
-        .ok_or_else(|| GeometryError("brush grid too large".into()))?;
-    if count > 1_000_000 {
-        return Err(GeometryError("brush grid exceeds one million cells".into()));
-    }
-    let mut cells = vec![None; count];
-    let index = |x: usize, y: usize, z: usize| (z * dims[1] + y) * dims[0] + x;
-    for z in 0..dims[2] {
-        for y in 0..dims[1] {
-            for x in 0..dims[0] {
-                let p = [
-                    axes[0][x] / 2. + axes[0][x + 1] / 2.,
-                    axes[1][y] / 2. + axes[1][y + 1] / 2.,
-                    axes[2][z] / 2. + axes[2][z + 1] / 2.,
-                ];
-                cells[index(x, y, z)] = brushes.iter().position(|add| {
-                    add.operation == BrushOperation::Add
-                        && contains(add, p)
-                        && !brushes.iter().any(|cut| {
-                            cut.operation == BrushOperation::Subtract
-                                && contains(cut, p)
-                                && cuts(cut.entity, add.entity)
-                        })
-                });
-            }
-        }
-    }
-    let mut meshes: BTreeMap<usize, Vec<EvaluatedMesh>> = BTreeMap::new();
-    for z in 0..dims[2] {
-        for y in 0..dims[1] {
-            for x in 0..dims[0] {
-                let Some(owner) = cells[index(x, y, z)] else {
-                    continue;
-                };
-                let [x0, y0, z0] = [axes[0][x], axes[1][y], axes[2][z]];
-                let [x1, y1, z1] = [axes[0][x + 1], axes[1][y + 1], axes[2][z + 1]];
-                let faces = [
-                    (
-                        x == 0 || cells[index(x.saturating_sub(1), y, z)].is_none(),
-                        [[x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]],
-                    ),
-                    (
-                        x + 1 == dims[0] || cells[index(x + 1, y, z)].is_none(),
-                        [[x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1]],
-                    ),
-                    (
-                        y == 0 || cells[index(x, y.saturating_sub(1), z)].is_none(),
-                        [[x0, y0, z1], [x0, y0, z0], [x1, y0, z0], [x1, y0, z1]],
-                    ),
-                    (
-                        y + 1 == dims[1] || cells[index(x, y + 1, z)].is_none(),
-                        [[x0, y1, z0], [x0, y1, z1], [x1, y1, z1], [x1, y1, z0]],
-                    ),
-                    (
-                        z == 0 || cells[index(x, y, z.saturating_sub(1))].is_none(),
-                        [[x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0]],
-                    ),
-                    (
-                        z + 1 == dims[2] || cells[index(x, y, z + 1)].is_none(),
-                        [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]],
-                    ),
-                ];
-                for (name, (visible, p)) in FACES.into_iter().zip(faces) {
-                    if visible {
-                        let brush = &brushes[owner];
-                        let (material, mapping) = brush.skin.face(name);
-                        let m = part(
-                            meshes.entry(owner).or_default(),
-                            brush.entity,
-                            material,
-                            mapping,
-                        );
-                        // World-aligned, so neighbouring brushes line up.
-                        let uv = p.map(|p| face_uv(name, p, mapping));
-                        m.triangle([p[0], p[1], p[2]], [uv[0], uv[1], uv[2]])?;
-                        m.triangle([p[0], p[2], p[3]], [uv[0], uv[2], uv[3]])?;
-                    }
-                }
-            }
-        }
-    }
-    scene.meshes.extend(meshes.into_values().flatten());
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
+    use crate::BrushOperation;
+    fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
+        a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+    }
     #[test]
     fn grouped_cut_only_reaches_its_group() {
         let brush = |id: &str, group: Option<&str>| {
@@ -559,6 +327,7 @@ mod tests {
                     targets: vec![],
                     mapping: Default::default(),
                     faces: Default::default(),
+                    shape: Default::default(),
                 },
             );
             entity.group = group.map(Into::into);
@@ -582,6 +351,7 @@ mod tests {
                 targets: vec![],
                 mapping: Default::default(),
                 faces: Default::default(),
+                shape: Default::default(),
             },
         )
     }
@@ -685,35 +455,58 @@ mod tests {
         }
         assert!(mesh.uvs.iter().all(|uv| uv.iter().all(|v| v.is_finite())));
     }
+    /// Signed volume of every mesh, which is the solid volume when closed.
+    fn volume(p: &Project) -> f32 {
+        evaluate(p)
+            .unwrap()
+            .meshes
+            .iter()
+            .flat_map(|m| m.positions.chunks_exact(3))
+            .map(|t| {
+                let [a, b, c] = [t[0], t[1], t[2]];
+                let cross = [
+                    b[1] * c[2] - b[2] * c[1],
+                    b[2] * c[0] - b[0] * c[2],
+                    b[0] * c[1] - b[1] * c[0],
+                ];
+                dot(a, cross) / 6.
+            })
+            .sum()
+    }
     #[test]
-    fn rotated_subtraction_rejects_only_intersection() {
+    fn turned_brushes_cut_each_other() {
         let mut p = Project::new("cut");
         let mut add = brush("add", BrushOperation::Add, [6., 1., 1.]);
         add.transform.rotation[1] = std::f32::consts::FRAC_PI_4;
         p.entities.insert(add.id.clone(), add);
-        let mut cut = brush("cut", BrushOperation::Subtract, [0.5; 3]);
-        cut.transform.translation = [1., 0., 1.];
-        p.entities.insert(cut.id.clone(), cut.clone());
-        // Inside the enclosing AABB, outside the oriented box.
-        assert!(evaluate(&p).is_ok());
-        cut.transform.translation = [0., 0., 0.];
-        p.entities.insert(cut.id.clone(), cut.clone());
-        assert!(
-            evaluate(&p)
-                .unwrap_err()
-                .to_string()
-                .contains("rotated CSG")
-        );
-        let add = p.entities.get_mut("add").unwrap();
-        add.transform.rotation = [0.; 3];
-        cut.transform.rotation[0] = 0.3;
+        let mut cut = brush("cut", BrushOperation::Subtract, [0.5, 2., 0.5]);
+        cut.transform.rotation[1] = std::f32::consts::FRAC_PI_4;
         p.entities.insert(cut.id.clone(), cut);
-        assert!(
-            evaluate(&p)
-                .unwrap_err()
-                .to_string()
-                .contains("rotated CSG")
-        );
+        assert!((volume(&p) - (6. - 0.25)).abs() < 1e-3);
+    }
+    #[test]
+    fn shapes_fill_their_size_and_take_cuts() {
+        for (shape, solid) in [
+            (BrushShape::Box, 8.),
+            (BrushShape::Wedge, 4.),
+            (BrushShape::Stairs { steps: 2 }, 6.),
+            (
+                BrushShape::Cylinder { sides: 64 },
+                2. * std::f32::consts::PI,
+            ),
+        ] {
+            let mut p = Project::new("shape");
+            let mut add = brush("add", BrushOperation::Add, [2.; 3]);
+            if let EntityKind::Brush { shape: own, .. } = &mut add.kind {
+                *own = shape;
+            }
+            p.entities.insert(add.id.clone(), add);
+            assert!((volume(&p) - solid).abs() < 0.02, "{shape:?}");
+            let mut cut = brush("cut", BrushOperation::Subtract, [4., 1., 4.]);
+            cut.transform.translation[1] = -0.5;
+            p.entities.insert(cut.id.clone(), cut);
+            assert!(volume(&p) < solid * 0.75, "{shape:?}");
+        }
     }
     #[test]
     fn mirrored_patch_preserves_front_face_and_uv_pairing() {
@@ -726,6 +519,7 @@ mod tests {
                 indices: vec![0, 1, 2],
                 uvs: vec![[0., 0.], [1., 0.], [0., 1.]],
                 material: None,
+                uvs_in_meters: Default::default(),
             },
         );
         e.transform.scale = [-1., 2., 1.];
@@ -748,6 +542,7 @@ mod tests {
                         indices: vec![0, 1, 2],
                         uvs: vec![[0., 0.], [1., 0.], [0., 1.]],
                         material: None,
+                        uvs_in_meters: Default::default(),
                     },
                 ),
             },
@@ -761,6 +556,7 @@ mod tests {
                         spacing: 1.,
                         heights: vec![0.; 4],
                         material: None,
+                        layers: Default::default(),
                     },
                 ),
             },

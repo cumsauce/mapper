@@ -19,6 +19,38 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
 
 ## Evidence and reproduction
 
+- MCP-only features, UI to be designed later: brush shapes, cuts by any shape
+  at any angle (all brushes now go through the solid kernel,
+  `src/geometry/brushes.rs`), and `shape_map` for terrain, mesh, UV and group
+  operations (`src/shaping.rs`). See docs/mcp.md.
+- Added the same day: arch shape, terrain painting, array/mirror/scatter,
+  `list_materials`, textured `view_map` (needs `render_diagnostic_with` in
+  Modeler's `scene_raster`), and terrain/mesh tile sizes. Through the service,
+  spawn checks, routes over stairs and a hill, and the audit passed, and a
+  textured view was inspected. The shapes were not looked at in the desktop
+  window.
+- Painted terrain is splat-mapped: `src/desktop/terrain.wesl` blends tiled
+  layers on the GPU, textures have mipmaps and anisotropic filtering, textured
+  views shade with metallic-roughness PBR, and the GLB carries the layers and
+  weights in `extras.mapper_splat` beside a baked fallback. A painted terrain
+  and a textured wall were checked in the installed app, and the exported
+  extras were read back.
+- The status bar's Command key is drawn as an icon (the bundled fonts lack it),
+  checked in the installed app. `shape_map` no longer conflicts with its own
+  earlier edits after an inspection; the stdio smoke covers it.
+- Route checks no longer treat the ground under a thin deck as floor
+  (`scene_queries`, tested). Joined agents can `set_world` when allowed direct
+  edits, `join_map` lets a running MCP process join from an invite, and
+  Settings > Invite starts sharing in a normally launched window. Menus draw
+  ⌘ and ⇧.
+- Terrain drawing moved to `crates/mapper_terrain`, which a Bevy game adds as a
+  plugin to blend painted terrain from the exported GLB; its headless
+  `snapshot` example was inspected.
+- Modeler's five failing car body tests are left alone, by request.
+- `mapper --mcp` now works in the map an open window shows, over a per-user
+  local socket (`src/attach.rs`), with no invite. `tests/window_smoke.py` covers
+  it, and an agent edit was seen to appear in a real window. Windows and MCP
+  processes started before this build need a restart. Unix only.
 - Materials: Modeler's engine moved to its `crates/modeler_material`; Mapper
   loads tiling materials from Modeler's library, per brush or per face, with
   tile size, offset and rotation (`src/material.rs`,

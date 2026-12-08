@@ -1,3 +1,5 @@
+#[cfg(unix)]
+mod attach;
 mod mcp;
 mod network;
 
@@ -17,6 +19,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut path = None;
     let mut headless = false;
     let mut with_mcp = false;
+    let mut offer = false;
     let mut share = Vec::new();
     let mut join = None;
     let mut name = None;
@@ -25,6 +28,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         match argument.to_str() {
             Some("--mcp") => headless = true,
             Some("--with-mcp") => with_mcp = true,
+            // A headless stand-in for a window, for tests.
+            Some("--offer") => offer = true,
             Some("--open") => {
                 path = Some(PathBuf::from(
                     arguments.next().ok_or("--open needs a project path")?,
@@ -61,7 +66,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                      mapper --join INVITE --name NAME [--mcp]\n\
                      --share         Host and write a human editor invite\n\
                      --invite-agent  Host and write an MCP agent invite\n\
-                     --mcp           Run the stdio MCP service without a window\n\
+                     --mcp           Run the stdio MCP service. It works in an open\n\
+                     \x20               window's map when there is one\n\
                      --with-mcp      Run a native editor with a local stdio MCP session"
                 );
                 return Ok(());
@@ -95,6 +101,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
 
     if headless {
+        #[cfg(unix)]
+        {
+            if offer {
+                attach::offer(session.clone(), collaboration.clone());
+            } else if collaboration.is_none() {
+                return attach::serve(session);
+            }
+        }
         return mcp::serve(session, collaboration);
     }
 
@@ -109,6 +123,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
             });
         }
+        #[cfg(unix)]
+        attach::offer(session.clone(), collaboration.clone());
+        let _ = offer;
         desktop::run(session, collaboration);
         Ok(())
     }

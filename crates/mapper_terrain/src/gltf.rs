@@ -1,0 +1,134 @@
+//! Replacing the baked fallback material in a loaded Mapper export.
+use crate::{Layer, SplatMaps, TerrainMaterial, texture};
+use bevy::{gltf::GltfMaterialExtras, prelude::*};
+use serde::Deserialize;
+
+#[derive(Deserialize)]
+struct Extras {
+    mapper_splat: Splat,
+}
+
+#[derive(Deserialize)]
+struct Splat {
+    extent_m: [f32; 2],
+    grid: [u32; 2],
+    weight_maps: Vec<Texture>,
+    layers: Vec<LayerRef>,
+}
+
+#[derive(Deserialize)]
+struct Texture {
+    index: usize,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LayerRef {
+    #[serde(rename = "tile_m")]
+    tile_m: f32,
+    base_color_texture: Texture,
+    normal_texture: Texture,
+    metallic_roughness_texture: Texture,
+}
+
+/// A terrain mesh waiting for its textures.
+#[derive(Component)]
+pub(crate) struct Pending {
+    splat: Splat,
+    /// Base, normal and roughness of each layer, then the weight maps.
+    images: Vec<Handle<Image>>,
+}
+
+pub(crate) fn find(
+    mut commands: Commands,
+    meshes: Query<
+        (
+            Entity,
+            &GltfMaterialExtras,
+            &MeshMaterial3d<StandardMaterial>,
+        ),
+        Added<GltfMaterialExtras>,
+    >,
+    assets: Res<AssetServer>,
+) {
+    for (entity, extras, material) in &meshes {
+        let Ok(extras) = serde_json::from_str::<Extras>(&extras.value) else {
+            continue;
+        };
+        let Some(path) = material.0.path() else {
+            continue;
+        };
+        let splat = extras.mapper_splat;
+        let load = |texture: &Texture| {
+            assets.load(
+                GltfAssetLabel::Texture(texture.index)
+                    .from_asset(path.without_label().clone_owned()),
+            )
+        };
+        let images = splat
+            .layers
+            .iter()
+            .flat_map(|l| {
+                [
+                    &l.base_color_texture,
+                    &l.normal_texture,
+                    &l.metallic_roughness_texture,
+                ]
+            })
+            .chain(&splat.weight_maps)
+            .map(load)
+            .collect();
+        commands.entity(entity).insert(Pending { splat, images });
+    }
+}
+
+pub(crate) fn apply(
+    mut commands: Commands,
+    pending: Query<(Entity, &Pending)>,
+    mut images: ResMut<Assets<Image>>,
+    mut materials: ResMut<Assets<TerrainMaterial>>,
+) {
+    for (entity, waiting) in &pending {
+        let Some(pixels) = waiting
+            .images
+            .iter()
+            .map(|handle| images.get(handle)?.data.clone())
+            .collect::<Option<Vec<_>>>()
+        else {
+            continue;
+        };
+        let splat = &waiting.splat;
+        let size = images.get(&waiting.images[0]).map_or(1, Image::width);
+        let (layers, weights) = pixels.split_at(splat.layers.len() * 3);
+        let weights: Vec<u8> = weights.concat();
+        let maps = SplatMaps {
+            size,
+            layers: splat
+                .layers
+                .iter()
+                .zip(layers.chunks_exact(3))
+                .map(|(layer, maps)| Layer {
+                    tile_m: layer.tile_m,
+                    base: &maps[0],
+                    normal: &maps[1],
+                    metal_rough: &maps[2],
+                })
+                .collect(),
+            grid: splat.grid,
+            spacing_m: splat.extent_m[0] / (splat.grid[0] - 1).max(1) as f32,
+            weights: &weights,
+        };
+        // The exported UVs run once across the terrain.
+        let extension = maps.extension(Vec2::from(splat.extent_m), |size, pixels, kind| {
+            images.add(texture(size, pixels, kind))
+        });
+        let material = materials.add(TerrainMaterial {
+            base: StandardMaterial::default(),
+            extension,
+        });
+        commands
+            .entity(entity)
+            .remove::<(Pending, MeshMaterial3d<StandardMaterial>)>()
+            .insert(MeshMaterial3d(material));
+    }
+}

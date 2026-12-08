@@ -21,6 +21,12 @@ On macOS, drag the empty area of the top bar to move the Mapper window.
 
 File Save writes a portable Automerge `.map` snapshot atomically. The bundled starter map is also readable as JSON. Keep the map and its project-relative assets together. **Export BSN** writes the Bevy scene and its assets and sidecar. Choose a path inside the consuming app’s asset tree.
 
+## Agent-only editing
+
+Brush shapes (wedge, cylinder, cone, sphere, stairs), terrain sculpting, mesh
+editing and UVs are available through MCP (`describe_op`, `shape_map`). The
+desktop shows the results but has no tools for them yet.
+
 ## Materials
 
 A brush takes any tiling material saved in Modeler's library (the map's
@@ -30,7 +36,7 @@ The library is local, so collaborators need the same materials.
 
 ## Shared editing
 
-The host chooses a saved project and writes a separate invite file for each collaborator. An invite is a credential. Give it directly to its intended participant.
+Agents on the same machine need no invite: `mapper --mcp` works in whatever map is open in a Mapper window. For other people or machines, **Settings > Invite…** or **Invite agent…** starts sharing and saves an invite; a running MCP process joins it with `join_map`. From the command line, the host chooses a saved project and writes a separate invite file for each collaborator. An invite is a credential. Give it directly to its intended participant.
 
 ```sh
 cargo run -- --open examples/courtyard/courtyard.map \
@@ -73,6 +79,7 @@ cargo check
 cargo build --no-default-features
 python3 tests/stdio_smoke.py target/debug/mapper
 python3 tests/multiplayer_smoke.py target/debug/mapper
+python3 tests/window_smoke.py target/debug/mapper
 ```
 
 The multiplayer smoke test requires local UDP sockets. It starts a temporary host, a human connection, and two MCP agents. The Rampup adapter check is documented in [integration/rampup](integration/rampup/README.md).

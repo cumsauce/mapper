@@ -56,6 +56,10 @@ pub enum RemoteEdit {
         author: String,
         redo: bool,
     },
+    World {
+        author: String,
+        world: crate::World,
+    },
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum RemoteResponse {
@@ -456,8 +460,8 @@ impl Workspace {
         Ok(())
     }
     pub fn set_world(&mut self, author: String, world: crate::World) -> Result<()> {
-        if self.remote.is_some() {
-            return Err("world settings must be changed by the host".into());
+        if let Some(remote) = &self.remote {
+            return remote(RemoteEdit::World { author, world }, None).map(|_| ());
         }
         let mut project = self.collab.project()?;
         if project.world == world {
@@ -612,6 +616,10 @@ impl Workspace {
             }
             RemoteEdit::Review { id, accept } => {
                 self.review(id, accept)?;
+                Ok(RemoteResponse::Applied)
+            }
+            RemoteEdit::World { author, world } => {
+                self.set_world(author, world)?;
                 Ok(RemoteResponse::Applied)
             }
             RemoteEdit::History { author: _, redo } => {

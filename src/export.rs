@@ -590,7 +590,10 @@ fn prepare_project(
     }
     if !evaluated.meshes.is_empty() {
         let name = relative(&format!("{stem}.mapper.glb"))?;
-        outputs.push((name.clone(), encode_glb(&evaluated.meshes, &project_root)?));
+        outputs.push((
+            name.clone(),
+            encode_glb(project, &evaluated.meshes, &project_root)?,
+        ));
         scene.entities.push(Entity {
             name: format!("{stem}_ground"),
             kind: None,
@@ -786,7 +789,36 @@ fn validate_self_contained_glb(bytes: &[u8], name: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// UVs for the exported textures: a painted terrain's baked picture covers it
+/// exactly once.
+fn baked_uvs(
+    project: &crate::Project,
+    mesh: &crate::geometry::EvaluatedMesh,
+    root: &Path,
+) -> Vec<[f32; 2]> {
+    let uvs = crate::material::uvs(project, mesh, root);
+    match project.entities.get(&mesh.entity_id).map(|e| &e.kind) {
+        Some(crate::EntityKind::Terrain {
+            width,
+            depth,
+            spacing,
+            layers,
+            ..
+        }) if !layers.is_empty() => uvs
+            .into_iter()
+            .map(|[u, v]| {
+                [
+                    u / ((width - 1) as f32 * spacing),
+                    v / ((depth - 1) as f32 * spacing),
+                ]
+            })
+            .collect(),
+        _ => uvs,
+    }
+}
+
 fn encode_glb(
+    project: &crate::Project,
     meshes: &[crate::geometry::EvaluatedMesh],
     project_root: &Path,
 ) -> Result<Vec<u8>, String> {
@@ -798,7 +830,7 @@ fn encode_glb(
     let mut materials = Vec::new();
     let mut images = Vec::new();
     let mut textures = Vec::new();
-    let mut known: std::collections::BTreeMap<Option<&str>, usize> = Default::default();
+    let mut known: std::collections::BTreeMap<Option<String>, usize> = Default::default();
     for mesh in meshes.iter().filter(|m| !m.indices.is_empty()) {
         let mut append = |bytes: &[u8], target: u32| -> usize {
             while bin.len() % 4 != 0 {
@@ -828,7 +860,7 @@ fn encode_glb(
         );
         let uv = append(
             &floats(
-                &crate::material::uvs(mesh, project_root)
+                &baked_uvs(project, mesh, project_root)
                     .into_iter()
                     .flatten()
                     .collect::<Vec<_>>(),
@@ -862,10 +894,11 @@ fn encode_glb(
             json!({"bufferView":uv,"componentType":5126,"count":mesh.uvs.len(),"type":"VEC2"}),
         );
         accessors.push(json!({"bufferView":idx,"componentType":5125,"count":mesh.indices.len(),"type":"SCALAR"}));
-        let key = mesh.material.as_deref();
-        let material = match known.get(&key) {
+        let identity = crate::material::identity(project, mesh);
+        let material = match known.get(&identity) {
             Some(&index) => index,
             None => {
+                let key = mesh.material.as_deref();
                 let mut image = |name: &str, bytes: &[u8], mime: &str| {
                     while bin.len() % 4 != 0 {
                         bin.push(0);
@@ -879,10 +912,53 @@ fn encode_glb(
                     textures.push(json!({"source":source}));
                     json!({"index":textures.len() - 1,"texCoord":0})
                 };
-                let mut entry = json!({"name":key.unwrap_or("default"),"alphaMode":"OPAQUE"});
+                let mut entry =
+                    json!({"name":identity.as_deref().unwrap_or("default"),"alphaMode":"OPAQUE"});
                 let mut pbr = json!({"baseColorFactor":[1., 1., 1., 1.],"metallicFactor":0.0,"roughnessFactor":0.8});
-                if let Some(name) = key.and_then(|m| m.strip_prefix(crate::material::PREFIX)) {
-                    let baked = crate::material::load(project_root, name)?;
+                let surface = crate::material::surface(project, mesh, project_root)?;
+                // Generic viewers see a painted terrain as one baked picture;
+                // the splat map itself travels in the material's extras.
+                let (baked, splat) = match surface {
+                    Some(crate::material::Surface::One(baked)) => (Some(baked), None),
+                    Some(crate::material::Surface::Blend(splat)) => {
+                        (Some(std::sync::Arc::new(splat.composite())), Some(splat))
+                    }
+                    None => (None, None),
+                };
+                if let Some(splat) = splat {
+                    let samples = (splat.grid[0] * splat.grid[1]) as usize * 4;
+                    let weights = splat
+                        .weights
+                        .chunks_exact(samples)
+                        .take((splat.layers.len() - 1).div_ceil(4))
+                        .map(|map| {
+                            let png = scene_raster::encode_png(splat.grid[0], splat.grid[1], map)?;
+                            Ok(image("weights", &png, "image/png"))
+                        })
+                        .collect::<Result<Vec<_>, String>>()?;
+                    let mut layers = Vec::new();
+                    for layer in &splat.layers {
+                        let mut map = |pixels: &[u8]| {
+                            scene_raster::encode_png(splat.size, splat.size, pixels)
+                                .map(|png| image(&layer.name, &png, "image/png"))
+                        };
+                        layers.push(json!({
+                            "material": layer.name,
+                            "tile_m": layer.tile,
+                            "baseColorTexture": map(&layer.base)?,
+                            "normalTexture": map(&layer.normal)?,
+                            "metallicRoughnessTexture": map(&layer.metal_rough)?,
+                        }));
+                    }
+                    entry["extras"] = json!({"mapper_splat": {
+                        "extent_m": splat.extent(),
+                        "grid": splat.grid,
+                        "weight_maps": weights,
+                        "layers": layers,
+                    }});
+                }
+                if let Some(baked) = baked {
+                    let name = identity.as_deref().unwrap_or("material");
                     let png =
                         |pixels: &[u8]| scene_raster::encode_png(baked.size, baked.size, pixels);
                     pbr["metallicFactor"] = json!(1.0);
@@ -912,7 +988,7 @@ fn encode_glb(
                 }
                 entry["pbrMetallicRoughness"] = pbr;
                 materials.push(entry);
-                known.insert(key, materials.len() - 1);
+                known.insert(identity.clone(), materials.len() - 1);
                 materials.len() - 1
             }
         };
@@ -1249,6 +1325,7 @@ mod tests {
                 targets: vec![],
                 mapping: Default::default(),
                 faces: Default::default(),
+                shape: Default::default(),
             },
         );
         e.transform.translation = [4., 0., 0.];
@@ -1282,6 +1359,7 @@ mod tests {
                 spacing: 2.,
                 heights: vec![0., 1., 2., 3.],
                 material: Some("#808080".into()),
+                layers: Default::default(),
             },
         );
         terrain.transform.translation = [4., 5., 6.];
@@ -1294,6 +1372,7 @@ mod tests {
                 indices: vec![0, 1, 2],
                 uvs: vec![],
                 material: None,
+                uvs_in_meters: Default::default(),
             },
         );
         patch.transform.translation = [10., 0., 0.];
@@ -1308,6 +1387,7 @@ mod tests {
                 targets: vec![],
                 mapping: Default::default(),
                 faces: Default::default(),
+                shape: Default::default(),
             },
         );
         p.entities.insert(brush.id.clone(), brush);
@@ -1393,6 +1473,7 @@ mod tests {
                 indices: vec![0, 1, 2],
                 uvs: vec![[0., 0.], [1., 0.], [0., 1.]],
                 material: Some("textures/tile.png".into()),
+                uvs_in_meters: Default::default(),
             },
         );
         project.entities.insert(patch.id.clone(), patch);
@@ -1440,7 +1521,7 @@ mod tests {
             material: None,
             natural_tile: false,
         };
-        let bytes = encode_glb(&[mesh], &source).unwrap();
+        let bytes = encode_glb(&crate::Project::new("t"), &[mesh], &source).unwrap();
         std::fs::write(source.join("models/prop.glb"), &bytes).unwrap();
         let mut project = crate::Project::new("cross");
         let prop = crate::Entity::new(

@@ -271,6 +271,10 @@ struct NumericField {
 struct SharedText;
 #[derive(Component)]
 struct PendingIcon(ds::Icon);
+
+/// A [`PendingIcon`] set within a line of text, in the text's color.
+#[derive(Component)]
+struct InlineIcon(Color);
 #[derive(Component)]
 struct AccessibleLabel(String);
 
@@ -408,6 +412,7 @@ pub fn run(workspace: SharedWorkspace, network: Option<crate::network::Collabora
     )
     .add_plugins(bevy::feathers::FeathersPlugins)
     .add_plugins(ds::ds_plugin)
+    .add_plugins(mapper_terrain::MapperTerrainPlugin)
     .insert_gizmo_config(
         TransformGizmos,
         bevy::gizmos::config::GizmoConfig {
@@ -599,6 +604,37 @@ fn column() -> Node {
         flex_direction: FlexDirection::Column,
         ..default()
     }
+}
+
+/// [`text`] with the Mac key symbols the fonts lack drawn as icons.
+fn shortcut_text(parent: &mut ChildSpawnerCommands, content: &str, size: f32, color: Color) {
+    let key = |c: char| match c {
+        '⌘' => Some(ds::Icon::Command),
+        '⇧' => Some(ds::Icon::Shift),
+        _ => None,
+    };
+    parent
+        .spawn(Node {
+            align_items: AlignItems::Center,
+            ..default()
+        })
+        .with_children(|line| {
+            let mut run = String::new();
+            for c in content.chars() {
+                let Some(icon) = key(c) else {
+                    // Spaces beside an icon would otherwise be trimmed away.
+                    run.push(if c == ' ' { '\u{a0}' } else { c });
+                    continue;
+                };
+                if !run.is_empty() {
+                    text(line, std::mem::take(&mut run), size, color);
+                }
+                line.spawn((PendingIcon(icon), InlineIcon(color)));
+            }
+            if !run.is_empty() {
+                text(line, run, size, color);
+            }
+        });
 }
 
 fn text(parent: &mut ChildSpawnerCommands, content: impl Into<String>, size: f32, color: Color) {
@@ -950,14 +986,15 @@ fn attach_shared_assets(
     assets: Res<AssetServer>,
     mut icons: ResMut<ds::Icons>,
     mut images: ResMut<Assets<Image>>,
-    pending: Query<(Entity, &PendingIcon)>,
+    pending: Query<(Entity, &PendingIcon, Option<&InlineIcon>)>,
     mut fonts: Query<&mut TextFont, Added<SharedText>>,
     mut labels: Query<(&AccessibleLabel, &mut AccessibilityNode), Changed<AccessibleLabel>>,
 ) {
-    for (entity, icon) in &pending {
+    for (entity, icon, inline) in &pending {
+        let (size, tint) = inline.map_or((16., ds::DIM), |inline| (11., inline.0));
         commands
             .entity(entity)
-            .insert(ds::icon(&mut icons, &mut images, icon.0, 16., ds::DIM))
+            .insert(ds::icon(&mut icons, &mut images, icon.0, size, tint))
             .remove::<PendingIcon>();
     }
     for (label, mut node) in &mut labels {
@@ -1493,7 +1530,7 @@ fn rebuild_ui(
                 } else {
                     view.status.clone()
                 };
-                text(foot, status, 12., theme.fg);
+                shortcut_text(foot, &status, 12., theme.fg);
             });
         });
 }
@@ -1670,15 +1707,15 @@ fn title_menu(
         let choices = match menu {
             DesktopMenu::File => vec![
                 MenuEntry {
-                    shortcut: shortcut("Cmd+O", "Ctrl+O"),
+                    shortcut: shortcut("⌘O", "Ctrl+O"),
                     ..item("Open…", Action::Open)
                 },
                 MenuEntry {
-                    shortcut: shortcut("Cmd+S", "Ctrl+S"),
+                    shortcut: shortcut("⌘S", "Ctrl+S"),
                     ..item("Save", Action::Save)
                 },
                 MenuEntry {
-                    shortcut: shortcut("Shift+Cmd+E", "Ctrl+Shift+E"),
+                    shortcut: shortcut("⇧⌘E", "Ctrl+Shift+E"),
                     ..item("Export BSN…", Action::Export)
                 },
                 item("Load entity definitions…", Action::LoadDefinitions),
@@ -1801,7 +1838,7 @@ fn menu_popup(
                         row.spawn((PendingIcon(ds::Icon::Check), ds::Ink::Icon));
                     }
                     if !entry.shortcut.is_empty() {
-                        text(row, entry.shortcut, 11., theme.dim);
+                        shortcut_text(row, entry.shortcut, 11., theme.dim);
                     }
                 });
             }
@@ -3022,6 +3059,7 @@ fn activate(
     session: Res<Session>,
     network: Option<Res<Network>>,
     mut view: ResMut<View>,
+    mut commands: Commands,
 ) {
     let Ok(action) = actions.get(event.entity) else {
         return;
@@ -3043,7 +3081,30 @@ fn activate(
         return;
     }
     view.status.clear();
-    if let Err(error) = run_action(action, &session, network.as_deref(), &mut view) {
+    // Inviting is what starts sharing; a map is private until then.
+    let started = if network.is_none() && matches!(action, Action::Invite(_)) {
+        match crate::network::Collaboration::host(session.0.clone()) {
+            Ok(host) => Some(Network(host)),
+            Err(error) => {
+                view.status = error;
+                view.menu = None;
+                view.ui_generation = None;
+                return;
+            }
+        }
+    } else {
+        None
+    };
+    let result = run_action(
+        action,
+        &session,
+        network.as_deref().or(started.as_ref()),
+        &mut view,
+    );
+    if let Some(started) = started {
+        commands.insert_resource(started);
+    }
+    if let Err(error) = result {
         view.status = error;
     }
     view.ui_generation = None;
@@ -3251,10 +3312,15 @@ fn run_action(
                 .set_file_name("mapper-invite.json")
                 .save_file()
             {
+                // The save dialog has already confirmed replacing a file.
+                if path.exists() {
+                    std::fs::remove_file(&path).map_err(|e| e.to_string())?;
+                }
                 network
-                    .ok_or("Host a collaboration session first")?
+                    .ok_or("Sharing is not running")?
                     .0
                     .new_invite(*agent, &path)?;
+                view.status = format!("Invite saved to {}", path.display());
             }
         }
         Action::ObjectTool(tool) => {
@@ -3632,6 +3698,7 @@ fn new_object(kind: AddKind) -> Result<MapEntity, String> {
                 targets: vec![],
                 mapping: Default::default(),
                 faces: Default::default(),
+                shape: Default::default(),
             },
         ),
         AddKind::Light(light_type) => {
@@ -3863,8 +3930,6 @@ fn rebuild_scene(
     mut view: ResMut<View>,
     session: Res<Session>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut images: ResMut<Assets<Image>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
     assets: Res<AssetServer>,
     linked_materials: Query<
         (Entity, &MeshMaterial3d<StandardMaterial>),
@@ -3873,6 +3938,11 @@ fn rebuild_scene(
     parents: Query<&ChildOf>,
     mut studio_lights: Query<(&StudioLight, &mut DirectionalLight)>,
     mut ambient: Option<ResMut<GlobalAmbientLight>>,
+    (mut materials, mut terrains): (
+        ResMut<Assets<StandardMaterial>>,
+        ResMut<Assets<materials::TerrainMaterial>>,
+    ),
+    (mut images, mut textures): (ResMut<Assets<Image>>, Local<materials::Textures>),
 ) {
     let lighting = lighting_profile(view.shading);
     if let Some(ambient) = ambient.as_mut() {
@@ -3988,6 +4058,7 @@ fn rebuild_scene(
     for light in &lights {
         commands.entity(light).despawn();
     }
+    textures.start();
     for mesh in evaluated.meshes {
         let texture = mesh
             .material
@@ -4008,12 +4079,14 @@ fn rebuild_scene(
             .and_then(|value| Srgba::hex(value).ok())
             .map(Color::from)
             .unwrap_or_else(|| Color::srgb(0.59, 0.60, 0.57));
-        let surface = materials::surface(mesh.material.as_deref(), root, &mut images);
+        let look = materials::surface(project, &mesh, root, &mut images, &mut textures);
         let mut mesh = mesh;
-        mesh.uvs = mapper::material::uvs(&mesh, root.unwrap_or(Path::new(".")));
+        mesh.uvs = mapper::material::uvs(project, &mesh, root.unwrap_or(Path::new(".")));
         let id = mesh.entity_id.clone();
         let wire = wire_edges(&mesh);
-        commands.spawn((
+        let unlit = view.shading == Shading::Fullbright;
+        let textured = look.is_some();
+        let mut draw = commands.spawn((
             MapDraw(Some(id)),
             wire,
             if view.shading == Shading::Wireframe {
@@ -4023,26 +4096,39 @@ fn rebuild_scene(
             },
             Mesh3d(meshes.add({
                 let mut mesh = to_mesh(mesh);
-                if surface.is_some() {
+                if textured {
                     // Normal maps need tangents.
                     let _ = mesh.generate_tangents();
                 }
                 mesh
             })),
-            MeshMaterial3d(materials.add(StandardMaterial {
-                unlit: view.shading == Shading::Fullbright,
-                ..surface.unwrap_or(StandardMaterial {
-                    base_color: if texture.is_some() {
-                        Color::WHITE
-                    } else {
-                        color
-                    },
-                    base_color_texture: texture,
-                    perceptual_roughness: 0.85,
-                    ..default()
-                })
-            })),
         ));
+        match look {
+            Some(materials::Look::Terrain(extension)) => {
+                draw.insert(MeshMaterial3d(terrains.add(materials::TerrainMaterial {
+                    base: StandardMaterial { unlit, ..default() },
+                    extension,
+                })));
+            }
+            look => {
+                let standard = match look {
+                    Some(materials::Look::Standard(standard)) => *standard,
+                    _ => StandardMaterial {
+                        base_color: if texture.is_some() {
+                            Color::WHITE
+                        } else {
+                            color
+                        },
+                        base_color_texture: texture,
+                        perceptual_roughness: 0.85,
+                        ..default()
+                    },
+                };
+                draw.insert(MeshMaterial3d(
+                    materials.add(StandardMaterial { unlit, ..standard }),
+                ));
+            }
+        }
     }
     for entity in project.entities.values() {
         let transform = to_transform(entity);
@@ -5279,6 +5365,7 @@ mod tests {
         app.add_plugins((TaskPoolPlugin::default(), AssetPlugin::default()))
             .init_resource::<Assets<Mesh>>()
             .init_resource::<Assets<StandardMaterial>>()
+            .init_resource::<Assets<materials::TerrainMaterial>>()
             .init_resource::<Assets<Image>>()
             .insert_resource(Session(session.0.clone()))
             .insert_resource(View::default())
@@ -5450,6 +5537,7 @@ mod tests {
         app.add_plugins((TaskPoolPlugin::default(), AssetPlugin::default()))
             .init_resource::<Assets<Mesh>>()
             .init_resource::<Assets<StandardMaterial>>()
+            .init_resource::<Assets<materials::TerrainMaterial>>()
             .init_resource::<Assets<Image>>()
             .insert_resource(Session(std::sync::Arc::new(Mutex::new(workspace))))
             .insert_resource(View::default())

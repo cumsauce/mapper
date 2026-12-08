@@ -18,7 +18,7 @@ class Mapper:
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             text=True,
-            env={**os.environ, "MAPPER_LOCAL_ONLY": "1"},
+            env={**os.environ, "MAPPER_LOCAL_ONLY": "1", "MAPPER_WINDOWS_DIR": os.environ["MAPPER_WINDOWS_DIR"]},
         )
         processes.callback(self.close)
         self.request_id = 0
@@ -42,8 +42,8 @@ class Mapper:
                 return response
         raise RuntimeError(f"Mapper stopped responding to {method}")
 
-    def tool(self, name, *, fails=False, **args):
-        message = self.request("tools/call", {"name": name, "arguments": args})
+    def tool(self, tool_name, *, fails=False, **args):
+        message = self.request("tools/call", {"name": tool_name, "arguments": args})
         result = message.get("result", {})
         if fails:
             assert "error" in message or result.get("isError"), message
@@ -88,9 +88,12 @@ def put(client, snapshot, entity, *, operation_id=None, fails=False, suggest=Fal
 
 
 def check(binary, directory):
+    os.environ["MAPPER_WINDOWS_DIR"] = str(directory / "windows")
     human, first, second = [directory / f"{role}.invite" for role in ("human", "first", "second")]
+    late = directory / "late.invite"
     with ExitStack() as processes:
-        host = Mapper(processes, binary, "--share", human, "--invite-agent", first, "--invite-agent", second)
+        host = Mapper(processes, binary, "--share", human, "--invite-agent", first,
+                      "--invite-agent", second, "--invite-agent", late)
         alice, bot1, bot2 = [
             Mapper(processes, binary, "--join", invite, "--name", name)
             for invite, name in ((human, "Alice"), (first, "First agent"), (second, "Second agent"))
@@ -132,6 +135,16 @@ def check(binary, directory):
         assert proposal["proposal"]
         assert host.inspect()["project"]["entities"]["box"]["name"] == "Box"
         assert host.tool("list_proposals", doc=origin["doc"])["proposals"][0]["author"] == "Second agent"
+
+        # A process that is already running can join, and may set the sky.
+        bot3 = Mapper(processes, binary)
+        joined = bot3.tool("join_map", invite=str(late), name="Late agent")
+        assert joined["entities"] == 1, joined
+        world = bot3.inspect()["project"]["world"]
+        world["clear_color"] = [0.5, 0.75, 1.0]
+        bot3.tool("set_world", doc=joined["doc"], author="Late agent", world=world)
+        assert host.inspect()["project"]["world"]["clear_color"] == [0.5, 0.75, 1.0]
+        bot3.tool("join_map", invite=str(late), fails=True)
 
 
 if __name__ == "__main__":

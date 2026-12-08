@@ -606,6 +606,12 @@ impl Host {
                 if agent && matches!(edit, RemoteEdit::Review { .. }) {
                     return Err("Only human collaborators can review suggestions".into());
                 }
+                if agent && suggest && matches!(edit, RemoteEdit::World { .. }) {
+                    return Err(
+                        "World settings cannot be suggested; the host must allow direct edits"
+                            .into(),
+                    );
+                }
                 edit = match edit {
                     RemoteEdit::Edit {
                         description,
@@ -633,6 +639,10 @@ impl Host {
                         author: display_name.clone(),
                         description,
                         commands,
+                    },
+                    RemoteEdit::World { world, .. } => RemoteEdit::World {
+                        author: display_name.clone(),
+                        world,
                     },
                     other => other,
                 };

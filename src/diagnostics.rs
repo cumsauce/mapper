@@ -183,6 +183,7 @@ mod tests {
                 targets: vec![],
                 mapping: Default::default(),
                 faces: Default::default(),
+                shape: Default::default(),
             },
         );
         floor.transform.translation = [0., -0.5, 0.];
