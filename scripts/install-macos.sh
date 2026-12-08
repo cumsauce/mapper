@@ -55,6 +55,7 @@ PLIST
 fi
 
 /usr/bin/plutil -replace CFBundleIconFile -string Mapper.icns "$contents/Info.plist"
+/usr/bin/plutil -replace NSDocumentsFolderUsageDescription -string "Mapper opens maps and models you keep in Documents." "$contents/Info.plist"
 /usr/bin/plutil -lint "$contents/Info.plist"
 if [ -d "$app" ]; then
     mkdir -p "$app/Contents/Resources"
@@ -68,5 +69,15 @@ fi
 
 cmp "$binary" "$app/Contents/MacOS/mapper"
 cmp "$icon" "$app/Contents/Resources/Mapper.icns"
+
+# macOS ties folder permissions to the app's signature. An ad-hoc signature
+# changes on every build; a certificate keeps them across installs.
+identity=${MAPPER_SIGN_IDENTITY:-Mapper Local Signing}
+if security find-identity -p codesigning | grep -qF "\"$identity\""; then
+    /usr/bin/codesign --force --sign "$identity" --identifier "$bundle_id" "$app"
+    /usr/bin/codesign --verify --strict "$app"
+else
+    echo "No signing identity \"$identity\": macOS will ask for folder access again after each install." >&2
+fi
 "$app/Contents/MacOS/mapper" --help >/dev/null
 echo "Installed verified Mapper build to $app"
