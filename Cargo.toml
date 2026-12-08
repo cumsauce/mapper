@@ -1,0 +1,36 @@
+[package]
+name = "mapper"
+version = "0.1.0"
+edition = "2024"
+
+[features]
+default = ["desktop"]
+desktop = ["dep:bevy", "dep:modeler_ui", "dep:rfd"]
+
+[dependencies]
+base64 = "0.22"
+gltf = { version = "1.4.1", default-features = false, features = ["utils"] }
+modeler_material = { path = "../modeler/crates/modeler_material" }
+scene_raster = { path = "../modeler/crates/scene_raster" }
+scene_queries = { path = "../modeler/crates/scene_queries" }
+scene_solids = { path = "../modeler/crates/scene_solids" }
+modeler_ui = { path = "../modeler/crates/modeler_ui", optional = true }
+bevy = { version = "=0.20.0", optional = true, default-features = false, features = ["std", "bevy_winit", "custom_cursor", "default_font", "multi_threaded", "default_app", "scene", "picking", "mesh_picking", "2d_bevy_render", "3d_bevy_render", "ui_api", "ui_bevy_render", "bevy_ui_widgets", "bevy_feathers", "png", "x11", "area_light_luts"] }
+rfd = { version = "0.15.4", optional = true, default-features = false, features = ["xdg-portal", "async-std"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+automerge = "0.7"
+uuid = { version = "1", features = ["v4", "serde"] }
+iroh = { version = "=1.3.0", default-features = false, features = ["tls-ring"] }
+sha2 = "0.11"
+
+rmcp = { version = "1", features = ["server", "transport-io", "macros"] }
+schemars = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "io-util"] }
+
+[dev-dependencies]
+jackdaw_bsn = "0.20.2"
+bevy = { version = "=0.20.0", default-features = false, features = ["bevy_log", "bevy_camera"] }
+
+[patch.crates-io]
+manifold-csg-sys = { path = "../modeler/vendor/manifold-csg-sys" }

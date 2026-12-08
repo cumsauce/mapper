@@ -1,0 +1,141 @@
+# Mapper handoff
+
+Last verified December 8, 2026. Read [AGENTS.md](AGENTS.md) before editing a
+map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts.
+
+## Current checkpoint
+
+- Standalone Object mode has Transform, Draw Brush, and Add Entity. Mapper
+  supports shared editing through Iroh, Automerge snapshots, direct and
+  suggested edits, participant presence, and Bevy BSN export.
+- The sibling Modeler workspace supplies `modeler_ui`, `scene_queries`,
+  `scene_solids`, and `scene_raster`. Keep reusable geometry and rendering
+  primitives there. Keep map collaboration, authored entities, and export
+  policy in Mapper.
+- MCP covers map edits, operation discovery, selection and history, readiness
+  audit, geometry and solid measurements, cross-sections, spawns, routes,
+  diagnostic views, file save, and export. On this Mac, Codex Desktop has a
+  user-level `mapper` entry pointing at the installed app's headless service.
+
+## Evidence and reproduction
+
+- Materials: Modeler's engine moved to its `crates/modeler_material`; Mapper
+  loads tiling materials from Modeler's library, per brush or per face, with
+  tile size, offset and rotation (`src/material.rs`,
+  `src/desktop/materials.rs`). Brush UVs now repeat in meters. Tests passed
+  (54 + 23) and both smoke tests; installed. A GLB export from the installed
+  app embedded two real library materials. Seen in the
+  installed build: textures on a wall and floor, a face override, the
+  inspector section and picking a material. Typing tile size, offset and
+  rotation was not tried.
+  Missing: Edit in Modeler for a material, clicking a face to pick it, live
+  refresh when a material file changes, mipmaps.
+- Modeler after the split: the workspace compiled; five `car_body` tests fail
+  (1 unit, 4 integration) and all five also fail
+  in a copy of the pre-split sources, so the split did not cause them.
+- Hover and selection outlines, multi-select, duplicate, copy/paste and groups
+  are in the design and app (`src/desktop/selection.rs`). A grouped cut now
+  only cuts its group, and a drawn cut joins the group it pushes into. Tests
+  passed (53 + 22) with both smoke tests; installed; the orange outline was
+  seen on a brush. **Not tried by hand:** hover, shift-click, the Command
+  shortcuts and multi-object dragging. Groups cannot be renamed yet.
+- A drawn cut is now a child of its brush (a subtract brush with one
+  target): nested in the outline, moved, copied and deleted with it. Tests
+  passed (53 + 23); not seen on screen. Only the one brush at the cut's center
+  is cut, even where another overlaps. Older cuts without a target stay flat.
+- Still open from the same request: brush shapes, sloped cuts, Terrain, Mesh
+  Edit, and UV editing.
+- The World tab holds the clear color (Feathers color picker) and an optional
+  atmosphere: none by default, added from the Earth or Mars preset, removable.
+  Mars computes its dust phase in code (Bevy does not ship the texture), so it
+  is an approximation. Tests passed (52 + 19) with both smoke tests. Seen in
+  the installed app: gray default background, color picker live preview, both
+  skies with a directional light, removal, and the panel matching the design.
+  The camera's shadow lift was removed because it crushed the gray to black;
+  Shaded views are slightly less contrasty. As in Bevy's atmosphere example,
+  a directional light placed under an atmosphere starts at 130000 lx and Lit
+  shading uses EV100 13 (seen with Earth). Lights placed earlier keep their
+  value. One background launch captured a blank window; a normal relaunch
+  rendered correctly and the cause is unknown.
+- Adding an atmosphere also adds an angled 130000 lx **Sun** (if the map has
+  no directional light) and switches to Lit; removing it deletes that sun
+  while it keeps its name and strength. **Add sun** restores a deleted one.
+  Presets: Earth, Hazy Earth, Mars, Venus, Titan; the last three coefficients
+  and Mars dust phase are approximations. Unit tested (52 + 20), smoke tests
+  passed, installed. **Not yet seen in the native app:** the automatic sun,
+  Add sun, and the Hazy Earth, Venus and Titan skies.
+- Brushes extrude both ways. Pushing into a brush cuts it, otherwise it adds;
+  `C` flips the draft and the Inspector edits it later. Mapper tests passed
+  (51 + 18); in the installed app an upward add and a downward cut into its
+  top face were drawn on screen. Wall-face boxes are stored unrotated (unit
+  tested, not drawn on screen). Cuts on sloped faces are still rejected.
+  Design tool strips use the floating panel color.
+- Tool buttons show a tooltip after a 0.4 s hover (checked in the installed
+  app on Draw brush, and in the design). The design no longer toasts
+  successful actions. Mapper tests passed (51 + 17).
+- Tool options are an icon strip under the tools; Transform has none, and the
+  entity tool has an Entity button beside a Light type dropdown. `light` has a `light_type` (point, spot, directional, rect) in maps,
+  BSN export, MCP and preview. `cargo test --locked` (51 + 17), both smoke
+  tests and the installed app passed; spot and rect placement, entity placement
+  and every dropdown were checked on screen. Not checked: how each light type
+  illuminates geometry, and the model file picker. Box is the only brush shape;
+  the others are disabled.
+- The operation-discovery build passed all 66 Mapper unit tests. The stdio
+  smoke applies the generated `put` and `delete` examples using fresh heads.
+  The previous diagnostics checkpoint passed 19 tests across the shared crates.
+- A temporary courtyard copy verified linked-model rays and sections, a
+  reachable route, and a PNG view. Additional fixtures verified collider
+  occupancy, solid containment, curved-collider export, and an audit that
+  caught a missing asset without writing output. Modeler's focused ray,
+  section, and walkability checks also passed.
+- Reproduce with `cargo test --locked`, then the stdio and multiplayer
+  scripts under `tests/` against the verified binary. See [README](README.md)
+  for the offline Manifold build option and [AGENTS.md](AGENTS.md) for the
+  macOS install command. Use a temporary copy of `examples/courtyard` for
+  manual MCP tests that save or export.
+
+- A two-storey MCP trial found that brush faces differing by f32 rounding
+  (0.28 m steps beside 0.2 m walls) failed all evaluation with a degenerate
+  triangle. Grid planes within 0.1 mm now merge. All 67 unit tests, both
+  smoke scripts, and the trial passed on the release build, which is
+  installed. A running `mapper --mcp` needs a restart to pick it up.
+
+- `view_map` now outlines edges and darkens farther surfaces (in Modeler's
+  `scene_raster`). Its 3 tests, Mapper's 67, and the installed stdio smoke
+  passed, and house and courtyard renders were checked by eye.
+
+- Subtract brushes accept optional `targets`. All 68 unit tests, both smoke
+  scripts, and an MCP stairwell run (blocked untargeted, reachable targeted)
+  passed. Older Mapper builds ignore targets and cut everything.
+
+- Selected buttons are gray in both apps and designs: `TOGGLE_ON` and
+  `TOGGLE_HOVER` in `modeler_ui` alias `RAISE` and `HOVER`, synced with
+  Modeler's `design/sync_tokens.py` and copied to `design/tokens.json`.
+  Mapper is installed; the Modeler app was checked but not reinstalled. The
+  native windows were not inspected.
+
+- Active tool options float in a menu under the tool strip, in the HTML design
+  and `src/desktop.rs`; the panel below the Inspector is gone. The design's
+  panes now float at every width. 68 unit tests and the installed stdio smoke
+  passed; the Transform and Add entity menus were checked in the app window.
+
+## Open friction from that trial
+
+- Subtract `targets` are set through MCP; the desktop Inspector has no control.
+- `view_map` has no section cutaway or free camera for looking indoors.
+- Route failures can list unrelated blockers ahead of the real one.
+
+## Boundaries for follow-up work
+
+- Mapper detects unsupported rotated brush cuts. The Object-mode milestone
+  deferred Terrain, Texturing, Mesh Edit, and additional brush drawing shapes.
+- Linked-model senses evaluate supported static geometry. Route checks use
+  sampled authored collision. Ownerless mesh colliders lack a geometry
+  source, and open meshes provide surface measurements without solid volume.
+- [Rampup](integration/rampup/README.md) is an opt-in renderer acceptance
+  target. Its documented integration covers scene geometry and lights.
+  Runtime physics and game component binding need work in the consuming game
+  when requested.
+
+Re-check the current workspace, active map, and registered MCP tools before
+resuming. Record the next verified outcome and any specific blockers here.
