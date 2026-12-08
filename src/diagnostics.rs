@@ -289,3 +289,100 @@ mod tests {
         Ok(())
     }
 }
+
+/// A model in the project folder and the space it takes at identity.
+#[derive(Debug, serde::Serialize)]
+pub struct Asset {
+    pub asset: String,
+    pub size: Option<[f32; 3]>,
+    pub min: Option<[f32; 3]>,
+    pub max: Option<[f32; 3]>,
+    pub triangles: usize,
+    /// Why it could not be measured.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+/// The project's glTF models, up to 500, and whether more were left out.
+pub fn list_assets(root: &std::path::Path, query: &str) -> (Vec<Asset>, bool) {
+    fn visit(dir: &std::path::Path, found: &mut Vec<std::path::PathBuf>) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let hidden = entry.file_name().to_string_lossy().starts_with('.');
+            match entry.file_type() {
+                Ok(kind) if kind.is_dir() && !hidden => visit(&path, found),
+                Ok(kind)
+                    if kind.is_file()
+                        && path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+                            e.eq_ignore_ascii_case("glb") || e.eq_ignore_ascii_case("gltf")
+                        }) =>
+                {
+                    found.push(path)
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut found = Vec::new();
+    visit(root, &mut found);
+    let query = query.to_lowercase();
+    let mut paths: Vec<_> = found
+        .iter()
+        .filter_map(|path| path.strip_prefix(root).ok())
+        .filter(|path| path.to_string_lossy().to_lowercase().contains(&query))
+        .collect();
+    paths.sort();
+    let truncated = paths.len() > 500;
+    let assets = paths
+        .into_iter()
+        .take(500)
+        .map(|path| {
+            let entity = crate::Entity::new(
+                "asset",
+                "asset",
+                crate::EntityKind::LinkedProp {
+                    asset: path.to_owned(),
+                    source: None,
+                },
+            );
+            let mut asset = Asset {
+                asset: path.to_string_lossy().into_owned(),
+                size: None,
+                min: None,
+                max: None,
+                triangles: 0,
+                error: None,
+            };
+            match linked::load_linked_mesh(&entity, root, path) {
+                Ok(mesh) => {
+                    asset.triangles = mesh.indices.len() / 3;
+                    if let Some(bounds) =
+                        scene_queries::Bounds::from_points(mesh.positions.iter().copied())
+                    {
+                        let (min, max) = (bounds.min, bounds.max);
+                        asset.size = Some(std::array::from_fn(|i| max[i] - min[i]));
+                        asset.min = Some(min);
+                        asset.max = Some(max);
+                    }
+                }
+                Err(error) => asset.error = Some(error),
+            }
+            asset
+        })
+        .collect();
+    (assets, truncated)
+}
+
+/// The highest terrain, brush or mesh patch surface at (x, z).
+pub fn ground_height(project: &crate::Project, x: f32, z: f32) -> Result<Option<f32>, String> {
+    let mut ground = project.clone();
+    ground
+        .entities
+        .retain(|_, e| !matches!(e.kind, crate::EntityKind::LinkedProp { .. }));
+    let geometry =
+        surfaces::Geometry::evaluate(&ground, None, surfaces::GeometryScope::Visual, None)?;
+    Ok(crate::shaping::height_at(geometry.triangles(), x, z))
+}

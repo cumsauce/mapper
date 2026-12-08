@@ -19,6 +19,13 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
 
 ## Evidence and reproduction
 
+- Agent gaps closed (December 8): `inspect_map` summary and filters,
+  `list_assets`, `patch` commands, `shape_map` `drop`, and `view_map` camera
+  views under the map's sun (perspective raster in Modeler's `scene_raster`).
+  On a copy of the 123-object beach: summary 19 KB against 183 KB, 22 assets
+  measured, and an eye-level view rendered. Unit tests and the three smokes
+  passed. Linked models draw in their base colors and PNG textures (not normal or
+  roughness maps) in camera and textured views.
 - Scene outline: group and brush-with-cuts lines fold; rows drag onto
   a group (or a row in it) and onto empty space to ungroup, as one undo step;
   the sidebar scrolls. Design updated first and checked in the browser; the app

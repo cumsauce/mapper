@@ -6,9 +6,11 @@
 use crate::{Entity, Transform, geometry::EvaluatedMesh};
 use base64::Engine;
 use gltf::{buffer::Source, mesh::Mode};
+use scene_raster::Canvas;
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     path::{Component, Path, PathBuf},
+    sync::Arc,
 };
 
 type Matrix = [[f32; 4]; 4];
@@ -19,6 +21,55 @@ pub(super) fn load_linked_mesh(
     entity: &Entity,
     project_root: &Path,
     asset: &Path,
+) -> Result<EvaluatedMesh, String> {
+    load(entity, project_root, asset, None)
+}
+
+/// The base color of one triangle of a linked model.
+pub(super) struct Paint {
+    /// Linear base color factor.
+    factor: [f32; 3],
+    texture: Option<(Arc<Canvas>, [[f32; 2]; 3])>,
+}
+
+impl Paint {
+    /// The surface color, sRGB, at the point with these barycentric weights.
+    pub(super) fn at(&self, w: [f32; 3]) -> [u8; 3] {
+        let texel = self.texture.as_ref().map(|(image, uvs)| {
+            let [x, y] = [(0, image.w), (1, image.h)].map(|(axis, size)| {
+                let at: f32 = (0..3).map(|c| uvs[c][axis] * w[c]).sum();
+                ((at.rem_euclid(1.) * size as f32) as usize).min(size - 1)
+            });
+            &image.px[(y * image.w + x) * 4..][..3]
+        });
+        std::array::from_fn(|i| {
+            let texel = texel.map_or(1., |t| (f32::from(t[i]) / 255.).powf(2.2));
+            ((self.factor[i] * texel).clamp(0., 1.).powf(1. / 2.2) * 255. + 0.5) as u8
+        })
+    }
+}
+
+/// Textures already decoded, by model and image number.
+pub(super) type Images = HashMap<(PathBuf, usize), Option<Arc<Canvas>>>;
+
+/// [`load_linked_mesh`]'s colors, one per triangle in the same order. A
+/// texture that is not a PNG leaves its base color factor.
+pub(super) fn load_linked_paint(
+    entity: &Entity,
+    project_root: &Path,
+    asset: &Path,
+    images: &mut Images,
+) -> Result<Vec<Paint>, String> {
+    let mut paint = Vec::new();
+    load(entity, project_root, asset, Some((&mut paint, images)))?;
+    Ok(paint)
+}
+
+fn load(
+    entity: &Entity,
+    project_root: &Path,
+    asset: &Path,
+    mut paint: Option<(&mut Vec<Paint>, &mut Images)>,
 ) -> Result<EvaluatedMesh, String> {
     let root = project_root
         .canonicalize()
@@ -172,6 +223,37 @@ pub(super) fn load_linked_mesh(
                 .into_iter()
                 .map(|point| transform_point(matrix, point))
                 .collect::<Result<Vec<_>, _>>()?;
+            let mut factor = [1.; 3];
+            let mut texture = None;
+            if let Some((_, images)) = &mut paint {
+                let pbr = primitive.material().pbr_metallic_roughness();
+                let [r, g, b, _] = pbr.base_color_factor();
+                factor = [r, g, b];
+                if let Some(info) = pbr.base_color_texture() {
+                    let image = info.texture().source();
+                    let decoded = images
+                        .entry((resolved.clone(), image.index()))
+                        .or_insert_with(|| {
+                            let bytes = match image.source() {
+                                gltf::image::Source::View { view, .. } => buffers
+                                    .get(view.buffer().index())
+                                    .and_then(|data| {
+                                        data.get(view.offset()..view.offset() + view.length())
+                                    })
+                                    .map(<[u8]>::to_vec),
+                                gltf::image::Source::Uri { uri, .. } => {
+                                    read_buffer_uri(&root, asset_dir, uri).ok()
+                                }
+                            };
+                            scene_raster::decode_png(&bytes?).ok().map(Arc::new)
+                        })
+                        .clone();
+                    let uvs: Option<Vec<_>> = reader
+                        .read_tex_coords(info.tex_coord())
+                        .map(|uvs| uvs.into_f32().collect());
+                    texture = decoded.zip(uvs);
+                }
+            }
             let count = indices.len();
             for i in 0..match mode {
                 Mode::Triangles => count / 3,
@@ -189,7 +271,19 @@ pub(super) fn load_linked_mesh(
                 if reflected {
                     ids.swap(1, 2);
                 }
+                let before = result.indices.len();
                 add_triangle(&mut result, ids.map(|id| transformed[id as usize]))?;
+                if let Some((paint, _)) = &mut paint
+                    && result.indices.len() > before
+                {
+                    paint.push(Paint {
+                        factor,
+                        texture: texture.as_ref().and_then(|(image, uvs)| {
+                            let corner = |c: usize| uvs.get(ids[c] as usize).copied();
+                            Some((image.clone(), [corner(0)?, corner(1)?, corner(2)?]))
+                        }),
+                    });
+                }
             }
         }
     }

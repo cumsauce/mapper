@@ -43,6 +43,29 @@ is not a step. If someone else has since changed what a step touched, the call
 fails with "Skipped one undo" and drops that step, so the next call reaches the
 one before it. An accepted suggestion belongs to the reviewer's history.
 
+To change part of an entity, use `{"command":"patch","id":"crate","set":
+{"transform":{"translation":[2,0,1]}}}`. Objects in `set` merge, arrays and
+values replace, and `null` clears an optional field such as `group`. Unknown
+fields are errors. The patch applies to the entity as of the edit's base heads.
+
+On a large map call `inspect_map` with `summary: true`, then read what you need
+with `ids`, `group`, `name`, `kind` or `area` (`min` and `max` as `[x, z]`).
+`matched` and `total` report how much was filtered.
+
+`list_assets` lists the glTF models beside the map with their size, bounds
+relative to the origin, and triangle count.
+
+`shape_map`'s `{"op":"drop","ids":[...]}` stands entities on the terrain, brush
+or mesh patch under their origin, lowest point first. `on` limits what counts as
+ground (and may name linked models), and `offset` raises or sinks them.
+
+`view_map` takes either `view` (auto-framed orthographic) or `camera`
+(`position`, `target`, `fov_deg`, `above_ground_m`; 1.7 is eye level). Camera
+views use the map's sun and an approximate sky; set `map_light` to choose. There
+are no shadows. With `textures` or a camera, linked models draw in their base
+colors and PNG textures; otherwise in the identifying colors the result lists. Images go to
+2048 pixels and 5 million triangles.
+
 This example places a brush whose top is at 1 m. Replace the document ID and
 head with values from the actual snapshot, and give the edit a fresh UUID.
 

@@ -542,6 +542,10 @@ impl Workspace {
     pub fn heads(&mut self) -> Vec<String> {
         self.collab.heads()
     }
+    /// The map as it was at `heads`.
+    pub fn project_at(&mut self, heads: &[String]) -> Result<crate::Project> {
+        self.collab.project_at_heads(heads)
+    }
     pub fn install_remote(
         &mut self,
         doc_id: u64,

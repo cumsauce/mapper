@@ -1,9 +1,16 @@
 //! Headless diagnostic views of the same geometry used by Mapper's other senses.
-use super::{SurfaceSource, surfaces::Geometry};
+use super::{SurfaceSource, linked, surfaces::Geometry};
 use crate::{Project, material};
-use scene_raster::{DiagnosticTriangle, DiagnosticView, render_diagnostic_with};
+use scene_raster::{
+    DiagnosticTriangle, DiagnosticView, PerspectiveCamera, render_diagnostic_with,
+    render_perspective,
+};
 use serde::Serialize;
-use std::{collections::BTreeSet, path::Path, sync::Arc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+    sync::Arc,
+};
 
 #[derive(Debug, Serialize)]
 pub struct ViewColor<'a> {
@@ -11,23 +18,92 @@ pub struct ViewColor<'a> {
     pub color: [u8; 4],
 }
 
+/// Where a view is seen from.
+#[derive(Debug, Clone, Copy)]
+pub enum Camera {
+    /// Orthographic, framing everything drawn.
+    Framed(DiagnosticView),
+    Perspective(PerspectiveCamera),
+}
+
+/// The light a view is drawn under.
+#[derive(Debug, Clone, Copy)]
+pub struct Lighting {
+    /// Unit direction toward the sun.
+    pub sun: [f32; 3],
+    /// Linear color of the sunlight.
+    pub color: [f32; 3],
+    /// Sky color overhead and at the horizon, sRGB, for perspective views.
+    pub sky: [[u8; 3]; 2],
+}
+
+impl Default for Lighting {
+    /// A fixed sun and a plain backdrop, so views compare across maps.
+    fn default() -> Self {
+        Self {
+            sun: [0.3244, 0.8111, 0.4867],
+            color: [1.; 3],
+            sky: [[34, 41, 45]; 2],
+        }
+    }
+}
+
+impl Lighting {
+    /// The map's own sun and sky. An approximation: no shadows or scattering.
+    pub fn of(project: &Project) -> Self {
+        let mut light = Self::default();
+        let sun =
+            crate::SunPath::target(&project.entities).and_then(|id| project.entities.get(&id));
+        if let Some(sun) = sun {
+            // A directional light shines along its -Z.
+            let [x, y, z] = sun.transform.rotation;
+            let _ = z; // Roll does not turn the beam.
+            let (a, b) = (x.sin_cos(), y.sin_cos());
+            light.sun = unit([b.0, -a.0 * b.1, a.1 * b.1]);
+            if let crate::EntityKind::Light { color, .. } = sun.kind {
+                light.color = color.map(|v| v.powf(2.2));
+            }
+        }
+        let byte = |v: f32| (v.clamp(0., 1.) * 255.) as u8;
+        light.sky = match &project.world.atmosphere {
+            Some(air) => {
+                let gas = air
+                    .air
+                    .clone()
+                    .unwrap_or_else(|| crate::Air::preset(air.planet))
+                    .gas_color;
+                let day = (light.sun[1] * 3. + 0.25).clamp(0.04, 1.);
+                [
+                    std::array::from_fn(|i| byte(gas[i] * 0.8 * day)),
+                    std::array::from_fn(|i| byte((gas[i] * 0.35 + 0.62) * day)),
+                ]
+            }
+            None => [project.world.clear_color.map(byte); 2],
+        };
+        light
+    }
+}
+
 pub fn view<'a>(
     geometry: &Geometry<'a>,
-    camera: DiagnosticView,
+    camera: Camera,
+    lighting: Lighting,
     width: usize,
     height: usize,
     textures: Option<(&Project, &Path)>,
+    // Draw linked models in their own colors instead of identifying ones.
+    models: Option<(&Project, &Path)>,
 ) -> Result<(Vec<u8>, Vec<ViewColor<'a>>), String> {
-    if !(64..=1024).contains(&width) || !(64..=1024).contains(&height) {
-        return Err("width and height must be between 64 and 1024 pixels".into());
+    if !(64..=2048).contains(&width) || !(64..=2048).contains(&height) {
+        return Err("width and height must be between 64 and 2048 pixels".into());
     }
     let total: usize = geometry
         .surfaces
         .iter()
         .map(|surface| surface.mesh.indices.len() / 3)
         .sum();
-    if total > 500_000 {
-        return Err("view has more than 500000 triangles; restrict entity_ids".into());
+    if total > 5_000_000 {
+        return Err("view has more than 5000000 triangles; restrict entity_ids".into());
     }
     let mut triangles = Vec::with_capacity(total);
     let mut colors = Vec::with_capacity(geometry.surfaces.len());
@@ -81,10 +157,24 @@ pub fn view<'a>(
             });
         }
     }
+    let mut images = linked::Images::new();
+    // Linked triangles' own colors, by triangle number.
+    let mut painted = BTreeMap::new();
     for surface in &geometry.surfaces {
         if replaced.contains(surface.id) {
             continue;
         }
+        let paint = match (models, &surface.source) {
+            (Some((project, root)), SurfaceSource::LinkedGeometry) => {
+                match project.entities.get(surface.id).map(|e| (e, &e.kind)) {
+                    Some((entity, crate::EntityKind::LinkedProp { asset, .. })) => {
+                        linked::load_linked_paint(entity, root, asset, &mut images)?
+                    }
+                    _ => Vec::new(),
+                }
+            }
+            _ => Vec::new(),
+        };
         let color = match surface.source {
             SurfaceSource::BoxCollider
             | SurfaceSource::SphereCollider
@@ -102,21 +192,55 @@ pub fn view<'a>(
                 .triangles()
                 .map(|vertices| DiagnosticTriangle { vertices, color }),
         );
-        if triangles.len() > start {
+        if !paint.is_empty() {
+            painted.extend((start..).zip(paint));
+        } else if triangles.len() > start {
             colors.push(ViewColor {
                 entity_id: surface.id,
                 color,
             });
         }
     }
-    let canvas = render_diagnostic_with(&triangles, camera, width, height, |number, w, toward| {
-        Some(
-            shaded
-                .get(number)?
-                .as_ref()?
-                .at(w.map(|v| v as f32), toward.map(|v| v as f32)),
-        )
-    })?;
+    let textured = |number: usize, w: [f64; 3], toward: [f64; 3]| {
+        if let Some(paint) = painted.get(&number) {
+            let [r, g, b] = paint.at(w.map(|v| v as f32));
+            let own = DiagnosticTriangle {
+                color: [r, g, b, 255],
+                ..triangles[number]
+            };
+            return Some(flat(&own, toward.map(|v| v as f32), &lighting));
+        }
+        Some(shaded.get(number)?.as_ref()?.at(
+            w.map(|v| v as f32),
+            toward.map(|v| v as f32),
+            &lighting,
+        ))
+    };
+    let canvas = match camera {
+        Camera::Framed(direction) => {
+            render_diagnostic_with(&triangles, direction, width, height, textured)?
+        }
+        Camera::Perspective(camera) => render_perspective(
+            &triangles,
+            camera,
+            width,
+            height,
+            |ray| {
+                let up = (ray[1] as f32 * 2.5).clamp(0., 1.);
+                let [top, horizon] = lighting.sky;
+                let [r, g, b] = std::array::from_fn(|i| {
+                    (f32::from(horizon[i]) * (1. - up) + f32::from(top[i]) * up) as u8
+                });
+                [r, g, b, 255]
+            },
+            |number, w, toward| {
+                textured(number, w, toward).or_else(|| {
+                    let triangle = &triangles[number];
+                    Some(flat(triangle, toward.map(|v| v as f32), &lighting))
+                })
+            },
+        )?,
+    };
     Ok((canvas.to_png()?, colors))
 }
 
@@ -165,9 +289,9 @@ impl Shaded {
 
     /// Metallic-roughness shading as in glTF (GGX, Smith, Schlick), under a
     /// fixed sun and sky so views compare across maps.
-    fn at(&self, w: Vector, toward: Vector) -> [u8; 4] {
+    fn at(&self, w: Vector, toward: Vector, lighting: &Lighting) -> [u8; 4] {
         use std::f32::consts::PI;
-        const SUN: Vector = [0.3244, 0.8111, 0.4867];
+        let light = lighting.sun;
         let uv = std::array::from_fn(|axis| (0..3).map(|c| self.uvs[c][axis] * w[c]).sum());
         let t = self.surface.sample(uv);
         let n = unit(std::array::from_fn(|i| {
@@ -175,8 +299,10 @@ impl Shaded {
                 + self.bitangent[i] * t.normal[1]
                 + self.normal[i] * t.normal[2]
         }));
-        let half = unit(std::array::from_fn(|i| SUN[i] + toward[i]));
-        let (nl, nv) = (dot(n, SUN).max(0.), dot(n, toward).abs().max(1e-3));
+        let half = unit(std::array::from_fn(|i| light[i] + toward[i]));
+        // A sun below the horizon lights nothing.
+        let up = if light[1] > -0.05 { 1. } else { 0. };
+        let (nl, nv) = (dot(n, light).max(0.) * up, dot(n, toward).abs().max(1e-3));
         let (nh, vh) = (dot(n, half).max(0.), dot(toward, half).max(0.));
         let alpha = t.roughness.clamp(0.045, 1.).powi(2);
         let a2 = alpha * alpha;
@@ -189,7 +315,8 @@ impl Shaded {
             let f0 = 0.04 + (t.color[i] - 0.04) * t.metallic;
             let fresnel = f0 + (1. - f0) * (1. - vh).powi(5);
             let diffuse = t.color[i] * (1. - t.metallic) * (1. - fresnel) / PI;
-            let sun = (diffuse + distribution * visibility * fresnel) * nl * 2.4;
+            let sun =
+                (diffuse + distribution * visibility * fresnel) * nl * 2.4 * lighting.color[i];
             let ambient =
                 t.color[i] * (1. - t.metallic) * sky + f0 * sky * (1. - t.roughness * 0.7);
             sun + ambient + t.emissive[i]
@@ -205,6 +332,32 @@ impl Shaded {
         });
         [r, g, b, 255]
     }
+}
+
+/// A plain surface under the view's sun.
+fn flat(triangle: &DiagnosticTriangle, toward: Vector, lighting: &Lighting) -> [u8; 4] {
+    let [a, b, c] = triangle.vertices;
+    let u: Vector = std::array::from_fn(|i| b[i] - a[i]);
+    let v: Vector = std::array::from_fn(|i| c[i] - a[i]);
+    let mut n = unit([
+        u[1] * v[2] - u[2] * v[1],
+        u[2] * v[0] - u[0] * v[2],
+        u[0] * v[1] - u[1] * v[0],
+    ]);
+    if dot(n, toward) < 0. {
+        n = n.map(|v| -v);
+    }
+    let sun = if lighting.sun[1] > -0.05 {
+        dot(n, lighting.sun).max(0.)
+    } else {
+        0.
+    };
+    let [r, g, b, alpha] = triangle.color;
+    let [r, g, b] = [r, g, b].map(f32::from);
+    let lit = |value: f32, i: usize| {
+        (value * (0.5 + 0.2 * n[1].max(0.) + 0.4 * sun * lighting.color[i])).min(255.) as u8
+    };
+    [lit(r, 0), lit(g, 1), lit(b, 2), alpha]
 }
 
 fn hex_color(value: &str) -> Option<[u8; 4]> {

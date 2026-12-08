@@ -156,14 +156,40 @@ pub enum ShapeOp {
         from: String,
         to: String,
     },
+    /// Stand entities on the surface under their origin, resting their lowest
+    /// point on it. Cuts follow their brush.
+    Drop {
+        ids: Vec<String>,
+        /// What to stand on. Omit for any terrain, brush or mesh patch.
+        #[serde(default)]
+        on: Option<Vec<String>>,
+        /// Meters above the surface; negative sinks in.
+        #[serde(default)]
+        offset: f32,
+    },
 }
 
 /// Runs the operations in order and returns the edits for what changed.
 pub fn apply(project: &Project, ops: &[ShapeOp]) -> Result<Vec<Command>, String> {
+    apply_in(project, None, ops)
+}
+
+/// [`apply`] for a saved map, whose linked models under `root` can be measured.
+pub fn apply_in(
+    project: &Project,
+    root: Option<&std::path::Path>,
+    ops: &[ShapeOp],
+) -> Result<Vec<Command>, String> {
     let mut work = project.clone();
     let mut touched = BTreeSet::new();
     for (index, op) in ops.iter().enumerate() {
-        run(&mut work, op, &mut touched).map_err(|e| format!("op {index}: {e}"))?;
+        match op {
+            ShapeOp::Drop { ids, on, offset } => {
+                drop_onto(&mut work, root, ids, on.as_deref(), *offset, &mut touched)
+            }
+            _ => run(&mut work, op, &mut touched),
+        }
+        .map_err(|e| format!("op {index}: {e}"))?;
     }
     Ok(touched
         .iter()
@@ -313,11 +339,83 @@ fn duplicate(
     Ok(())
 }
 
+fn drop_onto(
+    project: &mut Project,
+    root: Option<&std::path::Path>,
+    ids: &[String],
+    on: Option<&[String]>,
+    offset: f32,
+    touched: &mut BTreeSet<String>,
+) -> Result<(), String> {
+    use crate::diagnostics::surfaces::{Geometry, GeometryScope};
+    let cut_of = |project: &Project, id: &str| -> Vec<String> {
+        project
+            .entities
+            .values()
+            .filter(|e| {
+                matches!(&e.kind, EntityKind::Brush { operation: crate::BrushOperation::Subtract, targets, .. }
+                    if targets.len() == 1 && targets[0] == id)
+            })
+            .map(|e| e.id.clone())
+            .collect()
+    };
+    let mut moving: BTreeSet<String> = ids.iter().cloned().collect();
+    for id in ids {
+        moving.extend(cut_of(project, id));
+    }
+    // What is being dropped is not ground for itself.
+    let mut ground = project.clone();
+    ground.entities.retain(|id, entity| {
+        !moving.contains(id)
+            && match on {
+                Some(on) => {
+                    on.contains(id)
+                        || matches!(&entity.kind, EntityKind::Brush { targets, .. }
+                    if targets.iter().any(|t| on.contains(t)))
+                }
+                None => !matches!(entity.kind, EntityKind::LinkedProp { .. }),
+            }
+    });
+    let ground = Geometry::evaluate(&ground, root, GeometryScope::Visual, None)?;
+    let triangles: Vec<_> = ground.triangles().collect();
+    let mut moves = Vec::new();
+    for id in ids {
+        let entity = project
+            .entities
+            .get(id)
+            .ok_or_else(|| format!("no entity `{id}`"))?;
+        let [x, y, z] = entity.transform.translation;
+        let height = height_at(triangles.iter().copied(), x, z)
+            .ok_or_else(|| format!("nothing to stand on under `{id}` at ({x:.1}, {z:.1})"))?;
+        // Lights and markers have no surface, so their origin is the bottom.
+        let shape = Geometry::evaluate(
+            project,
+            root,
+            GeometryScope::All,
+            Some(std::slice::from_ref(id)),
+        )?;
+        if let Some(missing) = shape.unavailable.first() {
+            return Err(format!("cannot measure `{id}`: {}", missing.reason));
+        }
+        let bottom = shape.bounds().map_or(y, |bounds| bounds.min[1]);
+        moves.push((id.clone(), height + offset - bottom));
+    }
+    for (id, rise) in moves {
+        for id in std::iter::once(id.clone()).chain(cut_of(project, &id)) {
+            entity(project, &id)?.transform.translation[1] += rise;
+            touched.insert(id);
+        }
+    }
+    Ok(())
+}
+
 /// The highest surface point above (x, z).
-fn height_at(meshes: &[crate::geometry::EvaluatedMesh], x: f32, z: f32) -> Option<f32> {
-    meshes
-        .iter()
-        .flat_map(|m| m.positions.chunks_exact(3))
+pub(crate) fn height_at(
+    triangles: impl Iterator<Item = [[f32; 3]; 3]>,
+    x: f32,
+    z: f32,
+) -> Option<f32> {
+    triangles
         .filter_map(|t| {
             let [a, b, c] = [t[0], t[1], t[2]];
             let det = (b[2] - c[2]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[2] - c[2]);
@@ -334,6 +432,7 @@ fn height_at(meshes: &[crate::geometry::EvaluatedMesh], x: f32, z: f32) -> Optio
 
 fn run(project: &mut Project, op: &ShapeOp, touched: &mut BTreeSet<String>) -> Result<(), String> {
     match op {
+        ShapeOp::Drop { .. } => unreachable!("handled by apply_in"),
         ShapeOp::TerrainCreate {
             id,
             center,
@@ -796,8 +895,15 @@ fn run(project: &mut Project, op: &ShapeOp, touched: &mut BTreeSet<String>) -> R
                 let turn = random() * std::f32::consts::TAU;
                 let ground = match &surface {
                     Some(meshes) => Some(
-                        height_at(meshes, x, z)
-                            .ok_or_else(|| format!("({x:.1}, {z:.1}) is off the terrain"))?,
+                        height_at(
+                            meshes
+                                .iter()
+                                .flat_map(|m| m.positions.chunks_exact(3))
+                                .map(|t| [t[0], t[1], t[2]]),
+                            x,
+                            z,
+                        )
+                        .ok_or_else(|| format!("({x:.1}, {z:.1}) is off the terrain"))?,
                     ),
                     None => None,
                 };
@@ -917,6 +1023,45 @@ mod tests {
             .sum();
         assert!((volume - 12.).abs() < 1e-3, "{volume}");
         assert_eq!(editor.project.entities["b"].group.as_deref(), Some("keep"));
+    }
+
+    #[test]
+    fn drop_rests_a_brush_on_the_ground() {
+        let project = Project::new("d");
+        let ops =
+            |value: serde_json::Value| -> Vec<ShapeOp> { serde_json::from_value(value).unwrap() };
+        let mut editor = Editor::new(project).unwrap();
+        let commands = apply(
+            &editor.project,
+            &ops(serde_json::json!([
+                {"op": "terrain_create", "id": "g", "center": [0, 2, 0], "size": [8, 8], "spacing": 1}
+            ])),
+        )
+        .unwrap();
+        editor.apply(commands).unwrap();
+        let mut crate_ = Entity::new(
+            "c",
+            "c",
+            EntityKind::Brush {
+                operation: crate::BrushOperation::Add,
+                size: [1., 1., 1.],
+                material: None,
+                targets: vec![],
+                mapping: Default::default(),
+                faces: Default::default(),
+                shape: Default::default(),
+            },
+        );
+        crate_.transform.translation = [1., 9., 1.];
+        editor.apply(vec![Command::Put { entity: crate_ }]).unwrap();
+        let commands = apply(
+            &editor.project,
+            &ops(serde_json::json!([{"op": "drop", "ids": ["c"]}])),
+        )
+        .unwrap();
+        editor.apply(commands).unwrap();
+        let y = editor.project.entities["c"].transform.translation[1];
+        assert!((y - 2.5).abs() < 1e-4, "{y}");
     }
 
     #[test]

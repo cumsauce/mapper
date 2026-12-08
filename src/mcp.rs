@@ -9,7 +9,7 @@ use mapper::{
         routes::{check_route, marker_position},
         sections::{SectionRequest, section_map},
         surfaces::{Geometry, GeometryScope, Probe},
-        views::view,
+        views::{Camera, Lighting, view},
     },
     workspace::{RemoteEdit, RemoteResponse, SharedWorkspace, Workspace},
 };
@@ -23,7 +23,7 @@ use scene_queries::{
     SectionAxis,
     walk::{Agent, WalkSpec},
 };
-use scene_raster::DiagnosticView;
+use scene_raster::{DiagnosticView, PerspectiveCamera};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -48,6 +48,158 @@ pub struct Server {
 struct DescribeOp {
     /// Omit to list operations and entity kinds, or provide put, delete, or an entity kind.
     kind: Option<String>,
+}
+
+#[derive(Deserialize, JsonSchema, Default)]
+struct Inspect {
+    /// List each entity as id, name, kind, group, position and hidden only.
+    #[serde(default)]
+    summary: bool,
+    /// Only these entity IDs.
+    ids: Option<Vec<String>>,
+    /// Only members of this group.
+    group: Option<String>,
+    /// Only entities whose ID or name contains this, ignoring case.
+    name: Option<String>,
+    /// Only this entity kind, such as linked_prop or light.
+    kind: Option<String>,
+    /// Only entities whose position is inside this world XZ rectangle.
+    area: Option<Area>,
+}
+
+#[derive(Deserialize, JsonSchema, Clone, Copy)]
+struct Area {
+    /// [x, z]
+    min: [f32; 2],
+    /// [x, z]
+    max: [f32; 2],
+}
+
+/// The map as inspect_map reports it: matching entities, whole or summarized.
+fn inspected_project(project: &Project, filter: &Inspect) -> Result<(Value, usize), String> {
+    let wanted = filter.name.as_ref().map(|name| name.to_lowercase());
+    let mut value = serde_json::to_value(project).map_err(|e| e.to_string())?;
+    let mut entities = serde_json::Map::new();
+    for (id, entity) in &project.entities {
+        let full = serde_json::to_value(entity).map_err(|e| e.to_string())?;
+        let kind = full["kind"]["type"].clone();
+        let [x, _, z] = entity.transform.translation;
+        let matches = filter.ids.as_ref().is_none_or(|ids| ids.contains(id))
+            && filter
+                .group
+                .as_ref()
+                .is_none_or(|group| entity.group.as_ref() == Some(group))
+            && wanted.as_ref().is_none_or(|wanted| {
+                id.to_lowercase().contains(wanted) || entity.name.to_lowercase().contains(wanted)
+            })
+            && filter.kind.as_ref().is_none_or(|k| kind == k.as_str())
+            && filter.area.is_none_or(|area| {
+                x >= area.min[0] && x <= area.max[0] && z >= area.min[1] && z <= area.max[1]
+            });
+        if matches {
+            let shown = if filter.summary {
+                json!({
+                    "name": entity.name, "kind": kind, "group": entity.group,
+                    "translation": entity.transform.translation, "hidden": entity.hidden,
+                })
+            } else {
+                full
+            };
+            entities.insert(id.clone(), shown);
+        }
+    }
+    let matched = entities.len();
+    value["entities"] = Value::Object(entities);
+    Ok((value, matched))
+}
+
+/// Turn each `patch` command into a `put` of the entity it changes, as it was
+/// in `base`. Only the patched fields differ, so only they are submitted.
+fn expand_patches(base: &Project, commands: Vec<Value>) -> Result<Vec<Command>, String> {
+    let mut work = base.entities.clone();
+    commands
+        .into_iter()
+        .map(|command| {
+            if command["command"] != "patch" {
+                let command: Command =
+                    serde_json::from_value(command).map_err(|e| e.to_string())?;
+                if let Command::Put { entity } = &command {
+                    work.insert(entity.id.clone(), entity.clone());
+                }
+                return Ok(command);
+            }
+            let id = command["id"].as_str().ok_or("patch needs an id")?;
+            let set = command["set"]
+                .as_object()
+                .ok_or("patch needs a `set` object of the fields to change")?;
+            if let Some(key) = set.keys().find(|key| {
+                !["name", "transform", "hidden", "group", "components", "kind"]
+                    .contains(&key.as_str())
+            }) {
+                return Err(format!("`{key}` is not a field a patch can set"));
+            }
+            let old = work.get(id).ok_or_else(|| format!("no entity `{id}`"))?;
+            let mut value = serde_json::to_value(old).map_err(|e| e.to_string())?;
+            // Another kind has other fields, so it replaces the old one.
+            if set
+                .get("kind")
+                .and_then(|kind| kind.get("type"))
+                .is_some_and(|new| *new != value["kind"]["type"])
+            {
+                value["kind"] = Value::Null;
+            }
+            let set = Value::Object(set.clone());
+            merge(&mut value, &set);
+            let entity: mapper::Entity =
+                serde_json::from_value(value).map_err(|e| format!("patch `{id}`: {e}"))?;
+            let kept = serde_json::to_value(&entity).map_err(|e| e.to_string())?;
+            if let Some(path) = ignored(&set, &kept) {
+                return Err(format!("patch `{id}`: unknown field `{path}`"));
+            }
+            work.insert(id.to_owned(), entity.clone());
+            Ok(Command::Put { entity })
+        })
+        .collect()
+}
+
+/// JSON merge patch (RFC 7386): objects merge, null removes, the rest replaces.
+fn merge(target: &mut Value, patch: &Value) {
+    let Value::Object(patch) = patch else {
+        *target = patch.clone();
+        return;
+    };
+    if !target.is_object() {
+        *target = json!({});
+    }
+    if let Value::Object(target) = target {
+        for (key, value) in patch {
+            if value.is_null() {
+                target.remove(key);
+            } else {
+                merge(target.entry(key.clone()).or_insert(Value::Null), value);
+            }
+        }
+    }
+}
+
+/// A field in `patch` that the entity did not keep, so was probably mistyped.
+fn ignored(patch: &Value, kept: &Value) -> Option<String> {
+    patch.as_object()?.iter().find_map(|(key, value)| {
+        if value.is_null() {
+            return None;
+        }
+        match kept.get(key) {
+            None => Some(key.clone()),
+            Some(kept) => ignored(value, kept).map(|rest| format!("{key}.{rest}")),
+        }
+    })
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct ListAssets {
+    doc: u64,
+    /// Only paths containing this, ignoring case.
+    query: Option<String>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -145,18 +297,36 @@ impl From<MapView> for DiagnosticView {
     }
 }
 
+#[derive(Deserialize, Serialize, JsonSchema, Clone, Copy)]
+struct MapCamera {
+    /// World position of the eye.
+    position: [f32; 3],
+    /// World point looked at.
+    target: [f32; 3],
+    /// Vertical field of view in degrees. Defaults to 60.
+    fov_deg: Option<f32>,
+    /// Set the eye this far above the terrain or brush under it, replacing
+    /// position's height; 1.7 is a standing player's eye level.
+    above_ground_m: Option<f32>,
+}
+
 #[derive(Deserialize, JsonSchema)]
 struct ViewMap {
     doc: u64,
-    /// Auto-framed orthographic view direction.
-    view: MapView,
+    /// Auto-framed orthographic view direction. Give this or camera.
+    view: Option<MapView>,
+    /// A perspective view from a point in the map.
+    camera: Option<MapCamera>,
+    /// Light from the map's own sun and sky instead of the fixed diagnostic
+    /// light. On by default for camera views.
+    map_light: Option<bool>,
     /// Restrict rendering to these visible entity IDs if supplied.
     entity_ids: Option<Vec<String>>,
     /// Defaults to visual geometry.
     scope: Option<MapGeometryScope>,
-    /// Width in pixels (64–1024). Defaults to 768.
+    /// Width in pixels (64–2048). Defaults to 768.
     width: Option<usize>,
-    /// Height in pixels (64–1024). Defaults to 512.
+    /// Height in pixels (64–2048). Defaults to 512.
     height: Option<usize>,
     /// Draw Modeler materials and painted terrain with their textures
     /// instead of entity colors.
@@ -294,6 +464,8 @@ struct EditMap {
     suggest: bool,
     /// Commands are {"command":"put","entity":{...}} or {"command":"delete","id":"..."}.
     /// A put carries the complete entity with id, name, transform, and kind.
+    /// {"command":"patch","id":"...","set":{...}} changes only the fields in
+    /// set, merging objects (null clears an optional field).
     commands: Vec<Value>,
     /// Unique edit identifier. Reuse it when retrying.
     #[schemars(with = "Option<String>")]
@@ -412,9 +584,14 @@ impl Server {
         ))
     }
 
-    /// Inspect the active document and its authored objects.
+    /// Inspect the active document and its authored objects. On a large map,
+    /// start with summary, then read the entities you need in full by ids,
+    /// group, name, kind or area.
     #[tool]
-    fn inspect_map(&self) -> Result<CallToolResult, ErrorData> {
+    fn inspect_map(
+        &self,
+        Parameters(filter): Parameters<Inspect>,
+    ) -> Result<CallToolResult, ErrorData> {
         let mut session = self.session()?;
         let heads = session.heads();
         *self
@@ -422,10 +599,13 @@ impl Server {
             .lock()
             .map_err(|_| problem("MCP edit state unavailable".into()))? =
             Some((session.document_id, heads.clone()));
+        let (project, matched) =
+            inspected_project(&session.editor.project, &filter).map_err(problem)?;
         Ok(CallToolResult::structured(json!({
             "doc": session.document_id, "path": session.path, "dirty": session.dirty(),
             "heads": heads, "actor": self.attached().and_then(|guest| guest.actor()).unwrap_or_else(|| self.actor.to_string()), "connected": self.attached().is_none_or(|guest| guest.connected()),
-            "project": session.editor.project, "activity": session.latest_activity,
+            "project": project, "activity": session.latest_activity,
+            "matched": matched, "total": session.editor.project.entities.len(),
             "window": self.window,
         })))
     }
@@ -545,7 +725,28 @@ impl Server {
         Ok(CallToolResult::structured(json!({"materials": materials})))
     }
 
-    /// Render an auto-framed PNG of evaluated geometry using diagnostic colors and shading.
+    /// List the glTF models in the map's folder with their size in meters, as
+    /// linked_prop `asset` paths. `min` and `max` are relative to the model's
+    /// origin, so a prop resting on height h goes at y = h - min[1].
+    #[tool]
+    fn list_assets(
+        &self,
+        Parameters(args): Parameters<ListAssets>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let (_, _, root) = self.snapshot(args.doc)?;
+        let root =
+            root.ok_or_else(|| problem("save the map first; assets sit beside it".into()))?;
+        let (assets, truncated) =
+            mapper::diagnostics::list_assets(&root, args.query.as_deref().unwrap_or(""));
+        Ok(CallToolResult::structured(
+            json!({"assets": assets, "truncated": truncated}),
+        ))
+    }
+
+    /// Render a PNG of evaluated geometry, either auto-framed from a direction
+    /// or in perspective from a camera. Linked models draw in their own colors
+    /// with textures or a camera, otherwise in the identifying colors listed
+    /// in the result. There are no shadows.
     #[tool]
     fn view_map(&self, Parameters(args): Parameters<ViewMap>) -> Result<CallToolResult, ErrorData> {
         let (project, heads, root) = self.snapshot(args.doc)?;
@@ -565,8 +766,36 @@ impl Server {
                 root.as_deref().unwrap_or(std::path::Path::new(".")),
             )
         });
+        let mut seen_from = args.camera;
+        let camera = match (args.view, &mut seen_from) {
+            (Some(direction), None) => Camera::Framed(direction.into()),
+            (None, Some(camera)) => {
+                if let Some(height) = camera.above_ground_m {
+                    let [x, _, z] = camera.position;
+                    let ground = mapper::diagnostics::ground_height(&project, x, z)
+                        .map_err(problem)?
+                        .ok_or_else(|| problem("no ground under the camera".into()))?;
+                    camera.position[1] = ground + height;
+                }
+                Camera::Perspective(PerspectiveCamera {
+                    position: camera.position,
+                    target: camera.target,
+                    fov_deg: camera.fov_deg.unwrap_or(60.),
+                })
+            }
+            _ => return Err(problem("give either view or camera".into())),
+        };
+        let lighting = if args.map_light.unwrap_or(args.camera.is_some()) {
+            Lighting::of(&project)
+        } else {
+            Lighting::default()
+        };
+        let models = root
+            .as_deref()
+            .filter(|_| args.textures || args.camera.is_some())
+            .map(|root| (&project, root));
         let (png, colors) =
-            view(&geometry, args.view.into(), width, height, textures).map_err(problem)?;
+            view(&geometry, camera, lighting, width, height, textures, models).map_err(problem)?;
         let mut result =
             CallToolResult::success(vec![Content::image(STANDARD.encode(png), "image/png")]);
         result.structured_content = Some(json!({
@@ -574,6 +803,7 @@ impl Server {
             "heads": heads,
             "revision": project.revision,
             "view": args.view,
+            "camera": seen_from,
             "scope": scope,
             "width": width,
             "height": height,
@@ -780,12 +1010,6 @@ impl Server {
 
     #[tool]
     fn edit_map(&self, Parameters(args): Parameters<EditMap>) -> Result<CallToolResult, ErrorData> {
-        let commands = args
-            .commands
-            .into_iter()
-            .map(serde_json::from_value::<Command>)
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|error| problem(error.to_string()))?;
         let mut session = self.session()?;
         session.authorize(args.doc).map_err(problem)?;
         let base = self
@@ -796,6 +1020,14 @@ impl Server {
             .filter(|(doc, _)| *doc == args.doc)
             .map(|(_, base)| base.clone());
         let heads = args.base_heads.or(base).unwrap_or_else(|| session.heads());
+        // Only a patch reads the base here. A guest may send heads it has not
+        // received yet, which the host resolves.
+        let base = if args.commands.iter().any(|c| c["command"] == "patch") {
+            session.project_at(&heads).map_err(problem)?
+        } else {
+            Project::new("")
+        };
+        let commands = expand_patches(&base, args.commands).map_err(problem)?;
         let operation = args.operation_id.unwrap_or_else(Uuid::new_v4);
         let edit = if args.suggest {
             RemoteEdit::Propose {
@@ -828,7 +1060,7 @@ impl Server {
         })))
     }
 
-    /// Sculpt terrain, edit meshes and UVs, and manage groups. The operations
+    /// Sculpt terrain, edit meshes and UVs, drop things onto the ground, and manage groups. The operations
     /// run in order on the current map and are submitted as one edit. After a
     /// timeout, inspect the map before retrying.
     #[tool]
@@ -841,8 +1073,10 @@ impl Server {
         let (commands, heads) = {
             let mut session = self.session()?;
             session.authorize(args.doc).map_err(problem)?;
+            let root = session.root().ok().map(PathBuf::from);
             let commands =
-                mapper::shaping::apply(&session.editor.project, &args.ops).map_err(problem)?;
+                mapper::shaping::apply_in(&session.editor.project, root.as_deref(), &args.ops)
+                    .map_err(problem)?;
             (commands, session.heads())
         };
         let commands = commands
@@ -973,6 +1207,7 @@ fn describe_operation(kind: Option<&str>) -> Result<Value, String> {
     let Some(kind) = kind else {
         return Ok(json!({
             "commands": ["put", "delete"],
+            "partial_updates": "{\"command\":\"patch\",\"id\":\"...\",\"set\":{...}} changes only those fields.",
             "entity_kinds": entity_kinds,
             "usage": "Call describe_op with a command or entity kind for a complete example and schema. Pass returned command objects in edit_map.commands.",
         }));
@@ -1136,5 +1371,60 @@ mod discovery_tests {
         }
         assert!(describe_operation(None).is_ok());
         assert!(describe_operation(Some("unknown")).is_err());
+    }
+}
+
+#[cfg(test)]
+mod patch_tests {
+    use super::*;
+
+    fn map() -> Project {
+        let mut project = Project::new("t");
+        let mut entity = mapper::Entity::new(
+            "lamp",
+            "Lamp",
+            mapper::EntityKind::Marker {
+                category: "spawn".into(),
+            },
+        );
+        entity.group = Some("Props".into());
+        project.entities.insert(entity.id.clone(), entity);
+        project
+    }
+
+    #[test]
+    fn a_patch_changes_only_what_it_names() {
+        let patch = |set: Value| {
+            expand_patches(
+                &map(),
+                vec![json!({"command": "patch", "id": "lamp", "set": set})],
+            )
+        };
+        let commands = patch(json!({"transform": {"translation": [1, 2, 3]}, "group": null}));
+        let Command::Put { entity } = &commands.unwrap()[0] else {
+            panic!("not a put")
+        };
+        assert_eq!(entity.transform.translation, [1., 2., 3.]);
+        assert_eq!(entity.transform.scale, [1.; 3]);
+        assert_eq!((entity.name.as_str(), &entity.group), ("Lamp", &None));
+        assert!(patch(json!({"transform": {"translatoin": [1, 2, 3]}})).is_err());
+        assert!(patch(json!({"revision": 4})).is_err());
+    }
+
+    #[test]
+    fn inspect_filters_and_summarizes() {
+        let filter = Inspect {
+            summary: true,
+            name: Some("LAM".into()),
+            ..Default::default()
+        };
+        let (value, matched) = inspected_project(&map(), &filter).unwrap();
+        assert_eq!(matched, 1);
+        assert_eq!(value["entities"]["lamp"]["kind"], "marker");
+        let none = Inspect {
+            group: Some("Other".into()),
+            ..Default::default()
+        };
+        assert_eq!(inspected_project(&map(), &none).unwrap().1, 0);
     }
 }

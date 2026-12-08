@@ -146,6 +146,10 @@ impl<'a> Geometry<'a> {
         Ok(geometry)
     }
 
+    pub(crate) fn triangles(&self) -> impl Iterator<Item = [[f32; 3]; 3]> + '_ {
+        self.surfaces.iter().flat_map(Surface::triangles)
+    }
+
     pub fn bounds(&self) -> Option<Bounds> {
         Bounds::from_points(self.surfaces.iter().flat_map(|s| s.triangles().flatten()))
     }
