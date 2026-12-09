@@ -288,7 +288,7 @@ fn project_page(body: &mut ChildSpawnerCommands, state: &State) {
         "Name",
         (
             NameInput,
-            text_editor(),
+            ds::text_field(),
             EditableText::new(&state.name),
             TextFont {
                 font_size: FontSize::Px(12.),

@@ -6,10 +6,7 @@ use bevy::{
     gltf::GltfAssetLabel,
     image::{CompressedImageFormats, ImageLoaderSettings, ImageSampler, ImageType},
     input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseScrollUnit},
-    input_focus::{
-        InputFocus,
-        tab_navigation::TabGroup,
-    },
+    input_focus::{InputFocus, tab_navigation::TabGroup},
     light::{SunDisk, light_consts::lux},
     mesh::{Indices, PrimitiveTopology},
     picking::events::{PointerDragDrop, PointerDragEnter, PointerDragLeave},
@@ -148,7 +145,8 @@ struct View {
     /// Where a press in a plugin mode began.
     plugin_press: Option<Vec3>,
     /// Settings people changed in plugin sections, by (plugin, tool).
-    plugin_args: std::collections::BTreeMap<(String, String), serde_json::Map<String, serde_json::Value>>,
+    plugin_args:
+        std::collections::BTreeMap<(String, String), serde_json::Map<String, serde_json::Value>>,
     /// Settings being edited in the Inspector's Run section.
     runs: runs::State,
 }
@@ -470,7 +468,7 @@ pub fn run(workspace: SharedWorkspace, network: Option<crate::network::Collabora
                 ..default()
             }),
     )
-    .add_plugins(ds::ds_plugin)
+    .add_plugins(ds::SlopkitPlugin)
     .add_plugins(mapper_terrain::MapperTerrainPlugin)
     .insert_gizmo_config(
         TransformGizmos,
@@ -489,10 +487,7 @@ pub fn run(workspace: SharedWorkspace, network: Option<crate::network::Collabora
         ..default()
     })
     .add_systems(Startup, setup)
-    .add_systems(
-        Update,
-        (materials::commit, materials::watch),
-    )
+    .add_systems(Update, (materials::commit, materials::watch))
     .add_systems(Update, (selection::modifiers, selection::outlines))
     .add_systems(Update, (scroll_sidebar, scroll_inspector))
     .add_systems(
@@ -1064,7 +1059,6 @@ fn button(
 
 fn attach_shared_assets(
     mut commands: Commands,
-    assets: Res<AssetServer>,
     mut icons: ResMut<ds::Icons>,
     mut images: ResMut<Assets<Image>>,
     pending: Query<(Entity, &PendingIcon, Option<&InlineIcon>)>,
@@ -1081,7 +1075,7 @@ fn attach_shared_assets(
     for (label, mut node) in &mut labels {
         node.set_label(label.0.clone());
     }
-    let font = ds::font(&assets, ds::Face::Regular);
+    let font = ds::face(ds::Face::Regular);
     for mut text in &mut fonts {
         text.font = font.clone().into();
     }
@@ -1309,13 +1303,19 @@ fn rebuild_ui(
                         if view.tab == SidebarTab::World {
                             let sunlit = has_sun(project);
                             world_panel(outline, &theme, &view, &project.world, sunlit);
-                            plugins::buttons(outline, &theme, &view, mapper::plugin::Place::World, None);
+                            plugins::buttons(
+                                outline,
+                                &theme,
+                                &view,
+                                mapper::plugin::Place::World,
+                                None,
+                            );
                         }
                         if view.tab == SidebarTab::Assets {
                             text(outline, "Search project assets · Enter", 12., theme.dim);
                             outline.spawn((
                                 AssetSearch,
-                                text_editor(),
+                                ds::text_field(),
                                 EditableText::new(&view.asset_search),
                                 TextFont {
                                     font_size: FontSize::Px(13.),
@@ -1462,19 +1462,19 @@ fn rebuild_ui(
                             .with_children(|stack| {
                                 if view.plugin_mode.is_none() {
                                     stack.spawn(tool_menu()).with_children(|tools| {
-                                    for (label, tool) in [
-                                        ("Transform", ObjectTool::Transform),
-                                        ("Draw brush", ObjectTool::Brush),
-                                        ("Add entity", ObjectTool::Entity),
-                                    ] {
-                                        button(
-                                            tools,
-                                            &theme,
-                                            label,
-                                            Action::ObjectTool(tool),
-                                            view.tool == tool,
-                                        );
-                                    }
+                                        for (label, tool) in [
+                                            ("Transform", ObjectTool::Transform),
+                                            ("Draw brush", ObjectTool::Brush),
+                                            ("Add entity", ObjectTool::Entity),
+                                        ] {
+                                            button(
+                                                tools,
+                                                &theme,
+                                                label,
+                                                Action::ObjectTool(tool),
+                                                view.tool == tool,
+                                            );
+                                        }
                                     });
                                 }
                                 tool_options(stack, &theme, &view, project.definitions.as_ref());
@@ -1907,13 +1907,18 @@ fn title_menu(
                 selected: view.plugin_mode.is_none(),
                 ..item("Object", Action::PluginMode(None))
             })
-            .chain(plugins::modes(view).into_iter().map(|(name, plugin, mode)| {
-                let chosen = view.plugin_mode.as_ref() == Some(&(plugin.clone(), mode.clone()));
-                MenuEntry {
-                    selected: chosen,
-                    ..item(&name, Action::PluginMode(Some((plugin, mode))))
-                }
-            }))
+            .chain(
+                plugins::modes(view)
+                    .into_iter()
+                    .map(|(name, plugin, mode)| {
+                        let chosen =
+                            view.plugin_mode.as_ref() == Some(&(plugin.clone(), mode.clone()));
+                        MenuEntry {
+                            selected: chosen,
+                            ..item(&name, Action::PluginMode(Some((plugin, mode))))
+                        }
+                    }),
+            )
             .collect(),
             DesktopMenu::Snap => vec![MenuEntry {
                 selected: view.snap,
@@ -2586,7 +2591,7 @@ fn entity_fields(
                     ty: info.field_type.clone(),
                     draft,
                 },
-                text_editor(),
+                ds::text_field(),
                 EditableText::new(initial),
                 TextFont {
                     font_size: FontSize::Px(13.),
@@ -2923,9 +2928,7 @@ fn world_color_changed(
     };
     // World colors are opaque; the picker's alpha slider has no meaning here.
     let value = change.value.with_alpha(1.);
-    commands
-        .entity(change.source)
-        .insert(ds::ColorInput(value));
+    commands.entity(change.source).insert(ds::ColorInput(value));
     if matches!(which, WorldColor::Clear) {
         clear.0 = value;
     }
@@ -3141,7 +3144,7 @@ fn world_panel(
         parent.commands().spawn((
             ChildOf(field),
             which,
-            text_editor(),
+            ds::text_field(),
             EditableText::new(&value),
             TextFont {
                 font_size: FontSize::Px(12.),
@@ -3592,10 +3595,6 @@ fn sync_world(
     ));
 }
 
-fn text_editor() -> impl Bundle {
-    ds::text_field()
-}
-
 fn control_row(
     parent: &mut ChildSpawnerCommands,
     theme: &Theme,
@@ -3618,55 +3617,74 @@ fn control_row(
                 Color::srgb(0.55, 0.71, 0.94),
             ];
             for (axis, value) in values.into_iter().enumerate() {
-                row.spawn((
-                    Node {
-                        flex_grow: 1.,
-                        flex_basis: px(0),
-                        min_width: px(0),
-                        height: px(27),
-                        align_items: AlignItems::Center,
-                        padding: UiRect::horizontal(px(6)),
-                        border: UiRect::all(px(1)),
-                        border_radius: BorderRadius::all(px(ds::RADIUS)),
+                number_field(
+                    row,
+                    theme,
+                    (["X", "Y", "Z"][axis], colors[axis]),
+                    value,
+                    NumericField { property, axis },
+                );
+            }
+        });
+}
+
+/// A numeric field: a framed, right-aligned editor after a short label
+/// (empty for none). `marker` goes on the editor.
+fn number_field(
+    parent: &mut ChildSpawnerCommands,
+    theme: &Theme,
+    (label, label_color): (&str, Color),
+    value: f32,
+    marker: impl Bundle,
+) {
+    parent
+        .spawn((
+            Node {
+                flex_grow: 1.,
+                flex_basis: px(0),
+                min_width: px(0),
+                height: px(27),
+                align_items: AlignItems::Center,
+                padding: UiRect::horizontal(px(6)),
+                border: UiRect::all(px(1)),
+                border_radius: BorderRadius::all(px(ds::RADIUS)),
+                ..default()
+            },
+            ds::text_frame(),
+            BorderColor::all(ds::LINE),
+        ))
+        .with_children(|field| {
+            if !label.is_empty() {
+                field.spawn((
+                    Text::new(label),
+                    SharedText,
+                    TextFont {
+                        font_size: FontSize::Px(11.),
                         ..default()
                     },
-                    BackgroundColor(ds::FIELD),
-                    BorderColor::all(ds::LINE),
-                    ds::TextFieldFrame,
-                    ds::FocusRing,
-                ))
-                .with_children(|field| {
-                    field.spawn((
-                        Text::new(["X", "Y", "Z"][axis]),
-                        SharedText,
-                        TextFont {
-                            font_size: FontSize::Px(11.),
-                            ..default()
-                        },
-                        TextColor(colors[axis]),
-                        Pickable::IGNORE,
-                    ));
-                    field.spawn((
-                        NumericField { property, axis },
-                        text_editor(),
-                        EditableText::new(format!("{value:.2}")),
-                        SharedText,
-                        TextLayout::no_wrap().with_justify(bevy::text::Justify::Right),
-                        TextFont {
-                            font_size: FontSize::Px(11.),
-                            ..default()
-                        },
-                        TextColor(theme.fg),
-                        Node {
-                            flex_grow: 1.,
-                            flex_basis: px(0),
-                            min_width: px(0),
-                            padding: UiRect::left(px(3)),
-                            ..default()
-                        },
-                    ));
-                });
+                    TextColor(label_color),
+                    Pickable::IGNORE,
+                ));
             }
+            field.spawn((
+                marker,
+                ds::text_field(),
+                EditableText::new(format!("{value:.2}")),
+                SharedText,
+                TextLayout::no_wrap().with_justify(bevy::text::Justify::Right),
+                TextFont {
+                    font_size: FontSize::Px(11.),
+                    ..default()
+                },
+                TextColor(theme.fg),
+                Node {
+                    flex_grow: 1.,
+                    flex_basis: px(0),
+                    min_width: px(0),
+                    padding: UiRect::left(px(3)),
+                    ..default()
+                },
+            ));
         });
 }
 

@@ -251,47 +251,7 @@ fn number(
     which: SkinNumber,
     value: f32,
 ) {
-    row.spawn((
-        Node {
-            flex_grow: 1.,
-            flex_basis: px(0),
-            min_width: px(0),
-            height: px(27),
-            align_items: AlignItems::Center,
-            padding: UiRect::horizontal(px(6)),
-            border: UiRect::all(px(1)),
-            border_radius: BorderRadius::all(px(ds::RADIUS)),
-            ..default()
-        },
-        BackgroundColor(ds::FIELD),
-        BorderColor::all(ds::LINE),
-        ds::TextFieldFrame,
-        ds::FocusRing,
-    ))
-    .with_children(|field| {
-        if !axis.is_empty() {
-            text(field, axis, 11., theme.dim);
-        }
-        field.spawn((
-            which,
-            text_editor(),
-            EditableText::new(format!("{value:.2}")),
-            SharedText,
-            TextLayout::no_wrap().with_justify(bevy::text::Justify::Right),
-            TextFont {
-                font_size: FontSize::Px(11.),
-                ..default()
-            },
-            TextColor(theme.fg),
-            Node {
-                flex_grow: 1.,
-                flex_basis: px(0),
-                min_width: px(0),
-                padding: UiRect::left(px(3)),
-                ..default()
-            },
-        ));
-    });
+    number_field(row, theme, (axis, theme.dim), value, which);
 }
 
 pub(super) fn commit(
@@ -443,10 +403,12 @@ pub(super) fn surface(
                     metal_rough: &l.metal_rough,
                 })
                 .collect();
-            let surface =
-                LayeredSurface::new(&layered.recipe, layered.size, &slots, |size, pixels, kind| {
-                    textures.get(images, size, pixels, kind)
-                });
+            let surface = LayeredSurface::new(
+                &layered.recipe,
+                layered.size,
+                &slots,
+                |size, pixels, kind| textures.get(images, size, pixels, kind),
+            );
             Some(Look::Procedural(Box::new(surface)))
         }
         material::Surface::Blend(splat) => {

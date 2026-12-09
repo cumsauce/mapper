@@ -114,7 +114,7 @@ fn control(parent: &mut ChildSpawnerCommands, theme: &Theme, run: &str, param: &
         _ => {
             parent.spawn((
                 RunField { run: run.to_owned(), param: param.clone() },
-                text_editor(),
+                ds::text_field(),
                 EditableText::new(shown(value)),
                 TextFont { font_size: FontSize::Px(13.), ..default() },
                 TextColor(theme.fg),
