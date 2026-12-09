@@ -51,25 +51,36 @@ the plugin. Nothing in it runs Luau until someone uses a button.
 
 ```json
 "contributes": {
-  "toolbar":   [{ "tool": "terrace", "subtools": ["detached"] }],
+  "toolbar":   [{ "tool": "terrace", "subtools": ["detached"], "fields": ["count", "width"] }],
   "strips":    [{ "id": "houses", "name": "Houses", "tools": ["terrace", "detached"] }],
   "inspector": [{ "id": "houses", "title": "Houses", "applies_to": ["building"],
-                 "fields": [{ "tool": "detached" }], "tools": ["detached"] }],
+                 "fields": [{ "tool": "detached" }], "tools": ["detached"],
+                 "bound": [{ "path": "facade.floors", "label": "Floors", "type": "integer", "min": 1 }] }],
   "world":     [{ "id": "districts", "title": "Districts", "tools": ["fill"] }],
-  "menus":     [{ "menu": "file", "label": "Add a terrace…", "tool": "terrace" }]
+  "menus":     [{ "menu": "file", "label": "Add a terrace…", "tool": "terrace" }],
+  "modes":     [{ "id": "build", "name": "Build houses", "tools": ["terrace", "detached"] }]
 }
 ```
 
 | Key | Result |
 | --- | --- |
-| `toolbar[]` | One button in the tool column per entry. With `subtools` (one level), the button opens a flyout of the tool and its subtools. |
+| `toolbar[]` | One button in the tool column per entry. With `subtools` (one level) or `fields` (setting ids of the tool), the button opens a flyout with the tool, its subtools and a control for each field. |
 | `strips[]` | A named strip of buttons of its own in the tool column. |
 | `inspector[]`, `world[]` | A titled section in the Inspector or World tab: controls for `fields`, then a button per tool in `tools`. `applies_to` lists entity kinds (Inspector; empty means any selection). |
+| `bound[]` | Inspector only: a control that edits the selected entity itself: `path` (dotted, inside the entity's `kind`, such as `facade.floors`), `label`, `type`, and `min`/`max`/`options`. Each change is one undoable edit, checked like any entity write. |
 | `fields[]` | `{ "tool", "param" }`: a control for that setting of the tool (all of its settings if `param` is left out). A boolean toggles, a choice steps through its options, anything else is a text field kept with Enter if it is valid (a point is `x, z`). Values last until the editor closes, and every run of the tool, from any button or menu, uses them; settings never set use their defaults. |
-| `menus[]` | A File menu entry. |
+| `menus[]` | An entry in the `file` or `view` menu. |
+| `modes[]` | An edit mode, chosen in the mode menu (beside Object). While it is chosen the core tools are off and the tool column holds the mode's `tools`; choosing Object, or disabling the plugin, ends it. A mode is a set of tools: it does not receive viewport clicks or drags. |
 
-Plugins cannot add edit modes. A tool whose settings no section shows runs
-with its defaults.
+A tool whose settings no section or flyout shows runs with its defaults.
+
+## Built-in plugins
+
+Plugins that ship inside Mapper (`builtin/`, such as `city`) are in every
+project. They use the same manifest: `tools`, `contributes` and `icon` (an
+`.svg`, which is embedded) work as above, they are listed in Settings →
+Plugins as "built in" without a checkbox, and they cannot be removed. Their
+tool scripts live in the plugin (`builtin/city/tools/`).
 
 Parameter types are `number`, `integer`, `boolean`, `string`, `choice` (needs
 `options`) and `point` (`[x, z]`). Every parameter has a default. The script
@@ -123,6 +134,10 @@ holds no code, and nothing re-runs by itself.
 - Delete what it made: `{"op":"plugin_remove","run":"terrace-1"}`
 - Keep the objects and forget the run:
   `{"op":"plugin_detach","run":"terrace-1"}`
+
+In the editor, selecting a run shows a Run section in the Inspector with its
+settings and Update, Detach and Remove buttons (an Overwrite button appears
+after a refusal).
 
 Update and remove refuse if something the run made was changed or deleted by
 hand, and name it. Pass `overwrite: true` to replace it anyway. Only objects the

@@ -83,15 +83,30 @@ pub struct Output {
 
 /// What the built-in plugins hold: generators and ops.
 struct Shipped {
+    plugins: Vec<Builtin>,
     generators: Vec<Generator>,
     ops: Vec<crate::plugin::PluginOp>,
     reports: Vec<crate::plugin::PluginReport>,
+}
+
+/// A plugin that ships inside Mapper: its manifest and every embedded file
+/// (`.luau`, `.json` and `.svg`) by path inside the plugin.
+pub struct Builtin {
+    pub manifest: Manifest,
+    pub files: BTreeMap<String, String>,
+}
+
+/// The built-in plugins. Every project has them; they are not installed or
+/// removed, and place their tools in the editor like any other plugin.
+pub fn builtin_plugins() -> &'static [Builtin] {
+    &builtin().plugins
 }
 
 fn builtin() -> &'static Shipped {
     static SHIPPED: OnceLock<Shipped> = OnceLock::new();
     SHIPPED.get_or_init(|| {
         let mut found = Shipped {
+            plugins: Vec::new(),
             generators: Vec::new(),
             ops: Vec::new(),
             reports: Vec::new(),
@@ -125,6 +140,16 @@ fn builtin() -> &'static Shipped {
                     .unwrap_or_else(|| panic!("builtin plugin `{plugin}`: no script `{script}`"))
                     .to_owned()
             };
+            let prefix = format!("{plugin}/");
+            found.plugins.push(Builtin {
+                manifest: manifest.clone(),
+                files: embedded::FILES
+                    .iter()
+                    .filter_map(|(name, text)| {
+                        Some((name.strip_prefix(&prefix)?.to_owned(), (*text).to_owned()))
+                    })
+                    .collect(),
+            });
             for decl in manifest.generators {
                 found.generators.push(Generator {
                     plugin: plugin.to_owned(),

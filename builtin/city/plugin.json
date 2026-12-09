@@ -3,6 +3,109 @@
   "name": "City",
   "version": "0.1.0",
   "about": "Roads, buildings, interiors, grounds and stunts, and the ops that author them.",
+  "icon": "icon.svg",
+  "tools": [
+    {
+      "id": "town",
+      "name": "Town",
+      "about": "A graded street grid with every block filled.",
+      "script": "tools/town.luau",
+      "params": [
+        {
+          "id": "at",
+          "type": "point",
+          "label": "Centre",
+          "default": [
+            0,
+            0
+          ]
+        },
+        {
+          "id": "lines_x",
+          "type": "integer",
+          "label": "Streets north-south",
+          "default": 5,
+          "min": 2,
+          "max": 12
+        },
+        {
+          "id": "lines_z",
+          "type": "integer",
+          "label": "Streets east-west",
+          "default": 5,
+          "min": 2,
+          "max": 12
+        },
+        {
+          "id": "spacing",
+          "type": "number",
+          "label": "Spacing (m)",
+          "default": 90,
+          "min": 40,
+          "max": 300
+        }
+      ]
+    },
+    {
+      "id": "fill_blocks",
+      "name": "Fill all blocks",
+      "about": "Fill the blocks between roads with lots and buildings.",
+      "script": "tools/fill_blocks.luau",
+      "params": [
+        {
+          "id": "district",
+          "type": "choice",
+          "label": "District",
+          "default": "midtown",
+          "options": [
+            "downtown",
+            "midtown",
+            "houses",
+            "industrial",
+            "park",
+            "parking"
+          ]
+        }
+      ]
+    }
+  ],
+  "contributes": {
+    "toolbar": [
+      {
+        "tool": "town",
+        "fields": [
+          "lines_x",
+          "lines_z",
+          "spacing"
+        ]
+      }
+    ],
+    "world": [
+      {
+        "id": "city",
+        "title": "City",
+        "fields": [
+          {
+            "tool": "town"
+          },
+          {
+            "tool": "fill_blocks"
+          }
+        ],
+        "tools": [
+          "town",
+          "fill_blocks"
+        ]
+      }
+    ],
+    "menus": [
+      {
+        "menu": "file",
+        "label": "Fill all blocks…",
+        "tool": "fill_blocks"
+      }
+    ]
+  },
   "generators": [
     {
       "script": "stunt.luau",

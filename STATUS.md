@@ -40,8 +40,13 @@ toggle, choice step and text controls whose values every run of the tool uses;
 the values and their parsing are unit-tested), then run
 `scripts/install-macos.sh`. The Bevy parts of this (flyouts, strips, section
 fields) were laid out from a mock, and `../modeler/design/mapper` has no
-flyout or strip yet: update the design to match. Plugin edit modes were left
-out on purpose. Not yet built: fields on toolbar buttons, entity-bound fields (tools run with defaults; use `shape_map`
+flyout or strip yet: update the design to match. Also built on top, not yet seen in a window: toolbar flyout `fields`, Inspector
+`bound` fields (edit the selected entity), `view` menu entries, plugin edit
+`modes` (a tool set; no viewport input), the Run section (Update, Detach,
+Remove) in `src/desktop/runs.rs`, and the built-in `city` plugin in the same
+registry (Town and Fill all blocks tools, icon, listed as built in). Still open:
+`list_plugins` over MCP does not list built-in plugins; modes cannot receive
+viewport clicks (tools run with defaults; use `shape_map`
 for settings), a run's Update/Detach/Remove in the Inspector, project name in
 the title bar, zip import. Runs are recorded in the map (hidden from the
 outline) and can be updated, removed or detached over MCP.

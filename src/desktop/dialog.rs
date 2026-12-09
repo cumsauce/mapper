@@ -321,7 +321,7 @@ pub struct Row {
     pub select: Action,
     /// A picture before the label: the file to show, or nothing for the
     /// generic glyph. `None` leaves the row without one.
-    pub icon: Option<Option<PathBuf>>,
+    pub icon: Option<Option<super::plugin_icon::Source>>,
     /// A checkbox, and what toggling it does.
     pub check: Option<(bool, Action)>,
 }

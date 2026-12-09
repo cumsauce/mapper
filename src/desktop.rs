@@ -91,6 +91,7 @@ mod dialog;
 mod materials;
 mod plugin_icon;
 mod plugins;
+mod runs;
 mod selection;
 mod settings;
 
@@ -143,8 +144,12 @@ struct View {
     plugin_tools: Vec<plugins::Entry>,
     /// The plugin toolbar button whose subtools are showing.
     plugin_flyout: Option<(String, String)>,
+    /// The plugin mode chosen, if any.
+    plugin_mode: Option<(String, String)>,
     /// Settings people changed in plugin sections, by (plugin, tool).
     plugin_args: std::collections::BTreeMap<(String, String), serde_json::Map<String, serde_json::Value>>,
+    /// Settings being edited in the Inspector's Run section.
+    runs: runs::State,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -212,6 +217,8 @@ enum ObjectTool {
     Transform,
     Brush,
     Entity,
+    /// A plugin's mode is chosen: none of the core tools is.
+    Plugin,
 }
 #[derive(Clone)]
 struct BrushDraft {
@@ -348,6 +355,12 @@ enum Action {
     Plugin(String, String),
     /// Open or close the subtools under a plugin's toolbar button.
     PluginFlyout(String, String),
+    /// Set a value of an entity's kind from a plugin section: entity, path, value.
+    PluginBind(String, String, serde_json::Value),
+    /// Choose a plugin's edit mode (plugin, mode), or the core tools.
+    PluginMode(Option<(String, String)>),
+    /// A button of the Inspector's Run section.
+    Run(runs::Op),
     /// Set a plugin tool's setting: plugin, tool, setting, value.
     PluginSet(String, String, String, serde_json::Value),
     Settings(settings::Do),
@@ -484,6 +497,8 @@ pub fn run(workspace: SharedWorkspace, network: Option<crate::network::Collabora
             settings::escape,
             plugin_icon::load,
             plugins::commit_field,
+            runs::commit_field,
+            plugins::commit_bound,
         ),
     )
     .add_systems(
@@ -732,7 +747,7 @@ fn tool_options(
         ..MenuEntry::new(label, action)
     };
     match view.tool {
-        ObjectTool::Transform => {}
+        ObjectTool::Transform | ObjectTool::Plugin => {}
         ObjectTool::Brush => {
             column.spawn(tool_menu()).with_children(|strip| {
                 let boxes = Action::ObjectTool(ObjectTool::Brush);
@@ -1084,6 +1099,11 @@ fn rebuild_ui(
     }
     view.ui_generation = Some(workspace.generation);
     view.plugin_tools = plugins::enabled(&workspace);
+    // A mode whose plugin is gone (disabled, or another project) ends.
+    if view.plugin_mode.is_some() && plugins::mode_name(&view).is_none() {
+        view.plugin_mode = None;
+        view.tool = ObjectTool::Transform;
+    }
     for entity in &existing {
         commands.entity(entity).despawn();
     }
@@ -1379,7 +1399,13 @@ fn rebuild_ui(
                                 ..default()
                             }))
                             .with_children(|toolbar| {
-                                title_menu(toolbar, &theme, &view, "Object", DesktopMenu::Mode);
+                                title_menu(
+                                    toolbar,
+                                    &theme,
+                                    &view,
+                                    &plugins::mode_name(&view).unwrap_or_else(|| "Object".into()),
+                                    DesktopMenu::Mode,
+                                );
                                 toolbar.spawn(ds::divider(true));
                                 toolbar
                                     .spawn((
@@ -1428,7 +1454,8 @@ fn rebuild_ui(
                                 Pickable::IGNORE,
                             ))
                             .with_children(|stack| {
-                                stack.spawn(tool_menu()).with_children(|tools| {
+                                if view.plugin_mode.is_none() {
+                                    stack.spawn(tool_menu()).with_children(|tools| {
                                     for (label, tool) in [
                                         ("Transform", ObjectTool::Transform),
                                         ("Draw brush", ObjectTool::Brush),
@@ -1442,7 +1469,8 @@ fn rebuild_ui(
                                             view.tool == tool,
                                         );
                                     }
-                                });
+                                    });
+                                }
                                 tool_options(stack, &theme, &view, project.definitions.as_ref());
                                 plugins::toolbar(stack, &theme, &view);
                             });
@@ -1684,15 +1712,13 @@ fn refresh_selection(
                 cuts::section(content, project, entity);
                 materials::section(content, &theme, &view, entity, workspace.root().ok());
                 entity_fields(content, &theme, entity, project.definitions.as_ref(), false);
-                let kind = serde_json::to_value(&entity.kind)
-                    .ok()
-                    .and_then(|v| v["type"].as_str().map(str::to_owned));
+                runs::section(content, &theme, &view, workspace.root().ok(), entity);
                 plugins::buttons(
                     content,
                     &theme,
                     &view,
                     mapper::plugin::Place::Inspector,
-                    kind.as_deref(),
+                    Some(entity),
                 );
             } else {
                 text(content, "Select an object", 13., theme.dim);
@@ -1824,7 +1850,7 @@ fn title_menu(
             ]
             .into_iter()
             .chain(
-                plugins::menu(view)
+                plugins::menu(view, "file")
                     .into_iter()
                     .map(|(label, action)| item(&label, action)),
             )
@@ -1843,7 +1869,14 @@ fn title_menu(
                     ..item("Orthographic", Action::CameraMode(CameraMode::Orthographic))
                 },
                 item("Reset camera", Action::ResetCamera),
-            ],
+            ]
+            .into_iter()
+            .chain(
+                plugins::menu(view, "view")
+                    .into_iter()
+                    .map(|(label, action)| item(&label, action)),
+            )
+            .collect(),
             DesktopMenu::Settings => vec![
                 MenuEntry {
                     selected: view.show_presence,
@@ -1860,10 +1893,18 @@ fn title_menu(
                 item("Invite…", Action::Invite(false)),
                 item("Invite agent…", Action::Invite(true)),
             ],
-            DesktopMenu::Mode => vec![MenuEntry {
-                selected: true,
-                ..item("Object", Action::Menu(DesktopMenu::Mode))
-            }],
+            DesktopMenu::Mode => std::iter::once(MenuEntry {
+                selected: view.plugin_mode.is_none(),
+                ..item("Object", Action::PluginMode(None))
+            })
+            .chain(plugins::modes(view).into_iter().map(|(name, plugin, mode)| {
+                let chosen = view.plugin_mode.as_ref() == Some(&(plugin.clone(), mode.clone()));
+                MenuEntry {
+                    selected: chosen,
+                    ..item(&name, Action::PluginMode(Some((plugin, mode))))
+                }
+            }))
+            .collect(),
             DesktopMenu::Snap => vec![MenuEntry {
                 selected: view.snap,
                 icon: Some(ds::Icon::Grid),
@@ -3770,7 +3811,7 @@ fn run_action(
     if !matches!(action, Action::Menu(_)) {
         view.menu = None;
     }
-    if !matches!(action, Action::PluginFlyout(..)) {
+    if !matches!(action, Action::PluginFlyout(..) | Action::PluginSet(..)) {
         view.plugin_flyout = None;
     }
     match action {
@@ -3789,8 +3830,36 @@ fn run_action(
             let set = view.plugin_args.get(&(plugin.clone(), tool.clone()));
             view.status = plugins::run(&mut workspace, plugin, tool, set)?;
         }
+        Action::PluginBind(id, path, value) => {
+            view.status = match plugins::bind(&mut workspace, id, path, value.clone()) {
+                Ok(()) => String::new(),
+                Err(error) => error,
+            };
+            view.ui_generation = None;
+        }
+        Action::PluginMode(mode) => {
+            view.plugin_mode = mode.clone();
+            view.tool = if mode.is_some() {
+                ObjectTool::Plugin
+            } else {
+                ObjectTool::Transform
+            };
+            view.brush = None;
+            view.pending_entity = None;
+            view.drag = None;
+        }
         Action::PluginSet(plugin, tool, param, value) => {
             plugins::set(view, plugin, tool, param, value.clone());
+        }
+        Action::Run(op) => {
+            let selected = view.selected.clone();
+            let said = runs::act(&mut workspace, &mut view.runs, selected.as_deref(), op)?;
+            if !said.is_empty() {
+                view.status = said;
+                if !matches!(op, runs::Op::Update(_)) {
+                    view.selected = None;
+                }
+            }
         }
         Action::PluginFlyout(plugin, tool) => {
             let key = (plugin.clone(), tool.clone());

@@ -12,7 +12,7 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<(String, String)>) {
             walk(root, &path, out);
         } else if matches!(
             path.extension().and_then(|e| e.to_str()),
-            Some("luau" | "json")
+            Some("luau" | "json" | "svg")
         ) {
             let name = path
                 .strip_prefix(root)

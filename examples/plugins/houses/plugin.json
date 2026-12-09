@@ -128,6 +128,10 @@
         "tool": "terrace",
         "subtools": [
           "detached"
+        ],
+        "fields": [
+          "count",
+          "width"
         ]
       }
     ],
@@ -155,6 +159,25 @@
           {
             "tool": "detached"
           }
+        ],
+        "bound": [
+          {
+            "path": "facade.floors",
+            "label": "Floors (this house)",
+            "type": "integer",
+            "min": 1,
+            "max": 6
+          },
+          {
+            "path": "facade.roof_shape",
+            "label": "Roof (this house)",
+            "type": "choice",
+            "options": [
+              "gable",
+              "hip",
+              "mansard"
+            ]
+          }
         ]
       }
     ],
@@ -163,6 +186,21 @@
         "menu": "file",
         "label": "Add a terrace\u2026",
         "tool": "terrace"
+      },
+      {
+        "menu": "view",
+        "label": "Add a detached house",
+        "tool": "detached"
+      }
+    ],
+    "modes": [
+      {
+        "id": "build",
+        "name": "Build houses",
+        "tools": [
+          "terrace",
+          "detached"
+        ]
       }
     ]
   }

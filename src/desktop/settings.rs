@@ -63,6 +63,10 @@ impl State {
 
     fn reload(&mut self) {
         (self.installed, self.problems) = plugin::installed(&self.library);
+        for shipped in mapper::generate::builtin_plugins() {
+            self.installed
+                .insert(shipped.manifest.id.clone(), shipped.manifest.clone());
+        }
     }
 }
 
@@ -325,11 +329,15 @@ fn plugins_page(body: &mut ChildSpawnerCommands, state: &State) {
         .values()
         .map(|m| dialog::Row {
             label: m.name.clone(),
-            meta: m.version.clone(),
+            meta: if builtin(&m.id).is_some() {
+                "built in".into()
+            } else {
+                m.version.clone()
+            },
             selected: state.selected.as_deref() == Some(&m.id),
             select: Action::Settings(Do::Select(m.id.clone())),
             icon: Some(icon_file(state, m)),
-            check: state.folder.as_ref().map(|_| {
+            check: state.folder.as_ref().filter(|_| builtin(&m.id).is_none()).map(|_| {
                 (
                     state.enabled.contains(&m.id),
                     Action::Settings(Do::Check(m.id.clone())),
@@ -345,6 +353,7 @@ fn plugins_page(body: &mut ChildSpawnerCommands, state: &State) {
         state
             .selected
             .as_ref()
+            .filter(|id| builtin(id).is_none())
             .map(|_| Action::Settings(Do::Remove)),
     );
     if let Some((id, _)) = &state.removed {
@@ -384,11 +393,20 @@ fn plugins_page(body: &mut ChildSpawnerCommands, state: &State) {
 }
 
 /// The plugin's icon file in the library, if it names one.
-fn icon_file(state: &State, plugin: &plugin::Manifest) -> Option<PathBuf> {
-    plugin
-        .icon
-        .as_ref()
-        .map(|icon| state.library.join(&plugin.id).join(icon))
+fn icon_file(state: &State, plugin: &plugin::Manifest) -> Option<super::plugin_icon::Source> {
+    use super::plugin_icon::Source;
+    let icon = plugin.icon.as_ref()?;
+    if let Some(shipped) = builtin(&plugin.id) {
+        return shipped.files.get(icon).cloned().map(Source::Svg);
+    }
+    Some(Source::File(state.library.join(&plugin.id).join(icon)))
+}
+
+/// The plugin of this id that ships inside Mapper, if it is one.
+fn builtin(id: &str) -> Option<&'static mapper::generate::Builtin> {
+    mapper::generate::builtin_plugins()
+        .iter()
+        .find(|b| b.manifest.id == id)
 }
 
 /// Keeps the staged name in step with the field.

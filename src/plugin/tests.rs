@@ -98,7 +98,7 @@ fn icons_and_placements_are_checked() {
         json!({"contributes": {"toolbar": [{"tool": "t", "subtools": ["u"]},
                                            {"tool": "u", "subtools": ["t"]}]}}),
         json!({"contributes": {"strips": [{"id": "s", "name": "S", "tools": ["x"]}]}}),
-        json!({"contributes": {"menus": [{"menu": "view", "label": "L", "tool": "t"}]}}),
+        json!({"contributes": {"menus": [{"menu": "edit", "label": "L", "tool": "t"}]}}),
         json!({"contributes": {"world": [{"id": "w", "title": "W", "tools": ["t"]},
                                          {"id": "w", "title": "W", "tools": ["u"]}]}}),
     ];
@@ -117,6 +117,59 @@ fn icons_and_placements_are_checked() {
     assert!(placed.world.is_empty());
     let loose = write(json!({})).unwrap().placements();
     assert_eq!(loose.world[0].tools, ["t", "u"]);
+}
+
+#[test]
+fn every_builtin_tool_runs_with_its_defaults() {
+    let (library, folder) = (Temp::new(), Temp::new());
+    let mut tools = 0;
+    for shipped in crate::generate::builtin_plugins() {
+        // Tools run in order on one map: `fill_blocks` needs the roads of `town`.
+        let mut map = crate::Project::new("t");
+        for tool in &shipped.manifest.tools {
+            let id = &shipped.manifest.id;
+            let made = call(&library.0, &folder.0, id, &tool.id, &Value::Null).unwrap();
+            crate::script::run(
+                &mut map,
+                &made.source,
+                &made.args,
+                1,
+                &made.modules,
+                None,
+                &mut BTreeSet::new(),
+            )
+            .unwrap_or_else(|e| panic!("{id}/{}: {e}", tool.id));
+            tools += 1;
+        }
+    }
+    assert!(tools > 0);
+}
+
+#[test]
+fn modes_menus_and_bound_fields_are_checked() {
+    let (library, source) = (Temp::new(), Temp::new());
+    std::fs::write(source.0.join("t.luau"), "").unwrap();
+    let write = |c: Value| {
+        let manifest = json!({"id": "p", "name": "P", "version": "1",
+            "tools": [{"id": "t", "name": "T", "script": "t.luau",
+                       "params": [{"id": "n", "type": "integer", "label": "N", "default": 1}]}],
+            "contributes": c});
+        std::fs::write(source.0.join(MANIFEST), manifest.to_string()).unwrap();
+        install(&library.0, &source.0)
+    };
+    assert!(write(json!({"modes": [{"id": "m", "name": "M", "tools": ["t"]}]})).is_ok());
+    assert!(write(json!({"modes": [{"id": "m", "name": "M", "tools": ["x"]}]})).is_err());
+    assert!(write(json!({"modes": [{"id": "m", "name": "M", "tools": []},
+                                   {"id": "m", "name": "N", "tools": []}]})).is_err());
+    assert!(write(json!({"menus": [{"menu": "view", "label": "L", "tool": "t"}]})).is_ok());
+    assert!(write(json!({"toolbar": [{"tool": "t", "fields": ["n"]}]})).is_ok());
+    assert!(write(json!({"toolbar": [{"tool": "t", "fields": ["zz"]}]})).is_err());
+    let bound = |b: Value, place: &str| json!({place: [{"id": "s", "title": "S", "bound": [b]}]});
+    let floors = json!({"path": "facade.floors", "label": "F", "type": "integer"});
+    assert!(write(bound(floors.clone(), "inspector")).is_ok());
+    assert!(write(bound(floors, "world")).is_err());
+    assert!(write(bound(json!({"path": "a..b", "label": "F", "type": "integer"}), "inspector")).is_err());
+    assert!(write(bound(json!({"path": "a", "label": "F", "type": "choice"}), "inspector")).is_err());
 }
 
 #[test]

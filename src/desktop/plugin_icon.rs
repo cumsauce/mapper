@@ -8,12 +8,20 @@ use bevy::{
     render::render_resource::{Extent3d, TextureDimension, TextureFormat},
 };
 
-/// The file to show in this node; replaced by the image or the fallback.
+/// Where an icon comes from: a file of an installed plugin, or the SVG text
+/// a built-in plugin carries.
+#[derive(Clone)]
+pub enum Source {
+    File(PathBuf),
+    Svg(String),
+}
+
+/// The icon to show in this node; replaced by the image or the fallback.
 #[derive(Component)]
-pub struct PluginIcon(pub Option<PathBuf>);
+pub struct PluginIcon(pub Option<Source>);
 
 /// A square for a plugin's icon, `size` points wide.
-pub fn spawn(parent: &mut ChildSpawnerCommands, file: Option<PathBuf>, size: f32) {
+pub fn spawn(parent: &mut ChildSpawnerCommands, file: Option<Source>, size: f32) {
     parent.spawn((
         PluginIcon(file),
         Node {
@@ -39,8 +47,8 @@ pub fn load(
         };
         let image = icon
             .0
-            .as_deref()
-            .and_then(|path| decode(path, size))
+            .as_ref()
+            .and_then(|source| decode(source, size))
             .map(|image| images.add(image));
         let mut node = commands.entity(entity);
         node.remove::<PluginIcon>();
@@ -57,11 +65,15 @@ pub fn load(
     }
 }
 
-fn decode(path: &Path, size: u32) -> Option<Image> {
-    let bytes = std::fs::read(path).ok()?;
-    let svg = path
-        .extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("svg"));
+fn decode(source: &Source, size: u32) -> Option<Image> {
+    let (bytes, svg) = match source {
+        Source::File(path) => (
+            std::fs::read(path).ok()?,
+            path.extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("svg")),
+        ),
+        Source::Svg(text) => (text.clone().into_bytes(), true),
+    };
     if !svg {
         return Image::from_buffer(
             &bytes,

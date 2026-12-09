@@ -75,6 +75,21 @@ pub struct Contributes {
     /// Entries in the menus.
     #[serde(default)]
     pub menus: Vec<MenuItem>,
+    /// Edit modes: a choice in the mode menu that swaps the tool column for
+    /// the mode's own tools.
+    #[serde(default)]
+    pub modes: Vec<Mode>,
+}
+
+/// A mode of its own. While it is chosen the core tools (move, brush, add
+/// entity) are off and the tool column holds `tools`; the Inspector keeps
+/// its sections.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Mode {
+    pub id: String,
+    pub name: String,
+    pub tools: Vec<String>,
 }
 
 impl Contributes {
@@ -92,6 +107,7 @@ impl Contributes {
                 .chain(&self.world)
                 .any(|s| s.tools.iter().any(is) || s.fields.iter().any(|f| is(&f.tool)))
             || self.menus.iter().any(|m| is(&m.tool))
+            || self.modes.iter().any(|m| m.tools.iter().any(is))
     }
 }
 
@@ -116,6 +132,7 @@ impl Manifest {
             match place {
                 "toolbar" => all.toolbar.extend(tools.iter().map(|t| ToolbarEntry {
                     tool: t.id.clone(),
+                    fields: Vec::new(),
                     subtools: Vec::new(),
                 })),
                 "menu" => all.menus.extend(tools.iter().map(|t| MenuItem {
@@ -130,6 +147,7 @@ impl Manifest {
                         applies_to: Vec::new(),
                         tools: ids(&tools),
                         fields: Vec::new(),
+                        bound: Vec::new(),
                     };
                     if place == "inspector" {
                         all.inspector.push(section);
@@ -149,6 +167,9 @@ impl Manifest {
 #[serde(deny_unknown_fields)]
 pub struct ToolbarEntry {
     pub tool: String,
+    /// Settings of the tool (by id) shown as controls in the button's flyout.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fields: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub subtools: Vec<String>,
 }
@@ -176,6 +197,42 @@ pub struct Section {
     /// anywhere in the editor uses the values set here.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fields: Vec<FieldRef>,
+    /// Controls that edit the selected entity itself (Inspector only), each an
+    /// ordinary edit of one value in its `kind`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bound: Vec<Bound>,
+}
+
+/// A control for one value of the selected entity's `kind`.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Bound {
+    /// Where the value is in the kind: `facade.floors`.
+    pub path: String,
+    pub label: String,
+    #[serde(rename = "type")]
+    pub kind: ParamKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub options: Vec<String>,
+}
+
+impl Bound {
+    /// The control as a setting, which parses and checks what is typed.
+    pub fn param(&self) -> Param {
+        Param {
+            id: self.path.clone(),
+            kind: self.kind,
+            label: self.label.clone(),
+            default: Value::Null,
+            min: self.min,
+            max: self.max,
+            options: self.options.clone(),
+        }
+    }
 }
 
 /// One setting of a tool shown as a control; with no `param`, all of the
@@ -192,7 +249,7 @@ pub struct FieldRef {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct MenuItem {
-    /// `file`.
+    /// `file` or `view`.
     pub menu: String,
     pub label: String,
     pub tool: String,
@@ -546,6 +603,15 @@ fn check_contributes(manifest: &Manifest) -> Result<(), String> {
     let mut seen = BTreeSet::new();
     for entry in &c.toolbar {
         known("toolbar", &entry.tool)?;
+        for field in &entry.fields {
+            let has = manifest
+                .tools
+                .iter()
+                .any(|t| t.id == entry.tool && t.params.iter().any(|p| &p.id == field));
+            if !has {
+                return Err(format!("toolbar field `{}.{field}` is not a setting", entry.tool));
+            }
+        }
         if !seen.insert(&entry.tool) {
             return Err(format!("toolbar offers `{}` twice", entry.tool));
         }
@@ -585,13 +651,32 @@ fn check_contributes(manifest: &Manifest) -> Result<(), String> {
                     return Err(format!("field names `{}.{param}`, which is not a setting", field.tool));
                 }
             }
+            for bound in &section.bound {
+                let ok = !bound.path.is_empty()
+                    && bound.path.split('.').all(|p| !p.is_empty())
+                    && (bound.kind == ParamKind::Choice) != bound.options.is_empty();
+                if !ok {
+                    return Err(format!("bound field `{}` is invalid", bound.path));
+                }
+                if place != "inspector" {
+                    return Err("bound fields belong in an inspector section".into());
+                }
+            }
         }
     }
     for item in &c.menus {
-        if item.menu != "file" {
-            return Err(format!("menu `{}` is not one a plugin can extend (file)", item.menu));
+        if !matches!(item.menu.as_str(), "file" | "view") {
+            return Err(format!("menu `{}` is not one a plugin can extend (file, view)", item.menu));
         }
         known("a menu entry", &item.tool)?;
+    }
+    for mode in &c.modes {
+        if !plain_id(&mode.id) || !ids.insert(("mode", &mode.id)) {
+            return Err(format!("mode id `{}` is invalid or repeated", mode.id));
+        }
+        for tool in &mode.tools {
+            known("a mode", tool)?;
+        }
     }
     Ok(())
 }
@@ -911,6 +996,32 @@ pub fn call(
     tool: &str,
     args: &Value,
 ) -> Result<Call, String> {
+    if let Some(shipped) = crate::generate::builtin_plugins()
+        .iter()
+        .find(|b| b.manifest.id == plugin)
+    {
+        let (found, filled) = fill_args(&shipped.manifest, tool, args)?;
+        let file = |path: &str| {
+            shipped
+                .files
+                .get(path)
+                .cloned()
+                .ok_or_else(|| format!("built-in plugin `{plugin}` has no `{path}`"))
+        };
+        let modules = shipped
+            .files
+            .iter()
+            .filter_map(|(name, text)| {
+                let module = name.strip_prefix("lib/")?.strip_suffix(".luau")?;
+                (!module.contains('/')).then(|| (module.to_owned(), text.clone()))
+            })
+            .collect();
+        return Ok(Call {
+            source: file(&found.script)?,
+            modules,
+            args: filled,
+        });
+    }
     if !project(folder)?.1.plugins.contains(plugin) {
         return Err(format!("plugin `{plugin}` is not enabled for this project"));
     }
@@ -922,6 +1033,17 @@ pub fn call(
         return Err(format!("plugin `{plugin}` is enabled but not installed"));
     }
     let manifest = read(&home)?;
+    let (found, filled) = fill_args(&manifest, tool, args)?;
+    Ok(Call {
+        source: load(&home.join(&found.script))?,
+        modules: modules(&home)?,
+        args: filled,
+    })
+}
+
+/// The tool and its checked settings, with defaults for those not given.
+fn fill_args<'a>(manifest: &'a Manifest, tool: &str, args: &Value) -> Result<(&'a Tool, Value), String> {
+    let plugin = &manifest.id;
     let found = manifest
         .tools
         .iter()
@@ -944,11 +1066,7 @@ pub fn call(
         param.check(value)?;
         filled.insert(param.id.clone(), value.clone());
     }
-    Ok(Call {
-        source: load(&home.join(&found.script))?,
-        modules: modules(&home)?,
-        args: Value::Object(filled),
-    })
+    Ok((found, Value::Object(filled)))
 }
 
 fn load(path: &Path) -> Result<String, String> {
