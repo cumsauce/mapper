@@ -23,7 +23,7 @@ pub(super) enum WorldNumber {
 }
 
 #[derive(Component, Clone, Copy)]
-pub(super) enum WorldColor {
+enum WorldColor {
     Clear,
     Albedo,
     Gas,
@@ -33,13 +33,13 @@ pub(super) enum WorldColor {
 
 /// A sun slider, with the readout that follows it.
 #[derive(Component, Clone, Copy)]
-pub(super) struct SunSlider {
-    pub(super) orbit: bool,
-    pub(super) readout: Entity,
-    pub(super) elevation: Entity,
+struct SunSlider {
+    orbit: bool,
+    readout: Entity,
+    elevation: Entity,
 }
 
-pub(super) fn world_row(parent: &mut ChildSpawnerCommands, theme: &Theme, label: &str) -> Entity {
+fn world_row(parent: &mut ChildSpawnerCommands, theme: &Theme, label: &str) -> Entity {
     let mut field = Entity::PLACEHOLDER;
     parent
         .spawn(Node {
@@ -63,7 +63,7 @@ pub(super) fn world_row(parent: &mut ChildSpawnerCommands, theme: &Theme, label:
 }
 
 /// A colour field: the swatch fills the field and opens its sliders.
-pub(super) fn color_field(
+fn color_field(
     parent: &mut ChildSpawnerCommands,
     theme: &Theme,
     label: &str,
@@ -83,7 +83,7 @@ pub(super) fn color_field(
         .observe(world_color_changed);
 }
 
-pub(super) fn world_color_changed(
+fn world_color_changed(
     change: On<ValueChange<Color>>,
     fields: Query<&WorldColor>,
     session: Res<Session>,
@@ -138,21 +138,21 @@ pub(super) fn world_color_changed(
 }
 
 /// The map's own air, copied from its preset the first time it is edited.
-pub(super) fn own_air(atmosphere: &mut mapper::Atmosphere) -> &mut mapper::Air {
+fn own_air(atmosphere: &mut mapper::Atmosphere) -> &mut mapper::Air {
     let planet = atmosphere.planet;
     atmosphere
         .air
         .get_or_insert_with(|| mapper::Air::preset(planet))
 }
 
-pub(super) fn sun_path(atmosphere: &mapper::Atmosphere) -> mapper::SunPath {
+fn sun_path(atmosphere: &mapper::Atmosphere) -> mapper::SunPath {
     atmosphere
         .sun
         .clone()
         .unwrap_or_else(|| mapper::SunPath::preset(atmosphere.planet))
 }
 
-pub(super) fn rotation_readout(degrees: f32) -> String {
+fn rotation_readout(degrees: f32) -> String {
     if degrees == 0. {
         "Noon".into()
     } else {
@@ -160,13 +160,13 @@ pub(super) fn rotation_readout(degrees: f32) -> String {
     }
 }
 
-pub(super) fn elevation_readout(path: &mapper::SunPath) -> String {
+fn elevation_readout(path: &mapper::SunPath) -> String {
     let angle = path.elevation_deg().round();
     let side = if angle > 0. { "above" } else { "below" };
     format!("Sun {:.0}° {side} the horizon", angle.abs())
 }
 
-pub(super) fn slider_text(content: impl Into<String>, color: Color) -> impl Bundle {
+fn slider_text(content: impl Into<String>, color: Color) -> impl Bundle {
     (
         Text::new(content),
         SharedText,
@@ -178,7 +178,7 @@ pub(super) fn slider_text(content: impl Into<String>, color: Color) -> impl Bund
     )
 }
 
-pub(super) fn sun_slider_changed(
+fn sun_slider_changed(
     change: On<ValueChange<f32>>,
     sliders: Query<&SunSlider>,
     session: Res<Session>,
@@ -615,7 +615,7 @@ pub(super) fn medium(planet: Planet) -> ScatteringMedium {
 }
 
 /// A gas layer under a forward-scattering haze that swallows blue.
-pub(super) fn thick_medium(scale: f32, scattering: Vec3, absorption: Vec3) -> ScatteringMedium {
+fn thick_medium(scale: f32, scattering: Vec3, absorption: Vec3) -> ScatteringMedium {
     let term = |absorption, scattering, phase| ScatteringTerm {
         absorption,
         scattering,
@@ -641,7 +641,7 @@ pub(super) fn thick_medium(scale: f32, scattering: Vec3, absorption: Vec3) -> Sc
 }
 
 /// The medium for air of the map's own, in a body `height_km` tall.
-pub(super) fn own_medium(air: &mapper::Air, height_km: f32) -> ScatteringMedium {
+fn own_medium(air: &mapper::Air, height_km: f32) -> ScatteringMedium {
     let linear = |[r, g, b]: [f32; 3]| {
         let color = Color::srgb(r, g, b).to_linear();
         Vec3::new(color.red, color.green, color.blue)

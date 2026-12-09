@@ -614,7 +614,7 @@ fn modeler_source(
 }
 
 /// Pick a model file for the open map. Guests upload a GLB to the host.
-pub(super) fn pick_model(
+fn pick_model(
     workspace: &mapper::workspace::Workspace,
     network: Option<&Network>,
 ) -> Result<Option<EntityKind>, String> {

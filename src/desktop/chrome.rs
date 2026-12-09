@@ -158,7 +158,7 @@ pub(super) fn tool_options(
 #[derive(Component)]
 pub(super) struct Tooltip {
     pub(super) label: String,
-    pub(super) hovered_for: f32,
+    hovered_for: f32,
     pub(super) popup: Option<Entity>,
 }
 
@@ -249,7 +249,7 @@ pub(super) fn strip_button(
         });
 }
 
-pub(super) fn dropdown(
+fn dropdown(
     strip: &mut ChildSpawnerCommands,
     theme: &Theme,
     view: &View,
@@ -648,7 +648,7 @@ impl MenuEntry {
     }
 }
 
-pub(super) fn shading_icon(shading: Shading) -> ds::Icon {
+fn shading_icon(shading: Shading) -> ds::Icon {
     match shading {
         Shading::Shaded => ds::Icon::Cube,
         Shading::Lit => ds::Icon::Light,

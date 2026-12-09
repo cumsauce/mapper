@@ -4,7 +4,7 @@ use super::*;
 
 #[derive(Default)]
 pub(super) struct ViewportGeometry {
-    pub(super) document: Option<(u64, Shading, Option<PathBuf>, u64)>,
+    document: Option<(u64, Shading, Option<PathBuf>, u64)>,
     pub(super) inputs: Vec<MapEntity>,
 }
 
@@ -14,7 +14,7 @@ pub(super) struct ViewportGeometry {
 #[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) struct BakedKey(pub(super) u64);
 
-pub(super) fn baked_key(project: &mapper::Project, mesh: &EvaluatedMesh) -> u64 {
+fn baked_key(project: &mapper::Project, mesh: &EvaluatedMesh) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     mesh.entity_id.hash(&mut h);
@@ -42,11 +42,11 @@ pub(super) fn baked_key(project: &mapper::Project, mesh: &EvaluatedMesh) -> u64 
     h.finish()
 }
 
-pub(super) fn same_baked_geometry(a: &MapEntity, b: &MapEntity) -> bool {
+fn same_baked_geometry(a: &MapEntity, b: &MapEntity) -> bool {
     a.id == b.id && a.transform == b.transform && a.kind == b.kind
 }
 
-pub(super) fn baked_geometry(project: &mapper::Project) -> impl Iterator<Item = &MapEntity> {
+fn baked_geometry(project: &mapper::Project) -> impl Iterator<Item = &MapEntity> {
     project.entities.values().filter(|entity| {
         !entity.hidden
             && match &entity.kind {
@@ -382,7 +382,7 @@ pub(super) fn rebuild_scene(
     }
 }
 
-pub(super) fn linked_visibility(hidden: bool, shading: Shading) -> Visibility {
+fn linked_visibility(hidden: bool, shading: Shading) -> Visibility {
     if hidden || shading == Shading::Wireframe {
         Visibility::Hidden
     } else {
@@ -412,7 +412,7 @@ pub(super) fn to_transform(object: &MapEntity) -> Transform {
 #[derive(Component)]
 pub(super) struct LinkedPreviewShading;
 
-pub(super) fn is_map_child(
+fn is_map_child(
     mut entity: Entity,
     parents: &Query<&ChildOf>,
     roots: &Query<Entity, With<MapDraw>>,
@@ -429,7 +429,7 @@ pub(super) fn is_map_child(
 #[derive(Component)]
 pub(super) struct WireEdges(Vec<(Vec3, Vec3)>);
 
-pub(super) fn wire_edges(mesh: &EvaluatedMesh) -> WireEdges {
+fn wire_edges(mesh: &EvaluatedMesh) -> WireEdges {
     let mut edges = Vec::with_capacity(mesh.indices.len());
     for triangle in mesh.indices.chunks_exact(3) {
         let p = [triangle[0], triangle[1], triangle[2]]
@@ -439,7 +439,7 @@ pub(super) fn wire_edges(mesh: &EvaluatedMesh) -> WireEdges {
     WireEdges(edges)
 }
 
-pub(super) fn to_mesh(mesh: EvaluatedMesh) -> Mesh {
+fn to_mesh(mesh: EvaluatedMesh) -> Mesh {
     Mesh::new(
         PrimitiveTopology::TriangleList,
         RenderAssetUsages::default(),

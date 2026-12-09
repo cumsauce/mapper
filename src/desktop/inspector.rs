@@ -103,7 +103,7 @@ pub(super) fn scroll_inspector(
     position.y = view.inspector_scroll;
 }
 
-pub(super) fn entity_fields(
+fn entity_fields(
     parent: &mut ChildSpawnerCommands,
     theme: &Theme,
     entity: &MapEntity,
@@ -249,7 +249,7 @@ pub(super) fn commit_entity_field(
     view.ui_generation = None;
 }
 
-pub(super) fn inspector_identity(
+fn inspector_identity(
     parent: &mut ChildSpawnerCommands,
     theme: &Theme,
     entity: &MapEntity,
@@ -384,7 +384,7 @@ pub(super) fn controls(inspector: &mut ChildSpawnerCommands, theme: &Theme, enti
     }
 }
 
-pub(super) fn model_row(inspector: &mut ChildSpawnerCommands, theme: &Theme, entity: &MapEntity) {
+fn model_row(inspector: &mut ChildSpawnerCommands, theme: &Theme, entity: &MapEntity) {
     let name = match &entity.kind {
         EntityKind::LinkedProp { asset, .. } => asset.file_stem().map(|s| s.to_string_lossy()),
         EntityKind::Marker { .. } => None,

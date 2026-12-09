@@ -17,7 +17,7 @@ pub(super) fn brush_basis(normal: Vec3) -> Option<(Vec3, Vec3, Vec3)> {
 }
 
 impl BrushDraft {
-    pub(super) fn dimensions(&self) -> Vec3 {
+    fn dimensions(&self) -> Vec3 {
         let delta = self.end - self.start;
         Vec3::new(
             delta.dot(self.u).abs(),
@@ -83,11 +83,11 @@ pub(super) fn adopt(cut: &mut MapEntity, project: &mapper::Project, point: Vec3)
     }
 }
 
-pub(super) fn inside_solid(project: &mapper::Project, point: Vec3) -> bool {
+fn inside_solid(project: &mapper::Project, point: Vec3) -> bool {
     solid_at(project, point).is_some()
 }
 
-pub(super) fn solid_at(project: &mapper::Project, point: Vec3) -> Option<&MapEntity> {
+fn solid_at(project: &mapper::Project, point: Vec3) -> Option<&MapEntity> {
     project.entities.values().find(|entity| {
         let EntityKind::Brush {
             operation: BrushOperation::Add,

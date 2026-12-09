@@ -76,7 +76,7 @@ pub(super) fn camera(
     );
 }
 
-pub(super) fn zoom_orthographic(projection: &mut OrthographicProjection, amount: f32) {
+fn zoom_orthographic(projection: &mut OrthographicProjection, amount: f32) {
     if amount != 0. {
         projection.scale = (projection.scale * (-amount).exp()).clamp(0.18, 5.);
     }

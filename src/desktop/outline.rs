@@ -214,11 +214,11 @@ pub(super) struct Sidebar;
 
 /// Where an outline line puts what is dropped on it; `None` is ungrouped.
 #[derive(Component, Clone)]
-pub(super) struct OutlineDrop(Option<String>);
+struct OutlineDrop(Option<String>);
 
 /// A group's line. Clicking it selects the group, and its arrow folds it.
 /// Returns whether it is unfolded.
-pub(super) fn outline_heading(
+fn outline_heading(
     parent: &mut ChildSpawnerCommands,
     view: &View,
     group: &str,
@@ -293,7 +293,7 @@ pub(super) fn outline_heading(
     open
 }
 
-pub(super) fn drag_over_outline(
+fn drag_over_outline(
     mut over: On<PointerDragEnter>,
     rows: Query<(), With<SceneRow>>,
     mut commands: Commands,
@@ -306,12 +306,12 @@ pub(super) fn drag_over_outline(
     over.propagate(false);
 }
 
-pub(super) fn drag_off_outline(mut off: On<PointerDragLeave>, mut commands: Commands) {
+fn drag_off_outline(mut off: On<PointerDragLeave>, mut commands: Commands) {
     commands.entity(off.entity).remove::<Outline>();
     off.propagate(false);
 }
 
-pub(super) fn drop_on_outline(
+fn drop_on_outline(
     mut drop: On<PointerDragDrop>,
     rows: Query<&SceneRow>,
     targets: Query<&OutlineDrop>,
@@ -392,21 +392,21 @@ pub(super) fn scroll_sidebar(
     position.y = view.sidebar_scroll;
 }
 
-pub(super) fn over_sidebar(window: &Window) -> bool {
+fn over_sidebar(window: &Window) -> bool {
     window
         .cursor_position()
         .is_some_and(|cursor| cursor.x < OUTLINE + 12. && cursor.y > HEADER)
 }
 
 /// Whether the outline lists `entity` under the brush it cuts.
-pub(super) fn nested(project: &mapper::Project, entity: &MapEntity) -> bool {
+fn nested(project: &mapper::Project, entity: &MapEntity) -> bool {
     selection::parent_of(entity)
         .and_then(|id| project.entities.get(id))
         .is_some_and(|parent| parent.group == entity.group)
 }
 
 /// A row and, indented under it, its child cuts.
-pub(super) fn outline_branch(
+fn outline_branch(
     outline: &mut ChildSpawnerCommands,
     project: &mapper::Project,
     object: &MapEntity,
@@ -426,7 +426,7 @@ pub(super) fn outline_branch(
     }
 }
 
-pub(super) fn outline_row(
+fn outline_row(
     parent: &mut ChildSpawnerCommands,
     object: &MapEntity,
     selected: &[String],
@@ -556,8 +556,8 @@ pub(super) fn outline_row(
         });
 }
 
-pub(super) fn project_assets(root: &Path, search: &str) -> Vec<PathBuf> {
-    pub(super) fn visit(root: &Path, dir: &Path, search: &str, out: &mut Vec<PathBuf>) {
+fn project_assets(root: &Path, search: &str) -> Vec<PathBuf> {
+    fn visit(root: &Path, dir: &Path, search: &str, out: &mut Vec<PathBuf>) {
         if out.len() >= 250 {
             return;
         }
