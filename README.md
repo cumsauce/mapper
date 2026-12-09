@@ -4,7 +4,7 @@ Mapper is a standalone desktop level editor with a shared Automerge document, na
 
 ## Object mode
 
-Build Mapper with the Modeler checkout beside it as `../modeler`. Both editors use the `modeler_ui` crate from that checkout for native workbench components. The built Mapper app does not require Modeler to be running. Mapper uses the same Manifold C++ kernel for closed-solid measurements. To build offline with a matching prebuilt static Manifold installation, set `MANIFOLD_CSG_LIB_DIR` to its library directory and `MANIFOLD_CSG_LIB_KIND=static`.
+Build Mapper with the Modeler checkout beside it as `../modeler`. Mapper also needs `../slopkit`, the shared UI component kit (tokens, text, icons and controls on Bevy's headless widgets; no Feathers). The built Mapper app does not require Modeler to be running. Mapper uses the same Manifold C++ kernel for closed-solid measurements. To build offline with a matching prebuilt static Manifold installation, set `MANIFOLD_CSG_LIB_DIR` to its library directory and `MANIFOLD_CSG_LIB_KIND=static`.
 
 ```sh
 cargo run -- --open examples/courtyard/courtyard.map

@@ -3,16 +3,12 @@ use bevy::{
     a11y::AccessibilityNode,
     asset::{AssetMetaCheck, AssetPlugin, RenderAssetUsages, UnapprovedPathMode},
     camera::Exposure,
-    feathers::{
-        controls::{ColorSwatchValue, FeathersTextInput, FeathersTextInputContainer},
-        focus::FocusWithinIndicator,
-    },
     gltf::GltfAssetLabel,
     image::{CompressedImageFormats, ImageLoaderSettings, ImageSampler, ImageType},
     input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseScrollUnit},
     input_focus::{
         InputFocus,
-        tab_navigation::{TabGroup, TabIndex},
+        tab_navigation::TabGroup,
     },
     light::{SunDisk, light_consts::lux},
     mesh::{Indices, PrimitiveTopology},
@@ -20,13 +16,12 @@ use bevy::{
     picking::hover::Hovered,
     picking::mesh_picking::ray_cast::{MeshRayCast, MeshRayCastSettings, RayCastVisibility},
     prelude::*,
-    text::{EditableText, FontSize, TextCursorStyle},
-    ui_widgets::{Activate, Button, TextInput},
+    text::{EditableText, FontSize},
+    ui_widgets::{Activate, Button},
     window::{PrimaryWindow, WindowResizeConstraints},
 };
 use bevy::{
     curve::{FunctionCurve, Interval},
-    feathers::controls::{ColorInputValue, FeathersColorInput},
     light::{
         Atmosphere, AtmosphereEnvironmentMapLight,
         atmosphere::{Falloff, PhaseFunction, ScatteringMedium, ScatteringTerm},
@@ -40,7 +35,7 @@ use mapper::{
     geometry::{EvaluatedMesh, evaluate},
     workspace::{EditBase, SharedWorkspace},
 };
-use modeler_ui as ds;
+use slopkit as ds;
 use std::{
     path::{Path, PathBuf},
     sync::{
@@ -475,7 +470,6 @@ pub fn run(workspace: SharedWorkspace, network: Option<crate::network::Collabora
                 ..default()
             }),
     )
-    .add_plugins(bevy::feathers::FeathersPlugins)
     .add_plugins(ds::ds_plugin)
     .add_plugins(mapper_terrain::MapperTerrainPlugin)
     .insert_gizmo_config(
@@ -485,7 +479,6 @@ pub fn run(workspace: SharedWorkspace, network: Option<crate::network::Collabora
             ..default()
         },
     )
-    .insert_resource(bevy::feathers::theme::UiTheme(ds::theme()))
     .insert_resource(ClearColor(background))
     .insert_resource(theme)
     .insert_resource(Session(workspace))
@@ -498,7 +491,7 @@ pub fn run(workspace: SharedWorkspace, network: Option<crate::network::Collabora
     .add_systems(Startup, setup)
     .add_systems(
         Update,
-        (fill_color_swatches, materials::commit, materials::watch),
+        (materials::commit, materials::watch),
     )
     .add_systems(Update, (selection::modifiers, selection::outlines))
     .add_systems(Update, (scroll_sidebar, scroll_inspector))
@@ -2896,7 +2889,7 @@ fn world_row(parent: &mut ChildSpawnerCommands, theme: &Theme, label: &str) -> E
     field
 }
 
-/// A Feathers color input: the swatch fills the field and opens its picker.
+/// A colour field: the swatch fills the field and opens its sliders.
 fn color_field(
     parent: &mut ChildSpawnerCommands,
     theme: &Theme,
@@ -2908,54 +2901,13 @@ fn color_field(
     let color = Color::srgb(value[0], value[1], value[2]);
     parent
         .commands()
-        .spawn_scene(bsn! { @FeathersColorInput })
-        .insert((
+        .spawn((
+            ds::color_input(color),
             which,
-            ColorInputValue(color),
             AccessibleLabel(label.into()),
             ChildOf(field),
         ))
         .observe(world_color_changed);
-}
-
-/// Stretch a world color's swatch to fill its field, leaving a thin rim, as
-/// in the design. Feathers sizes it as a small square beside a chevron.
-fn fill_color_swatches(
-    added: Query<Entity, Added<ColorSwatchValue>>,
-    parents: Query<&ChildOf>,
-    children: Query<&Children>,
-    fields: Query<(), With<WorldColor>>,
-    mut nodes: Query<&mut Node>,
-) {
-    for swatch in &added {
-        let Ok(button) = parents.get(swatch).map(ChildOf::parent) else {
-            continue;
-        };
-        let Ok(input) = parents.get(button).map(ChildOf::parent) else {
-            continue;
-        };
-        if !fields.contains(input) {
-            continue;
-        }
-        for sibling in children.get(button).into_iter().flatten() {
-            if *sibling != swatch
-                && let Ok(mut node) = nodes.get_mut(*sibling)
-            {
-                node.display = Display::None;
-            }
-        }
-        for entity in [input, button, swatch] {
-            if let Ok(mut node) = nodes.get_mut(entity) {
-                node.width = percent(100);
-                node.height = percent(100);
-                node.flex_grow = 1.;
-                node.align_self = AlignSelf::Stretch;
-                if entity == button {
-                    node.padding = UiRect::all(px(3));
-                }
-            }
-        }
-    }
 }
 
 fn world_color_changed(
@@ -2973,7 +2925,7 @@ fn world_color_changed(
     let value = change.value.with_alpha(1.);
     commands
         .entity(change.source)
-        .insert(ColorInputValue(value));
+        .insert(ds::ColorInput(value));
     if matches!(which, WorldColor::Clear) {
         clear.0 = value;
     }
@@ -3641,12 +3593,7 @@ fn sync_world(
 }
 
 fn text_editor() -> impl Bundle {
-    (
-        TextInput,
-        FeathersTextInput,
-        TabIndex(0),
-        TextCursorStyle::default(),
-    )
+    ds::text_field()
 }
 
 fn control_row(
@@ -3685,8 +3632,8 @@ fn control_row(
                     },
                     BackgroundColor(ds::FIELD),
                     BorderColor::all(ds::LINE),
-                    FeathersTextInputContainer,
-                    FocusWithinIndicator,
+                    ds::TextFieldFrame,
+                    ds::FocusRing,
                 ))
                 .with_children(|field| {
                     field.spawn((

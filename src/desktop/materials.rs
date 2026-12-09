@@ -265,8 +265,8 @@ fn number(
         },
         BackgroundColor(ds::FIELD),
         BorderColor::all(ds::LINE),
-        FeathersTextInputContainer,
-        FocusWithinIndicator,
+        ds::TextFieldFrame,
+        ds::FocusRing,
     ))
     .with_children(|field| {
         if !axis.is_empty() {

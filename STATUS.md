@@ -9,8 +9,9 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
 - Standalone Object mode has Transform, Draw Brush, and Add Entity. Mapper
   supports shared editing through Iroh, Automerge snapshots, direct and
   suggested edits, participant presence, and Bevy BSN export.
-- The sibling Modeler workspace supplies `modeler_ui`, `scene_queries`,
-  `scene_solids`, and `scene_raster`. Keep reusable geometry and rendering
+- The sibling Modeler workspace supplies `scene_queries`, `scene_solids`,
+  and `scene_raster`; the sibling `slopkit` repo supplies the UI kit
+  (formerly `modeler_ui`), built on Bevy's headless widgets with no Feathers. Keep reusable geometry and rendering
   primitives there. Keep map collaboration, authored entities, and export
   policy in Mapper.
 - MCP covers map edits, operation discovery, selection and history, readiness
