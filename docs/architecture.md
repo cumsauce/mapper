@@ -27,8 +27,8 @@ IDs `owner#part`, are rebuilt on demand and are never saved.
 
 | Where | What |
 | --- | --- |
-| `src/lib.rs` | Entity types, commands, validation (plugin kinds through `generate::check`), the editor |
-| `src/shaping.rs` | `ShapeOp`: operations that write entities; plugin ops run as `Custom` |
+| `src/lib.rs`, `src/world.rs`, `src/editor.rs` | Entity types and validation (plugin kinds through `generate::check`); world settings; commands and the editor |
+| `src/shaping.rs`, `src/shaping/` | `ShapeOp` (`op.rs`): operations that write entities, each core op's work in `run.rs`, shared helpers in `surface.rs`; plugin ops run as `Custom` |
 | `src/script.rs` | Sandboxed Luau over the same operations |
 | `src/plugin.rs`, `src/plugin/` | Plugin format (generators with `kind_docs` and `validate`, ops, tools), installing, project settings, the JSON Schema subset (`schema.rs`); `ui.rs` is the map-free UI schema (tools, `contributes`), meant to move to slopkit |
 | `src/generate/` | The generator runtime: `lower` (`lower.rs`), the Luau API (`api.rs`), the `draw` mesh builder, the cache, and kind checks and defaults (`check.rs`) |
@@ -36,7 +36,7 @@ IDs `owner#part`, are rebuilt on demand and are never saved.
 | `src/procedural.rs` | Procedural surface materials (`surface:{json}`, formerly `road:`, a recipe over tiling materials) |
 | `src/geom/` | Generic natives every script and generator gets: `geo` (rings, paths, faces), `curve` (alignments), `terrain` (level, carve, route), `grid` (flood), and for generators `stone` (chipped stone courses); `simplify` (welding, quadric edge collapse) for export |
 | `builtin/city/` | The built-in `city` plugin: kind schemas (`plugin.json`), `validate.luau`, Luau generators for roads, buildings, interiors, grounds and stunts, and the ops that author them (`ops/`) |
-| `src/mcp.rs` | MCP tools and `describe_op` text |
+| `src/mcp.rs`, `src/mcp/` | MCP server; tools by job (`senses.rs` reads, `edits.rs` changes, the rest in `mcp.rs`), their `params.rs`, `describe.rs` (`describe_op` text), `patch.rs` (snapshots and patches) |
 | `src/diagnostics/` | Headless senses: views, audit, probes |
 | `src/export.rs`, `src/export/` | BSN and the package (`export.rs`); `glb` (drawn geometry), `levels` (cells, near and far levels), `collision`, `heights`; `budget_tests` measure `examples/hilly-city` (ignored, run by hand) |
 | `src/desktop.rs`, `src/desktop/` | The editor window. `desktop.rs` holds the app setup, `View` and shared types; by job: `layout` (the window, rebuilt per change; the sidebar is kept unless what it shows changed), `chrome` (widgets, menus), `outline` (sidebar), `inspector`, `world` (World tab), `actions` (buttons, shortcuts), `camera`, `scene` (3D scene from the map), `brush` (drawing and dragging), `selection`, `materials`, `cuts`, `runs`, `settings`, `dialog`; `plugin_ui.rs` draws plugin tools from view state only, `plugins.rs` is the map's side (entity sections, bound fields, running tools) |
@@ -73,13 +73,13 @@ IDs `owner#part`, are rebuilt on demand and are never saved.
 solidity; see [generators](generators.md)). A city kind also needs
 [the city guide](cities.md) and a test in `src/generate/city_tests.rs`. A core kind
 needs the variant and validation in `src/lib.rs`; `describe_op` text in
-`src/mcp.rs`; the match arms the compiler then asks for; a test.
+`src/mcp/describe.rs`; the match arms the compiler then asks for; a test.
 
 **A shaping op:** prefer a plugin op: a script in the plugin's `ops/`
 returning `function(args)`, declared in `plugin.json` `ops` with `about` and
 a `params_schema` (that is its `describe_op` text and schema); a test; the
 guide. A core op is a documented `ShapeOp` variant and its arm in
-`src/shaping.rs` (the schema comes from the doc comments). Scripts get either
+`src/shaping/op.rs` and `src/shaping/run.rs` (the schema comes from the doc comments). Scripts get either
 through `map.shape`.
 
 **Where road code lives:** drawing is Luau in `builtin/city/lib/road/` —
