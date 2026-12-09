@@ -190,7 +190,9 @@ pub(crate) fn find_surfaces(
                 )
             })
             .collect();
-        commands.entity(entity).insert(PendingSurface { layered, images });
+        commands
+            .entity(entity)
+            .insert(PendingSurface { layered, images });
     }
 }
 
@@ -237,15 +239,16 @@ pub(crate) fn apply_surfaces(
                 metal_rough: &maps[2],
             })
             .collect();
-        let extension = LayeredSurface::new(&waiting.layered.recipe, size, &slots, |size, data, kind| {
-            use std::hash::{DefaultHasher, Hash, Hasher};
-            let mut hasher = DefaultHasher::new();
-            (size, kind as u8, data).hash(&mut hasher);
-            shared
-                .entry(hasher.finish())
-                .or_insert_with(|| images.add(texture(size, data, kind)))
-                .clone()
-        });
+        let extension =
+            LayeredSurface::new(&waiting.layered.recipe, size, &slots, |size, data, kind| {
+                use std::hash::{DefaultHasher, Hash, Hasher};
+                let mut hasher = DefaultHasher::new();
+                (size, kind as u8, data).hash(&mut hasher);
+                shared
+                    .entry(hasher.finish())
+                    .or_insert_with(|| images.add(texture(size, data, kind)))
+                    .clone()
+            });
         let material = materials.add(LayeredMaterial {
             base: StandardMaterial {
                 alpha_mode: extension.alpha_mode(),

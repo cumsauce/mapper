@@ -34,7 +34,13 @@ impl Plugin for MapperTerrainPlugin {
         ))
         .add_systems(
             Update,
-            (gltf::find, gltf::apply, gltf::find_surfaces, gltf::apply_surfaces).chain(),
+            (
+                gltf::find,
+                gltf::apply,
+                gltf::find_surfaces,
+                gltf::apply_surfaces,
+            )
+                .chain(),
         )
         .add_systems(
             PostUpdate,

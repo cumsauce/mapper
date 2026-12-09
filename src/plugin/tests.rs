@@ -83,7 +83,10 @@ fn icons_and_placements_are_checked() {
         let mut manifest = json!({"id": "p", "name": "P", "version": "1",
             "tools": [{"id": "t", "name": "T", "script": "t.luau"},
                       {"id": "u", "name": "U", "script": "t.luau"}]});
-        manifest.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        manifest
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
         std::fs::write(source.0.join(MANIFEST), manifest.to_string()).unwrap();
         install(&library.0, &source.0)
     };
@@ -105,7 +108,8 @@ fn icons_and_placements_are_checked() {
     for bad in refused {
         assert!(write(bad.clone()).is_err(), "{bad}");
     }
-    let section = |f: Value| json!({"contributes": {"world": [{"id": "w", "title": "W", "fields": [f]}]}});
+    let section =
+        |f: Value| json!({"contributes": {"world": [{"id": "w", "title": "W", "fields": [f]}]}});
     assert!(write(section(json!({"tool": "nope"}))).is_err());
     let made = write(json!({"icon": "a.svg", "contributes": {
         "toolbar": [{"tool": "t", "subtools": ["u"]}]}}))
@@ -159,8 +163,11 @@ fn modes_menus_and_bound_fields_are_checked() {
     };
     assert!(write(json!({"modes": [{"id": "m", "name": "M", "tools": ["t"]}]})).is_ok());
     assert!(write(json!({"modes": [{"id": "m", "name": "M", "tools": ["x"]}]})).is_err());
-    assert!(write(json!({"modes": [{"id": "m", "name": "M", "tools": []},
-                                   {"id": "m", "name": "N", "tools": []}]})).is_err());
+    assert!(
+        write(json!({"modes": [{"id": "m", "name": "M", "tools": []},
+                                   {"id": "m", "name": "N", "tools": []}]}))
+        .is_err()
+    );
     assert!(write(json!({"menus": [{"menu": "view", "label": "L", "tool": "t"}]})).is_ok());
     assert!(write(json!({"toolbar": [{"tool": "t", "fields": ["n"]}]})).is_ok());
     assert!(write(json!({"toolbar": [{"tool": "t", "fields": ["zz"]}]})).is_err());
@@ -168,15 +175,29 @@ fn modes_menus_and_bound_fields_are_checked() {
     let floors = json!({"path": "facade.floors", "label": "F", "type": "integer"});
     assert!(write(bound(floors.clone(), "inspector")).is_ok());
     assert!(write(bound(floors, "world")).is_err());
-    assert!(write(bound(json!({"path": "a..b", "label": "F", "type": "integer"}), "inspector")).is_err());
-    assert!(write(bound(json!({"path": "a", "label": "F", "type": "choice"}), "inspector")).is_err());
+    assert!(
+        write(bound(
+            json!({"path": "a..b", "label": "F", "type": "integer"}),
+            "inspector"
+        ))
+        .is_err()
+    );
+    assert!(
+        write(bound(
+            json!({"path": "a", "label": "F", "type": "choice"}),
+            "inspector"
+        ))
+        .is_err()
+    );
 }
 
 #[test]
 fn a_setting_is_parsed_like_its_type() {
     let param = |kind: &str, extra: Value| -> Param {
         let mut p = json!({"id": "p", "type": kind, "label": "P", "default": 1});
-        p.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        p.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
         serde_json::from_value(p).unwrap()
     };
     let n = param("integer", json!({"min": 1, "max": 5}));
@@ -185,7 +206,10 @@ fn a_setting_is_parsed_like_its_type() {
     let at = param("point", json!({"default": [0, 0]}));
     assert_eq!(at.parse("1.5, -2").unwrap(), json!([1.5, -2.0]));
     assert!(at.parse("1").is_err());
-    let roof = param("choice", json!({"options": ["gable", "hip"], "default": "gable"}));
+    let roof = param(
+        "choice",
+        json!({"options": ["gable", "hip"], "default": "gable"}),
+    );
     assert!(roof.parse("hip").is_ok() && roof.parse("flat").is_err());
 }
 

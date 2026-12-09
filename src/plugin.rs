@@ -189,7 +189,10 @@ pub fn read(folder: &Path) -> Result<Manifest, String> {
         return Err("a plugin id is lowercase letters, digits, `-`, `_` and `.`".into());
     }
     if manifest.api != API {
-        return Err(format!("this Mapper reads plugin api {API}, not {}", manifest.api));
+        return Err(format!(
+            "this Mapper reads plugin api {API}, not {}",
+            manifest.api
+        ));
     }
     if let Some(icon) = &manifest.icon {
         check_icon(folder, icon)?;
@@ -283,7 +286,9 @@ fn check_icon(folder: &Path, icon: &str) -> Result<(), String> {
         .all(|part| matches!(part, Component::Normal(_)))
         || !image_ext(path)
     {
-        return Err(format!("icon `{icon}` is a .png or .svg file in the plugin"));
+        return Err(format!(
+            "icon `{icon}` is a .png or .svg file in the plugin"
+        ));
     }
     let meta = std::fs::metadata(folder.join(path))
         .ok()
@@ -383,10 +388,9 @@ fn unpack(library: &Path, zip: &Path) -> Result<PathBuf, String> {
             let hidden = path
                 .components()
                 .any(|c| c.as_os_str().to_string_lossy().starts_with('.'));
-            let wanted = path
-                .file_name()
-                .is_some_and(|n| n == MANIFEST || Path::new(n).extension().is_some_and(|e| e == "json"))
-                || path.extension().is_some_and(|e| e == "luau")
+            let wanted = path.file_name().is_some_and(|n| {
+                n == MANIFEST || Path::new(n).extension().is_some_and(|e| e == "json")
+            }) || path.extension().is_some_and(|e| e == "luau")
                 || (image_ext(&path) && entry.size() <= ICON_SIZE);
             if entry.is_dir() || hidden || !wanted || path.to_string_lossy().starts_with("__MACOSX")
             {
@@ -656,7 +660,11 @@ pub fn call(
 }
 
 /// The tool and its checked settings, with defaults for those not given.
-fn fill_args<'a>(manifest: &'a Manifest, tool: &str, args: &Value) -> Result<(&'a Tool, Value), String> {
+fn fill_args<'a>(
+    manifest: &'a Manifest,
+    tool: &str,
+    args: &Value,
+) -> Result<(&'a Tool, Value), String> {
     let plugin = &manifest.id;
     let found = manifest
         .tools
@@ -753,11 +761,11 @@ pub mod run;
 pub mod schema;
 pub mod ui;
 
+use ui::plain_id;
 pub use ui::{
     Bound, Contributes, FieldRef, MenuItem, Mode, Param, ParamKind, Place, Section, Strip, Tool,
     ToolbarEntry,
 };
-use ui::plain_id;
 
 #[cfg(test)]
 mod tests;

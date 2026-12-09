@@ -899,13 +899,9 @@ impl Server {
                     known.join(", ")
                 ))
             })?;
-        let mut result = mapper::script::run_report(
-            &project,
-            &report.source,
-            &report.modules,
-            &json!({}),
-        )
-        .map_err(problem)?;
+        let mut result =
+            mapper::script::run_report(&project, &report.source, &report.modules, &json!({}))
+                .map_err(problem)?;
         result["heads"] = json!(heads);
         Ok(CallToolResult::structured(result))
     }

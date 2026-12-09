@@ -248,9 +248,7 @@ fn execute(
         let plugin = lua.create_table()?;
         plugin.set(
             "data",
-            lua.create_function(|lua, name: String| {
-                give(lua, &crate::plugin::data_file(&name))
-            })?,
+            lua.create_function(|lua, name: String| give(lua, &crate::plugin::data_file(&name)))?,
         )?;
         lua.globals().set("plugin", plugin)?;
         // `generated.data(name)` and `generated.warnings()`: what the

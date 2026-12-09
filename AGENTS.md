@@ -55,6 +55,8 @@ meters, Y up, and ground at y = 0.
   `../modeler/design/index.html`. For a UI change, update the design first,
   then make `src/desktop/` match it. Where the two differ, the design wins.
   Preview them with the `design` configuration in `.claude/launch.json`.
+- Run `cargo fmt --all` before committing; `tests/format.rs` fails on
+  unformatted code.
 - Keep agent setup client-neutral. Put shared instructions in this file and
   the linked docs. See [README](README.md) for build and regression commands.
 - After verifying a build on macOS, run

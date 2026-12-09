@@ -282,12 +282,19 @@ fn a_wide_roundabout_keeps_each_lane_on_its_circle_until_its_exit() {
     let heading = |a: &[f32; 3], b: &[f32; 3]| (b[2] - a[2]).atan2(b[0] - a[0]);
     let mut circles = std::collections::BTreeSet::new();
     let mut checked = 0;
-    for lane in lanes.iter().filter(|l| l.turn.is_some() && radius(&l.points[0]) < 30.) {
+    for lane in lanes
+        .iter()
+        .filter(|l| l.turn.is_some() && radius(&l.points[0]) < 30.)
+    {
         let r: Vec<f32> = lane.points.iter().map(radius).collect();
         // The circle: the longest run of points at one radius.
         let (mut best, mut at, mut run) = (0, 0, 0);
         for i in 1..r.len() {
-            run = if (r[i] - r[i - 1]).abs() < 1e-3 { run + 1 } else { 0 };
+            run = if (r[i] - r[i - 1]).abs() < 1e-3 {
+                run + 1
+            } else {
+                0
+            };
             if run > best {
                 (best, at) = (run, i);
             }
@@ -296,8 +303,14 @@ fn a_wide_roundabout_keeps_each_lane_on_its_circle_until_its_exit() {
         assert!(best >= 2, "no circle: {r:?}");
         circles.insert((r[first] * 10.).round() as i32);
         // Straight in to the circle, nowhere else at that radius, then out.
-        assert!(r[..=first].windows(2).all(|w| w[1] <= w[0] + 1e-3), "in: {r:?}");
-        assert!(r[last..].windows(2).all(|w| w[1] >= w[0] - 1e-3), "out: {r:?}");
+        assert!(
+            r[..=first].windows(2).all(|w| w[1] <= w[0] + 1e-3),
+            "in: {r:?}"
+        );
+        assert!(
+            r[last..].windows(2).all(|w| w[1] >= w[0] - 1e-3),
+            "out: {r:?}"
+        );
         // A smooth way: no corner sharper than 25 degrees between steps.
         for w in lane.points.windows(3) {
             let turn = (heading(&w[1], &w[2]) - heading(&w[0], &w[1]) + std::f32::consts::PI)
@@ -621,8 +634,16 @@ fn a_cloverleaf_loop_weaves_into_the_next_loops_exit() {
         let mut overlap = 0.;
         for k in 0..=200 {
             let u = length * k as f32 / 200.;
-            let (a, c) = (width(u, m.lane, m.taper), width(length - u, b.lane, b.taper));
-            assert!(a.max(c) > 0.999, "{}: lane narrows to {} at {u} m", joins.id, a.max(c));
+            let (a, c) = (
+                width(u, m.lane, m.taper),
+                width(length - u, b.lane, b.taper),
+            );
+            assert!(
+                a.max(c) > 0.999,
+                "{}: lane narrows to {} at {u} m",
+                joins.id,
+                a.max(c)
+            );
             if a > 1e-3 && c > 1e-3 {
                 overlap += length / 200.;
             }
@@ -633,7 +654,11 @@ fn a_cloverleaf_loop_weaves_into_the_next_loops_exit() {
         let out = lane_of(&leaves.id);
         let (end, start) = (*into.points.last().unwrap(), out.points[0]);
         let (o1, o2) = (offset(m.host, m.s, end), offset(b.host, b.s, start));
-        assert!((o1 - o2).abs() < 0.05, "{}: offsets {o1} and {o2}", joins.id);
+        assert!(
+            (o1 - o2).abs() < 0.05,
+            "{}: offsets {o1} and {o2}",
+            joins.id
+        );
         assert!(o1 * m.side > 12., "{}: {o1} m out", joins.id);
         // Neither ramp's lane crosses the other's, or the road's at its height.
         let host = &net.roads[m.host - 1];
@@ -643,7 +668,9 @@ fn a_cloverleaf_loop_weaves_into_the_next_loops_exit() {
                 let mut others = lanes.iter().filter(|l| l.on == host.id).chain([into, out]);
                 assert!(
                     !others.any(|l| !std::ptr::eq(l, ramp)
-                        && l.points.windows(2).any(|v| near(u, v) && crosses(u[0], u[1], v[0], v[1]))),
+                        && l.points
+                            .windows(2)
+                            .any(|v| near(u, v) && crosses(u[0], u[1], v[0], v[1]))),
                     "{name}'s lane crosses another"
                 );
             }
@@ -857,10 +884,7 @@ fn districts_fill_blocks_and_refill_replaces_them() {
             "{district}"
         );
         let (lowered, warnings) = lower(&editor.project);
-        assert!(
-            warnings.is_empty(),
-            "{district}: {warnings:?}"
-        );
+        assert!(warnings.is_empty(), "{district}: {warnings:?}");
         crate::geometry::evaluate(&lowered).unwrap();
     }
 }
@@ -884,10 +908,7 @@ fn a_deep_road_tunnels_and_a_river_is_cut_and_bridged() {
     // The hill over the middle of the tunnel is untouched.
     assert!(heights.iter().any(|h| *h > 20.));
     let (lowered, warnings) = lower(&editor.project);
-    assert!(
-        warnings.is_empty(),
-        "{warnings:?}"
-    );
+    assert!(warnings.is_empty(), "{warnings:?}");
     assert!(lowered.entities.values().any(|e| matches!(
         &e.kind,
         crate::EntityKind::MeshPatch { material: Some(m), .. } if m == "glow:#ffdca0"
@@ -1101,7 +1122,6 @@ fn plugin_kinds_are_checked_and_filled_in() {
     assert!(data["piece"]["shift"].is_null());
 }
 
-
 /// A 240 m hilly terrain and four sloping roads round one block.
 fn hill_block() -> Editor {
     let y = |x: f64, z: f64| 0.04 * x + 0.02 * z;
@@ -1184,7 +1204,10 @@ fn city_fill_sinks_the_terrain_and_seats_buildings_on_the_lowest_ground() {
 
 /// The `roads` report the way `plugin_report` runs it.
 fn roads_report(project: &Project) -> Value {
-    let report = builtin_reports().iter().find(|r| r.decl.id == "roads").unwrap();
+    let report = builtin_reports()
+        .iter()
+        .find(|r| r.decl.id == "roads")
+        .unwrap();
     crate::script::run_report(project, &report.source, &report.modules, &json!({})).unwrap()
 }
 
@@ -1206,10 +1229,16 @@ fn a_low_crossing_is_reported_but_bridges_and_junctions_are_not() {
         ]))
     };
     let low = warnings_of(&roads_report(&crossing(4.).project));
-    assert!(low.iter().any(|w| w.contains("pass over each other")), "{low:?}");
+    assert!(
+        low.iter().any(|w| w.contains("pass over each other")),
+        "{low:?}"
+    );
     for gap in [0., 9.] {
         let other = warnings_of(&roads_report(&crossing(gap).project));
-        assert!(!other.iter().any(|w| w.contains("pass over each other")), "{gap}: {other:?}");
+        assert!(
+            !other.iter().any(|w| w.contains("pass over each other")),
+            "{gap}: {other:?}"
+        );
     }
 }
 
@@ -1242,7 +1271,11 @@ fn a_road_grid_follows_the_hills_and_makes_one_network() {
     );
     let controlled = controlled.as_u64().unwrap();
     assert_eq!(controlled, 4, "interior crossings only");
-    assert!(warnings_of(&report).is_empty(), "{:?}", warnings_of(&report));
+    assert!(
+        warnings_of(&report).is_empty(),
+        "{:?}",
+        warnings_of(&report)
+    );
 }
 
 #[test]
@@ -1288,7 +1321,11 @@ fn a_city_grid_builds_a_whole_hilly_town_in_one_op() {
     );
     let report = roads_report(&editor.project);
     assert_eq!(report["blocks"].as_array().unwrap().len(), 9);
-    assert!(warnings_of(&report).is_empty(), "{:?}", warnings_of(&report));
+    assert!(
+        warnings_of(&report).is_empty(),
+        "{:?}",
+        warnings_of(&report)
+    );
     let built = luau(
         &editor.project,
         r#"

@@ -56,7 +56,9 @@ impl Contributes {
 
     fn mentions(&self, tool: &str) -> bool {
         let is = |t: &String| t == tool;
-        self.toolbar.iter().any(|e| is(&e.tool) || e.subtools.iter().any(is))
+        self.toolbar
+            .iter()
+            .any(|e| is(&e.tool) || e.subtools.iter().any(is))
             || self.strips.iter().any(|s| s.tools.iter().any(is))
             || self
                 .inspector
@@ -71,50 +73,50 @@ impl Contributes {
 /// What a plugin puts in the editor: `contributes`, plus each tool it does
 /// not name, placed by the tool's own `place`.
 pub fn placements(tools: &[Tool], contributes: &Contributes) -> Contributes {
-        let mut all = contributes.clone();
-        let mut loose: BTreeMap<&str, Vec<&Tool>> = BTreeMap::new();
-        for tool in tools.iter().filter(|t| !contributes.mentions(&t.id)) {
-            let place = tool.place.unwrap_or_default();
-            let name = match place {
-                Place::Toolbar => "toolbar",
-                Place::Inspector => "inspector",
-                Place::World => "world",
-                Place::Menu => "menu",
-            };
-            loose.entry(name).or_default().push(tool);
-        }
-        let ids = |tools: &[&Tool]| tools.iter().map(|t| t.id.clone()).collect::<Vec<_>>();
-        for (place, tools) in loose {
-            match place {
-                "toolbar" => all.toolbar.extend(tools.iter().map(|t| ToolbarEntry {
-                    tool: t.id.clone(),
+    let mut all = contributes.clone();
+    let mut loose: BTreeMap<&str, Vec<&Tool>> = BTreeMap::new();
+    for tool in tools.iter().filter(|t| !contributes.mentions(&t.id)) {
+        let place = tool.place.unwrap_or_default();
+        let name = match place {
+            Place::Toolbar => "toolbar",
+            Place::Inspector => "inspector",
+            Place::World => "world",
+            Place::Menu => "menu",
+        };
+        loose.entry(name).or_default().push(tool);
+    }
+    let ids = |tools: &[&Tool]| tools.iter().map(|t| t.id.clone()).collect::<Vec<_>>();
+    for (place, tools) in loose {
+        match place {
+            "toolbar" => all.toolbar.extend(tools.iter().map(|t| ToolbarEntry {
+                tool: t.id.clone(),
+                fields: Vec::new(),
+                subtools: Vec::new(),
+            })),
+            "menu" => all.menus.extend(tools.iter().map(|t| MenuItem {
+                menu: "file".into(),
+                label: format!("{}…", t.name),
+                tool: t.id.clone(),
+            })),
+            _ => {
+                let section = Section {
+                    id: "tools".into(),
+                    title: "PLUGINS".into(),
+                    applies_to: Vec::new(),
+                    tools: ids(&tools),
                     fields: Vec::new(),
-                    subtools: Vec::new(),
-                })),
-                "menu" => all.menus.extend(tools.iter().map(|t| MenuItem {
-                    menu: "file".into(),
-                    label: format!("{}…", t.name),
-                    tool: t.id.clone(),
-                })),
-                _ => {
-                    let section = Section {
-                        id: "tools".into(),
-                        title: "PLUGINS".into(),
-                        applies_to: Vec::new(),
-                        tools: ids(&tools),
-                        fields: Vec::new(),
-                        bound: Vec::new(),
-                    };
-                    if place == "inspector" {
-                        all.inspector.push(section);
-                    } else {
-                        all.world.push(section);
-                    }
+                    bound: Vec::new(),
+                };
+                if place == "inspector" {
+                    all.inspector.push(section);
+                } else {
+                    all.world.push(section);
                 }
             }
         }
-        all
     }
+    all
+}
 
 /// One button in the tool column. `subtools` are tools a flyout under it
 /// offers (one level).
@@ -346,7 +348,9 @@ pub fn check(all_tools: &[Tool], c: &Contributes) -> Result<(), String> {
         if tools.contains(tool.as_str()) {
             Ok(())
         } else {
-            Err(format!("{at} names `{tool}`, which is not a tool of this plugin"))
+            Err(format!(
+                "{at} names `{tool}`, which is not a tool of this plugin"
+            ))
         }
     };
     let mut seen = BTreeSet::new();
@@ -357,7 +361,10 @@ pub fn check(all_tools: &[Tool], c: &Contributes) -> Result<(), String> {
                 .iter()
                 .any(|t| t.id == entry.tool && t.params.iter().any(|p| &p.id == field));
             if !has {
-                return Err(format!("toolbar field `{}.{field}` is not a setting", entry.tool));
+                return Err(format!(
+                    "toolbar field `{}.{field}` is not a setting",
+                    entry.tool
+                ));
             }
         }
         if !seen.insert(&entry.tool) {
@@ -368,8 +375,13 @@ pub fn check(all_tools: &[Tool], c: &Contributes) -> Result<(), String> {
             if sub == &entry.tool {
                 return Err(format!("`{sub}` is a subtool of itself"));
             }
-            if c.toolbar.iter().any(|e| &e.tool == sub && !e.subtools.is_empty()) {
-                return Err(format!("subtool `{sub}` has subtools: a flyout is one level"));
+            if c.toolbar
+                .iter()
+                .any(|e| &e.tool == sub && !e.subtools.is_empty())
+            {
+                return Err(format!(
+                    "subtool `{sub}` has subtools: a flyout is one level"
+                ));
             }
         }
     }
@@ -385,7 +397,10 @@ pub fn check(all_tools: &[Tool], c: &Contributes) -> Result<(), String> {
     for (place, sections) in [("inspector", &c.inspector), ("world", &c.world)] {
         for section in sections {
             if !plain_id(&section.id) || !ids.insert((place, &section.id)) {
-                return Err(format!("{place} section id `{}` is invalid or repeated", section.id));
+                return Err(format!(
+                    "{place} section id `{}` is invalid or repeated",
+                    section.id
+                ));
             }
             for tool in &section.tools {
                 known("a section", tool)?;
@@ -396,7 +411,10 @@ pub fn check(all_tools: &[Tool], c: &Contributes) -> Result<(), String> {
                 if let Some(param) = &field.param
                     && !tool.is_some_and(|t| t.params.iter().any(|p| &p.id == param))
                 {
-                    return Err(format!("field names `{}.{param}`, which is not a setting", field.tool));
+                    return Err(format!(
+                        "field names `{}.{param}`, which is not a setting",
+                        field.tool
+                    ));
                 }
             }
             for bound in &section.bound {
@@ -414,7 +432,10 @@ pub fn check(all_tools: &[Tool], c: &Contributes) -> Result<(), String> {
     }
     for item in &c.menus {
         if !MENUS.contains(&item.menu.as_str()) {
-            return Err(format!("menu `{}` is not one a plugin can extend (file, view)", item.menu));
+            return Err(format!(
+                "menu `{}` is not one a plugin can extend (file, view)",
+                item.menu
+            ));
         }
         known("a menu entry", &item.tool)?;
     }
@@ -428,4 +449,3 @@ pub fn check(all_tools: &[Tool], c: &Contributes) -> Result<(), String> {
     }
     Ok(())
 }
-

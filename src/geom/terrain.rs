@@ -329,9 +329,10 @@ pub(crate) fn level(project: &mut Project, terrain: &str, spec: &Level) -> Resul
                 .map(|(a, ..)| *a)
                 .filter(|a| ground_at([a[0], a[2]]).is_some_and(|g| g - a[1] > tunnel))
                 .collect();
-            surface.iter()
-                .copied()
-                .filter(move |(a, ..)| deep.iter().any(|d| length(sub([a[0], a[2]], [d[0], d[2]])) <= near))
+            surface.iter().copied().filter(move |(a, ..)| {
+                deep.iter()
+                    .any(|d| length(sub([a[0], a[2]], [d[0], d[2]])) <= near)
+            })
         })
         .collect();
     for (a, b, half) in pieces {
@@ -401,7 +402,6 @@ pub(crate) fn level(project: &mut Project, terrain: &str, spec: &Level) -> Resul
     Ok(())
 }
 
-
 /// Cuts a channel into a terrain along the points, whose heights are the
 /// water's surface. The bank climbs as far again as the water is deep, twice
 /// over.
@@ -462,7 +462,6 @@ pub(crate) fn carve(
     Ok(())
 }
 
-
 /// Sinks a terrain below surfaces drawn over it, so none shows through. Each
 /// surface is a ring of three or more `[x, y, z]` points, fanned into
 /// triangles from its first point. Terrain samples inside a surface follow it
@@ -513,8 +512,14 @@ pub(crate) fn under(
             let high = [a[0].max(b[0]).max(c[0]), a[2].max(b[2]).max(c[2])];
             // Terrain samples inside follow the surface.
             let first = |v: f32, o: f32, s: f32| ((v - o) / s).floor().max(0.) as usize;
-            let (x0, x1) = (first(low[0], t.translation[0], step[0]), first(high[0], t.translation[0], step[0]) + 1);
-            let (z0, z1) = (first(low[1], t.translation[2], step[1]), first(high[1], t.translation[2], step[1]) + 1);
+            let (x0, x1) = (
+                first(low[0], t.translation[0], step[0]),
+                first(high[0], t.translation[0], step[0]) + 1,
+            );
+            let (z0, z1) = (
+                first(low[1], t.translation[2], step[1]),
+                first(high[1], t.translation[2], step[1]) + 1,
+            );
             for k in z0..=z1.min(d.saturating_sub(1)) {
                 for n in x0..=x1.min(w.saturating_sub(1)) {
                     let p = [
@@ -528,14 +533,19 @@ pub(crate) fn under(
                 }
             }
             // And no sample next to any point of it stands above it.
-            let (nx, nz) = (((high[0] - low[0]).ceil() as usize).max(1), ((high[1] - low[1]).ceil() as usize).max(1));
+            let (nx, nz) = (
+                ((high[0] - low[0]).ceil() as usize).max(1),
+                ((high[1] - low[1]).ceil() as usize).max(1),
+            );
             for j in 0..=nz {
                 for m in 0..=nx {
                     let p = [
                         low[0] + (high[0] - low[0]) * m as f32 / nx as f32,
                         low[1] + (high[1] - low[1]) * j as f32 / nz as f32,
                     ];
-                    let Some(y) = weights(p, a, b, c) else { continue };
+                    let Some(y) = weights(p, a, b, c) else {
+                        continue;
+                    };
                     let fx = (p[0] - t.translation[0]) / step[0];
                     let fz = (p[1] - t.translation[2]) / step[1];
                     for k in [fz.floor(), fz.ceil()] {
@@ -575,7 +585,9 @@ pub(crate) fn install<'scope, 'env, 'p>(
     let terrain = lua.create_table()?;
     terrain.set(
         "ground",
-        scope.create_function(|_, (x, z): (f32, f32)| Ok(crate::geometry::ground(state.borrow().0, [x, z])))?,
+        scope.create_function(|_, (x, z): (f32, f32)| {
+            Ok(crate::geometry::ground(state.borrow().0, [x, z]))
+        })?,
     )?;
     terrain.set(
         "route",
@@ -615,23 +627,27 @@ pub(crate) fn install<'scope, 'env, 'p>(
     )?;
     terrain.set(
         "carve",
-        scope.create_function(|_, (id, points, width, depth): (String, Vec<V3>, f32, f32)| {
-            let mut state = state.borrow_mut();
-            let (project, touched) = &mut *state;
-            carve(project, &id, &points, width, depth).map_err(fail)?;
-            touched.insert(id);
-            Ok(())
-        })?,
+        scope.create_function(
+            |_, (id, points, width, depth): (String, Vec<V3>, f32, f32)| {
+                let mut state = state.borrow_mut();
+                let (project, touched) = &mut *state;
+                carve(project, &id, &points, width, depth).map_err(fail)?;
+                touched.insert(id);
+                Ok(())
+            },
+        )?,
     )?;
     terrain.set(
         "under",
-        scope.create_function(|_, (id, surfaces, drop): (String, Vec<Vec<V3>>, Option<f32>)| {
-            let mut state = state.borrow_mut();
-            let (project, touched) = &mut *state;
-            let moved = under(project, &id, &surfaces, drop.unwrap_or(0.35)).map_err(fail)?;
-            touched.insert(id);
-            Ok(moved)
-        })?,
+        scope.create_function(
+            |_, (id, surfaces, drop): (String, Vec<Vec<V3>>, Option<f32>)| {
+                let mut state = state.borrow_mut();
+                let (project, touched) = &mut *state;
+                let moved = under(project, &id, &surfaces, drop.unwrap_or(0.35)).map_err(fail)?;
+                touched.insert(id);
+                Ok(moved)
+            },
+        )?,
     )?;
     let _ = give::<()>;
     lua.globals().set("terrain", terrain)

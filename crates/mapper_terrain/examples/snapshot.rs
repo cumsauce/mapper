@@ -15,7 +15,7 @@ use bevy::{
     },
     world_serialization::WorldAssetRoot,
 };
-use mapper_terrain::{MapperTerrainPlugin, LayeredMaterial, TerrainMaterial};
+use mapper_terrain::{LayeredMaterial, MapperTerrainPlugin, TerrainMaterial};
 use std::path::PathBuf;
 
 #[derive(Resource)]

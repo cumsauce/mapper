@@ -337,12 +337,16 @@ fn plugins_page(body: &mut ChildSpawnerCommands, state: &State) {
             selected: state.selected.as_deref() == Some(&m.id),
             select: Action::Settings(Do::Select(m.id.clone())),
             icon: Some(icon_file(state, m)),
-            check: state.folder.as_ref().filter(|_| builtin(&m.id).is_none()).map(|_| {
-                (
-                    state.enabled.contains(&m.id),
-                    Action::Settings(Do::Check(m.id.clone())),
-                )
-            }),
+            check: state
+                .folder
+                .as_ref()
+                .filter(|_| builtin(&m.id).is_none())
+                .map(|_| {
+                    (
+                        state.enabled.contains(&m.id),
+                        Action::Settings(Do::Check(m.id.clone())),
+                    )
+                }),
         })
         .collect();
     dialog::list(

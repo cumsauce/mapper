@@ -154,7 +154,9 @@ pub(crate) fn install(lua: &Lua) -> mlua::Result<()> {
             let spec: Spec =
                 serde_json::from_value(read(lua, spec)?).map_err(mlua::Error::external)?;
             if !(spec.cell > 0.) || spec.width / spec.cell > 1e5 || spec.depth / spec.cell > 1e5 {
-                return Err(mlua::Error::runtime("a grid needs a cell that fits the plan"));
+                return Err(mlua::Error::runtime(
+                    "a grid needs a cell that fits the plan",
+                ));
             }
             let grid = flood(&spec);
             let out = lua.create_table()?;

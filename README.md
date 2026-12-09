@@ -82,6 +82,7 @@ Each `put` carries a complete authored entity. Mapper compares it with the suppl
 ## Verify
 
 ```sh
+cargo fmt --all
 cargo test
 cargo build --release
 python3 tests/stdio_smoke.py target/release/mapper

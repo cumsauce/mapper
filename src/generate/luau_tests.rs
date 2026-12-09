@@ -43,5 +43,10 @@ end"#
             failed.push(format!("{name}: {}", line.as_str().unwrap_or("?")));
         }
     }
-    assert!(failed.is_empty(), "{} of {ran} failed:\n{}", failed.len(), failed.join("\n"));
+    assert!(
+        failed.is_empty(),
+        "{} of {ran} failed:\n{}",
+        failed.len(),
+        failed.join("\n")
+    );
 }

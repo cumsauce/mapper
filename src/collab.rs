@@ -415,9 +415,8 @@ impl CollabDocument {
         let mut records = Vec::new();
         for key in self.doc.keys(ROOT).filter(|k| k.starts_with("o:")) {
             if let Some((v, _)) = self.doc.get(ROOT, &key).map_err(|e| e.to_string())? {
-                let record: Record =
-                    serde_json::from_str(v.to_str().ok_or("invalid operation")?)
-                        .map_err(|e| e.to_string())?;
+                let record: Record = serde_json::from_str(v.to_str().ok_or("invalid operation")?)
+                    .map_err(|e| e.to_string())?;
                 records.push((key, record));
             }
         }
@@ -566,7 +565,10 @@ const CHUNK: usize = 512;
 /// A number as its shortest text if it is one `f32` makes (the game's heights
 /// and positions are), so it is not stored as `0.3499999940395355`.
 fn short(number: &Value) -> Value {
-    let Some(x) = number.as_f64().filter(|_| !number.is_i64() && !number.is_u64()) else {
+    let Some(x) = number
+        .as_f64()
+        .filter(|_| !number.is_i64() && !number.is_u64())
+    else {
         return number.clone();
     };
     let single = x as f32;
@@ -761,7 +763,9 @@ mod tests {
     /// A terrain of `n` x `n` samples, rising to the east.
     fn with_terrain(n: usize) -> Project {
         let mut p = initial();
-        let heights: Vec<f32> = (0..n * n).map(|i| (i % n) as f32 * 0.3 + (i / n) as f32 * 0.07).collect();
+        let heights: Vec<f32> = (0..n * n)
+            .map(|i| (i % n) as f32 * 0.3 + (i / n) as f32 * 0.07)
+            .collect();
         let kind = EntityKind::from_value(serde_json::json!({
             "type": "terrain", "width": n, "depth": n, "spacing": 4.0, "heights": heights,
         }))
@@ -781,7 +785,12 @@ mod tests {
             heights[row * *width as usize + i] += by;
         }
         let tx = d
-            .commands(actor, Uuid::new_v4(), base, vec![Command::Put { entity: land }])
+            .commands(
+                actor,
+                Uuid::new_v4(),
+                base,
+                vec![Command::Put { entity: land }],
+            )
             .unwrap();
         d.apply(tx.clone()).unwrap();
         tx
@@ -816,7 +825,12 @@ mod tests {
         let mut old = AutoCommit::new();
         for (path, value) in fields(&project).unwrap() {
             if split_chunk(&path).is_none() {
-                old.put(ROOT, format!("f:{path}"), serde_json::to_string(&value).unwrap()).unwrap();
+                old.put(
+                    ROOT,
+                    format!("f:{path}"),
+                    serde_json::to_string(&value).unwrap(),
+                )
+                .unwrap();
             }
         }
         let list = serde_json::to_value(match &project.entities["land"].kind {
@@ -824,7 +838,12 @@ mod tests {
             _ => unreachable!(),
         })
         .unwrap();
-        old.put(ROOT, "f:/entities/land/kind/heights", serde_json::to_string(&list).unwrap()).unwrap();
+        old.put(
+            ROOT,
+            "f:/entities/land/kind/heights",
+            serde_json::to_string(&list).unwrap(),
+        )
+        .unwrap();
         old.commit();
         let mut legacy = CollabDocument { doc: old };
         assert_eq!(
@@ -833,7 +852,11 @@ mod tests {
         );
         let tx = raise(&mut legacy, actor, 3, 1.0);
         // The old field goes, and the chunks come in.
-        assert!(tx.edits.iter().any(|e| e.value.is_none()), "{:?}", tx.edits.len());
+        assert!(
+            tx.edits.iter().any(|e| e.value.is_none()),
+            "{:?}",
+            tx.edits.len()
+        );
         let mut reopened = CollabDocument::load(&legacy.save()).unwrap();
         assert_eq!(reopened.project().unwrap(), legacy.project().unwrap());
         raise(&mut legacy, actor, 4, 1.0);
