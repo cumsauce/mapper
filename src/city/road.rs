@@ -8,12 +8,13 @@ use super::{
     Anchor, Control, Furniture, Merge, Placement, RoadProfile, Shape, Side,
     draw::*,
     paint::{self, Sheet},
+    props::{self, Placer},
 };
 use crate::{Entity, EntityKind, Project, Transform};
 use mapper_terrain::surface::{self, MARKS, Mark, noise};
 use serde::Serialize;
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     f32::consts::{PI, TAU},
 };
 
@@ -298,7 +299,10 @@ pub struct Road<'a> {
     pub axis: Axis,
     /// How far each end is cut back for its intersection.
     pub setback: [f32; 2],
+    /// The lane where this ramp's far end joins a road.
     pub slip: Option<Slip>,
+    /// The lane where a ramp between two roads leaves the first.
+    pub branch: Option<Slip>,
 }
 
 /// A ramp's lane alongside the road it joins.
@@ -345,6 +349,8 @@ pub struct Node<'a> {
     /// Outer radius of a roundabout's carriageway.
     ring: f32,
     island: f32,
+    /// Lanes round a roundabout.
+    circles: u32,
     legs: Vec<Leg>,
 }
 
@@ -400,6 +406,7 @@ impl<'a> Network<'a> {
                     control,
                     ring: 0.,
                     island,
+                    circles: 1,
                     legs: Vec::new(),
                 };
                 (entity.id.as_str(), node)
@@ -461,7 +468,39 @@ impl<'a> Network<'a> {
                 axis,
                 setback: [0.; 2],
                 slip: None,
+                branch: None,
             });
+        }
+        // A dead end that stops within the road it crosses has nothing to show,
+        // so it is left out. Before ramps, which refer to roads by place.
+        {
+            let used = |id: &str| roads.iter().filter(|r| r.from == id || r.to == id).count();
+            let hidden: Vec<bool> = roads
+                .iter()
+                .map(|road| {
+                    [(road.from, road.to), (road.to, road.from)]
+                        .into_iter()
+                        .any(|(end, node)| {
+                            let covered = roads
+                                .iter()
+                                .filter(|r| r.entity.id != road.entity.id)
+                                .filter(|r| r.from == node || r.to == node)
+                                .map(|r| r.profile.width() / 2. + r.profile.sidewalk)
+                                .fold(0., f32::max);
+                            used(end) == 1 && used(node) >= 3 && road.axis.length <= covered
+                        })
+                })
+                .collect();
+            for (road, _) in roads.iter().zip(&hidden).filter(|(_, hidden)| **hidden) {
+                warnings.push(format!(
+                    "{}: ends within the road it meets, so it is not drawn",
+                    road.entity.id
+                ));
+            }
+            let mut keep = hidden.iter().map(|h| !h);
+            heights.retain(|_| keep.next().unwrap_or(true));
+            let mut keep = hidden.iter().map(|h| !h);
+            roads.retain(|_| keep.next().unwrap_or(true));
         }
         // Ramps hang off roads whose heights are already known, so grade
         // those first with level ends of their own.
@@ -484,55 +523,89 @@ impl<'a> Network<'a> {
             else {
                 continue;
             };
-            let Some(a) = nodes.get(from.as_str()) else {
-                warnings.push(format!("{}: no road_node `{from}`", entity.id));
-                continue;
+            // Where the ramp meets a road passing `point`, coming from or
+            // heading toward `other`: the lane, and where its center starts.
+            let join = |point: [f32; 3], other: V2, exit: bool| {
+                let target = [point[0], point[2]];
+                // The nearest road passing by the point.
+                let (_, host, x) = grades[..plain]
+                    .iter()
+                    .enumerate()
+                    .flat_map(|(i, axis)| axis.stations.iter().map(move |x| (i, *x)))
+                    .map(|(i, x)| (length(sub(x.p, target)), i, x))
+                    .min_by(|a, b| a.0.total_cmp(&b.0))
+                    .filter(|n| n.0 < 40.)?;
+                // Stations can be far apart on a straight, so slide along.
+                let s = (x.s + dot(sub(target, x.p), x.d)).clamp(0., grades[host].length);
+                let x = grades[host].sample(s);
+                let side = if cross(x.d, sub(other, x.p)) >= 0. {
+                    1.
+                } else {
+                    -1.
+                };
+                // Forward traffic keeps to the right, and the lane runs on
+                // downstream of a joining ramp and upstream of a leaving one.
+                let way = if exit { -side } else { side };
+                let wide = (roads[host].profile.width() + profile.width()) / 2.;
+                let end = add(x.p, scale(right(x.d), side * wide));
+                let slip = Slip {
+                    host,
+                    s: x.s,
+                    side,
+                    way,
+                    lane: merge.lane,
+                    taper: merge.taper,
+                    exit,
+                };
+                Some((slip, end, x.y, scale(x.d, way)))
             };
-            let target = [merge.at[0], merge.at[2]];
-            // The nearest road passing by the merge point.
-            let nearest = grades[..plain]
-                .iter()
-                .enumerate()
-                .flat_map(|(i, axis)| axis.stations.iter().map(move |x| (i, *x)))
-                .map(|(i, x)| (length(sub(x.p, target)), i, x))
-                .min_by(|a, b| a.0.total_cmp(&b.0));
-            let Some((_, host, x)) = nearest.filter(|n| n.0 < 40.) else {
+            let via_points: Vec<V2> = via.iter().map(|v| [v[0], v[2]]).collect();
+            let start = match merge.leaves {
+                Some(point) => {
+                    let Some(&next) = via_points.first() else {
+                        warnings.push(format!("{}: a ramp between roads needs via", entity.id));
+                        continue;
+                    };
+                    let Some((slip, end, y, _)) = join(point, next, true) else {
+                        warnings.push(format!("{}: no road near where it leaves", entity.id));
+                        continue;
+                    };
+                    Ok((slip, end, y))
+                }
+                None => match nodes.get(from.as_str()) {
+                    Some(a) => Err((a.p, a.y)),
+                    None => {
+                        warnings.push(format!("{}: no road_node `{from}`", entity.id));
+                        continue;
+                    }
+                },
+            };
+            let (first, first_y, branch) = match start {
+                Ok((slip, p, y)) => (p, y, Some(slip)),
+                Err((p, y)) => (p, y, None),
+            };
+            let other = via_points.last().copied().unwrap_or(first);
+            let exit = merge.exit && branch.is_none();
+            let Some((slip, end, end_y, heading)) = join(merge.at, other, exit) else {
                 warnings.push(format!("{}: no road near its merge point", entity.id));
                 continue;
             };
-            let main = roads[host].profile;
-            if main.sidewalk > 0. {
-                warnings.push(format!(
-                    "{}: joins a road with sidewalks, which the slip lane overlaps",
-                    entity.id
-                ));
+            let mut points = vec![first];
+            points.extend(&via_points);
+            let mut ys = vec![first_y];
+            ys.extend(via.iter().map(|v| v[1]));
+            if branch.is_none() {
+                let lead = (length(sub(end, first)) * 0.5).max(5.);
+                points.push(sub(end, scale(heading, lead)));
+                ys.push((first_y + end_y) / 2.);
             }
-            let side = if cross(x.d, sub(a.p, x.p)) >= 0. {
-                1.
-            } else {
-                -1.
-            };
-            // Forward traffic keeps to the right, and the lane runs on
-            // downstream of a joining ramp and upstream of a leaving one.
-            let way = if merge.exit { -side } else { side };
-            let heading = scale(x.d, way);
-            let end = add(
-                x.p,
-                scale(right(x.d), side * (main.width() + profile.width()) / 2.),
-            );
-            let lead = (length(sub(end, a.p)) * 0.5).max(5.);
-            let bend = sub(end, scale(heading, lead));
-            let mut points = vec![a.p];
-            points.extend(via.iter().map(|v| [v[0], v[2]]));
-            points.extend([bend, end]);
+            points.push(end);
+            ys.push(end_y);
             if points.windows(2).any(|w| length(sub(w[1], w[0])) < 0.5) {
                 warnings.push(format!("{}: points closer than 0.5 m", entity.id));
                 continue;
             }
             let axis = Axis::new(&points, *radius, *spiral);
-            let mut ys = vec![a.y];
-            ys.extend(via.iter().map(|v| v[1]));
-            ys.extend([(a.y + x.y) / 2., x.y]);
             heights.push(ys);
             roads.push(Road {
                 entity,
@@ -542,15 +615,8 @@ impl<'a> Network<'a> {
                 furniture,
                 axis,
                 setback: [0.; 2],
-                slip: Some(Slip {
-                    host,
-                    s: x.s,
-                    side,
-                    way,
-                    lane: merge.lane,
-                    taper: merge.taper,
-                    exit: merge.exit,
-                }),
+                slip: Some(slip),
+                branch,
             });
         }
         for (index, road) in roads.iter().enumerate() {
@@ -563,7 +629,7 @@ impl<'a> Network<'a> {
                 .enumerate()
             {
                 // A ramp's far end names a road, not a node.
-                if end == 1 && road.slip.is_some() {
+                if (end == 1 && road.slip.is_some()) || (end == 0 && road.branch.is_some()) {
                     continue;
                 }
                 let node = nodes.get_mut(id).unwrap();
@@ -591,7 +657,21 @@ impl<'a> Network<'a> {
             }
             if node.control == Control::Roundabout {
                 let widest = node.legs.iter().map(|l| l.half).fold(0., f32::max);
-                node.ring = node.island + widest.max(5.);
+                node.circles = node
+                    .legs
+                    .iter()
+                    .map(|leg| {
+                        let p = roads[leg.road].profile;
+                        if leg.end == 0 {
+                            p.lanes_back
+                        } else {
+                            p.lanes_forward
+                        }
+                    })
+                    .max()
+                    .unwrap_or(1)
+                    .clamp(1, 3);
+                node.ring = node.island + widest.max(5.).max(node.circles as f32 * 4.5);
                 for leg in &node.legs {
                     // Room to flare into the circle.
                     let setback = &mut roads[leg.road].setback[leg.end];
@@ -655,22 +735,24 @@ impl<'a> Network<'a> {
         project: &Project,
         out: &mut Vec<Entity>,
         placements: &mut Vec<Placement>,
+        used: &mut BTreeSet<&'static str>,
     ) {
         for (index, road) in self.roads.iter().enumerate() {
             let mut drawing = Drawing::default();
-            // Lines break where slip lanes join.
-            let openings: Vec<(f32, [f32; 2])> = self
-                .roads
-                .iter()
-                .filter_map(|r| r.slip)
-                .filter(|slip| slip.host == index)
-                .map(|slip| (slip.side, slip.span()))
-                .collect();
+            // Lines and sidewalks make way where slip lanes join.
+            let openings = self.openings(index);
             section(road, self.ends(road), &openings, &mut drawing);
-            if let Some(slip) = road.slip {
+            for slip in [road.slip, road.branch].into_iter().flatten() {
                 slip_lane(&self.roads[slip.host], road, slip, &mut drawing);
             }
-            piers(project, road, &mut drawing);
+            let mut placer = Placer {
+                drawing: &mut drawing,
+                out: &mut *out,
+                placements: &mut *placements,
+                used: &mut *used,
+            };
+            self.dress(project, index, &openings, &mut placer);
+            self.exits(index, &mut placer);
             // The driving surface is already a texture of its own.
             drawing.weather(
                 &road.entity.id,
@@ -679,7 +761,7 @@ impl<'a> Network<'a> {
                 &[],
             );
             out.extend(drawing.entities(road.entity));
-            furnish(road, out, placements);
+            furnish(road, &openings, out, placements);
         }
         for node in self.nodes.values() {
             let mut drawing = Drawing::default();
@@ -692,9 +774,444 @@ impl<'a> Network<'a> {
             if let Some(p) = worn {
                 drawing.weather(&node.entity.id, p.weather, p.grain, &[]);
             }
-            self.controls(node, &mut drawing, placements);
+            let mut placer = Placer {
+                drawing: &mut drawing,
+                out: &mut *out,
+                placements: &mut *placements,
+                used: &mut *used,
+            };
+            self.guard(project, node, &mut placer);
+            self.corners(node, &mut placer);
+            self.controls(node, &mut drawing, placements, used);
             out.extend(drawing.entities(node.entity));
         }
+    }
+
+    /// Whether a road other than `own` runs below `p`.
+    fn road_below(&self, own: Option<usize>, p: V2, y: f32) -> bool {
+        self.roads.iter().enumerate().any(|(i, other)| {
+            let reach = other.profile.width() / 2. + other.profile.sidewalk + 1.5;
+            Some(i) != own
+                && other.axis.stations.windows(2).any(|w| {
+                    let ab = sub(w[1].p, w[0].p);
+                    let t = (dot(sub(p, w[0].p), ab) / dot(ab, ab).max(1e-6)).clamp(0., 1.);
+                    let q = add(w[0].p, scale(ab, t));
+                    length(sub(p, q)) < reach && w[0].y + (w[1].y - w[0].y) * t < y - 2.
+                })
+        })
+    }
+
+    /// Piers, barriers and street props along the road at `index`.
+    fn dress(&self, project: &Project, index: usize, openings: &[Opening], placer: &mut Placer) {
+        let road = &self.roads[index];
+        let (profile, axis, owner) = (road.profile, &road.axis, road.entity);
+        let [from, to] = [road.setback[0], axis.length - road.setback[1]];
+        if to - from < 0.5 {
+            return;
+        }
+        let floor = |p: V2| ground(project, p).unwrap_or(0.);
+        let half = profile.width() / 2.;
+        let edge = half + profile.sidewalk;
+        // Piers, moved along where one would land on a road below.
+        if let Some(every) = props::spacing(profile, "pier_column") {
+            let mut s = from + (every / 2.).min((to - from) / 2.);
+            let mut n = 0;
+            while s < to && n < 2000 {
+                let clear = [0., 3., -3., 6., -6., 9., -9.]
+                    .into_iter()
+                    .find_map(|shift| {
+                        let x = axis.sample((s + shift).clamp(from, to));
+                        (x.y - floor(x.p) >= PIER_FROM && !self.road_below(Some(index), x.p, x.y))
+                            .then_some(x)
+                    });
+                if let Some(x) = clear {
+                    let id = format!("{}#pier{n}", owner.id);
+                    let under = at(x.p, x.y - DEPTH);
+                    let across = profile.width().min(8.);
+                    placer.pier(owner, profile, id, under, floor(x.p), x.d, across);
+                }
+                s += every.max(4.);
+                n += 1;
+            }
+        }
+        // A ramp stays open where it runs onto the road it joins.
+        let merging = |p: V2, y: f32| {
+            [road.slip, road.branch].into_iter().flatten().any(|slip| {
+                let host = &self.roads[slip.host];
+                let mut s = slip.s;
+                for _ in 0..4 {
+                    let x = host.axis.sample(s);
+                    s = (x.s + dot(sub(p, x.p), x.d)).clamp(0., host.axis.length);
+                }
+                let x = host.axis.sample(s);
+                (x.y - y).abs() < 2.
+                    && length(sub(p, x.p))
+                        < host.profile.width() / 2. + host.profile.sidewalk + profile.width()
+            })
+        };
+        for side in [-1., 1.] {
+            let joining: Vec<&Opening> = openings.iter().filter(|o| o.slip.side == side).collect();
+            // Barriers along raised edges, round any slip lane.
+            if let Some(piece) = props::spacing(profile, "barrier") {
+                let count = ((to - from) / piece.max(0.5)).ceil().min(5000.) as usize;
+                for n in 0..count {
+                    let s = |k: usize| from + (to - from) * k as f32 / count as f32;
+                    let ends = [s(n), s(n + 1)].map(|s| {
+                        let x = axis.sample(s);
+                        let push = joining.iter().map(|o| o.shift(s)).fold(0., f32::max);
+                        x.point(
+                            side * (edge - 0.15 + push),
+                            profile
+                                .curb_height
+                                .min(if profile.sidewalk > 0. { 1. } else { 0. }),
+                        )
+                    });
+                    let x = axis.sample((s(n) + s(n + 1)) / 2.);
+                    let crossed = joining
+                        .iter()
+                        .filter_map(|o| o.gap)
+                        .any(|[a, b]| x.s > a && x.s < b);
+                    if x.y - floor(x.p) < 1.
+                        || crossed
+                        || merging(flat(x.point(side * edge, 0.)), x.y)
+                    {
+                        continue;
+                    }
+                    let id = format!("{}#rail{}-{n}", owner.id, u8::from(side > 0.));
+                    placer.barrier(owner, profile, id, ends, scale(right(x.d), -side));
+                }
+            }
+            for (order, kind) in [
+                "lamp",
+                "tree",
+                "bench",
+                "bin",
+                "hydrant",
+                "speed_sign",
+                "bus_stop",
+                "utility_pole",
+                "parked_car",
+                "cone",
+                "roadwork",
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let Some(every) = props::spacing(profile, kind) else {
+                    continue;
+                };
+                // Authored furniture stands in for the usual lamps.
+                if kind == "lamp" && !road.furniture.is_empty() && !profile.props.contains_key(kind)
+                {
+                    continue;
+                }
+                if kind == "utility_pole" && side < 0. {
+                    continue;
+                }
+                let [low, high] = profile
+                    .props
+                    .get(kind)
+                    .and_then(|p| p.along)
+                    .unwrap_or([0., axis.length]);
+                let mut last: Option<V3> = None;
+                // Signs and stops face the traffic on their own side.
+                let one_way = if side > 0. {
+                    profile.lanes_forward
+                } else {
+                    profile.lanes_back
+                };
+                if matches!(kind, "speed_sign" | "bus_stop") && one_way == 0 {
+                    continue;
+                }
+                let phase = [0.5, 0.2, 0.7, 0.35, 0.85, 0.15, 0.6, 0.4, 0.1, 0.05, 0.9][order]
+                    + if side > 0. { 0. } else { 0.37 };
+                let mut s = from + 2. + (phase % 1.) * every.min(to - from);
+                let mut n = 0;
+                while s < to - 2. && n < 2000 {
+                    let here = s;
+                    s += every.max(0.5);
+                    n += 1;
+                    let x = axis.sample(here);
+                    let crowded = joining.iter().any(|o| {
+                        let [a, b] = o.slip.span();
+                        let [c, d] = o.gap.unwrap_or([a, b]);
+                        here > a.min(c) && here < b.max(d)
+                    });
+                    let raised = x.y - floor(x.p) >= 1.;
+                    if here < low || here > high {
+                        continue;
+                    }
+                    // Cars stay out of a coned-off stretch.
+                    let works = ["cone", "roadwork"].iter().any(|k| {
+                        profile.props.get(*k).is_some_and(|p| {
+                            !p.off && p.along.is_none_or(|[a, b]| here > a - 4. && here < b + 4.)
+                        })
+                    });
+                    if kind == "parked_car" && works {
+                        continue;
+                    }
+                    // Some bays stand empty.
+                    if kind == "parked_car" && noise([here * 0.7, side], [1., 1.], 91) < 0.35 {
+                        continue;
+                    }
+                    let in_road = matches!(kind, "parked_car" | "cone" | "roadwork");
+                    let out = match kind {
+                        "parked_car" => -profile.parking.max(2.2) / 2.,
+                        "cone" | "roadwork" => -0.8,
+                        _ if profile.sidewalk == 0. => {
+                            if raised {
+                                0.1
+                            } else {
+                                0.9 + profile.shoulder
+                            }
+                        }
+                        "tree" => 0.9,
+                        "bench" | "bus_stop" => (profile.sidewalk - 0.8).max(0.4),
+                        _ => 0.45,
+                    };
+                    let spot = side * (half + out);
+                    let up = if profile.sidewalk > 0. && !in_road {
+                        profile.curb_height
+                    } else {
+                        0.
+                    };
+                    let base = x.point(spot, up);
+                    if crowded || merging(flat(base), x.y) {
+                        continue;
+                    }
+                    // Trees and benches would stand in the air on a bare deck.
+                    if raised && profile.sidewalk == 0. && matches!(kind, "tree" | "bench") {
+                        continue;
+                    }
+                    let facing = match kind {
+                        "speed_sign" | "roadwork" => scale(x.d, -side),
+                        "parked_car" => scale(x.d, side),
+                        _ => scale(right(x.d), -side),
+                    };
+                    let id = format!("{}#{kind}{}-{n}", owner.id, u8::from(side > 0.));
+                    if kind == "lamp" {
+                        let lit = format!("{}#glow{}-{n}", owner.id, u8::from(side > 0.));
+                        placer.light(owner, profile.lamp_light, lit, base, facing);
+                    }
+                    if kind == "utility_pole" {
+                        if let Some(before) = last.replace(base) {
+                            placer.wires(before, base);
+                        }
+                    }
+                    placer.stand(owner, profile, kind, id, base, facing);
+                }
+            }
+        }
+    }
+
+    /// Signs before each exit from this road, and a cushion where it splits.
+    fn exits(&self, index: usize, placer: &mut Placer) {
+        let road = &self.roads[index];
+        let (profile, owner) = (road.profile, road.entity);
+        if !profile.markings {
+            return;
+        }
+        let half = profile.width() / 2.;
+        for (n, ramp) in self.roads.iter().enumerate() {
+            // A ramp leaves from its branch, or from its slip when it exits.
+            let leaving = ramp.branch.or(ramp.slip.filter(|s| s.exit));
+            let Some(slip) = leaving.filter(|s| s.host == index) else {
+                continue;
+            };
+            let travel = slip.side;
+            let spots = [
+                (
+                    "exit_sign",
+                    slip.s - travel * (slip.lane + slip.taper + 100.),
+                    half + 2.,
+                ),
+                (
+                    "exit_sign",
+                    slip.s - travel * slip.lane,
+                    half + ramp.profile.width() + 2.,
+                ),
+                ("crash_cushion", slip.s + travel * 22., half + 0.7),
+            ];
+            for (k, (kind, s, out)) in spots.into_iter().enumerate() {
+                if s < road.setback[0] || s > road.axis.length - road.setback[1] {
+                    continue;
+                }
+                if props::spacing(profile, kind).is_none() {
+                    continue;
+                }
+                let x = road.axis.sample(s);
+                let base = x.point(slip.side * out, 0.);
+                let id = format!("{}#{kind}{n}-{k}", owner.id);
+                // Both face the traffic coming.
+                placer.stand(owner, profile, kind, id, base, scale(x.d, -travel));
+            }
+        }
+    }
+
+    /// Bollards, pedestrian signals and yield signs at an intersection.
+    fn corners(&self, node: &Node, placer: &mut Placer) {
+        let n = node.legs.len();
+        if n < 3 {
+            return;
+        }
+        let owner = node.entity;
+        let at_leg = |leg: &Leg, s: f32, out: f32| {
+            add(add(node.p, scale(leg.d, s)), scale(right(leg.d), out))
+        };
+        for (i, leg) in node.legs.iter().enumerate() {
+            let road = &self.roads[leg.road];
+            let (profile, setback) = (road.profile, road.setback[leg.end]);
+            if leg.sidewalk <= 0. {
+                continue;
+            }
+            let y = node.y + leg.curb;
+            // The driver's right, arriving.
+            let kerb = -1.;
+            if node.control == Control::Signals && props::spacing(profile, "ped_signal").is_some() {
+                let p = at(at_leg(leg, setback + 0.8, kerb * -(leg.half + 0.6)), y);
+                let id = format!("{}#walk{i}", owner.id);
+                placer.stand(owner, profile, "ped_signal", id, p, right(leg.d));
+            }
+            let arriving = if leg.end == 0 {
+                profile.lanes_back
+            } else {
+                profile.lanes_forward
+            };
+            if node.control == Control::Roundabout
+                && arriving > 0
+                && props::spacing(profile, "yield_sign").is_some()
+            {
+                let p = at(at_leg(leg, setback + 0.3, kerb * (leg.half + 0.5)), y);
+                let id = format!("{}#yield{i}", owner.id);
+                placer.stand(owner, profile, "yield_sign", id, p, leg.d);
+            }
+            // Bollards either side of the crossing, clear of its dropped curb.
+            if let Some(every) = props::spacing(profile, "bollard") {
+                for side in [-1., 1.] {
+                    for k in 0..3 {
+                        let s = setback + 5. + k as f32 * every;
+                        let p = at(at_leg(leg, s, side * (leg.half + 0.35)), y);
+                        let id = format!("{}#post{i}-{}-{k}", owner.id, u8::from(side > 0.));
+                        placer.stand(owner, profile, "bollard", id, p, scale(right(leg.d), -side));
+                    }
+                }
+            }
+        }
+    }
+
+    /// A raised intersection's pier and the barriers round its corners.
+    fn guard(&self, project: &Project, node: &Node, placer: &mut Placer) {
+        let Some(widest) = node.legs.iter().max_by(|a, b| a.half.total_cmp(&b.half)) else {
+            return;
+        };
+        let floor = ground(project, node.p).unwrap_or(0.);
+        if node.legs.len() < 2 || node.y - floor < 1. {
+            return;
+        }
+        let profile = self.roads[widest.road].profile;
+        let owner = node.entity;
+        if node.y - floor >= PIER_FROM
+            && props::spacing(profile, "pier_column").is_some()
+            && !self.road_below(None, node.p, node.y)
+        {
+            let id = format!("{}#pier", owner.id);
+            let under = at(node.p, node.y - DEPTH);
+            let across = profile.width().min(8.);
+            placer.pier(owner, profile, id, under, floor, widest.d, across);
+        }
+        let Some(piece) = props::spacing(profile, "barrier") else {
+            return;
+        };
+        let n = node.legs.len();
+        for i in 0..n {
+            let (a, b) = (node.legs[i], node.legs[(i + 1) % n]);
+            let end = |leg: &Leg, side: f32| {
+                let s = self.roads[leg.road].setback[leg.end];
+                let out = (leg.half + leg.sidewalk - 0.15) * side;
+                add(add(node.p, scale(leg.d, s)), scale(right(leg.d), out))
+            };
+            let (from, to) = (end(&a, 1.), end(&b, -1.));
+            let theta = between(a.d, b.d);
+            let bend = if theta < PI - 0.05 && theta > 0.2 {
+                let wa = a.half + a.sidewalk - 0.15;
+                let wb = b.half + b.sidewalk - 0.15;
+                add(
+                    add(node.p, scale(a.d, meet(theta, wa, wb)[0])),
+                    scale(right(a.d), wa),
+                )
+            } else {
+                scale(add(from, to), 0.5)
+            };
+            let point = |t: f32| {
+                let u = 1. - t;
+                add(
+                    add(scale(from, u * u), scale(bend, 2. * u * t)),
+                    scale(to, t * t),
+                )
+            };
+            let rough = length(sub(bend, from)) + length(sub(to, bend));
+            let count = (rough / piece).ceil().clamp(1., 100.) as usize;
+            let up = if a.sidewalk > 0. { a.curb } else { 0. };
+            for k in 0..count {
+                let (p, q) = (
+                    point(k as f32 / count as f32),
+                    point((k + 1) as f32 / count as f32),
+                );
+                let inward = sub(node.p, scale(add(p, q), 0.5));
+                let id = format!("{}#rail{i}-{k}", owner.id);
+                let ends = [at(p, node.y + up), at(q, node.y + up)];
+                placer.barrier(owner, profile, id, ends, inward);
+            }
+        }
+    }
+
+    /// Where ramps join the road at `index`.
+    fn openings(&self, index: usize) -> Vec<Opening> {
+        let host = &self.roads[index];
+        let reach = host.profile.width() / 2. + host.profile.sidewalk;
+        let half = host.profile.width() / 2.;
+        self.roads
+            .iter()
+            .flat_map(|ramp| {
+                [ramp.slip, ramp.branch]
+                    .into_iter()
+                    .flatten()
+                    .map(move |slip| (ramp, slip))
+            })
+            .filter(|(_, slip)| slip.host == index)
+            .map(|(ramp, slip)| {
+                let wide = ramp.profile.width();
+                // Where the ramp's own way in runs across the sidewalk.
+                let mut gap: Option<[f32; 2]> = None;
+                let all = ramp
+                    .axis
+                    .span(ramp.setback[0], ramp.axis.length - ramp.setback[1]);
+                for w in all.windows(2) {
+                    for k in 0..4 {
+                        let t = k as f32 / 4.;
+                        let p = add(w[0].p, scale(sub(w[1].p, w[0].p), t));
+                        if length(sub(p, host.axis.sample(slip.s).p)) > 150. {
+                            continue;
+                        }
+                        let mut s = slip.s;
+                        for _ in 0..4 {
+                            let x = host.axis.sample(s);
+                            s = (x.s + dot(sub(p, x.p), x.d)).clamp(0., host.axis.length);
+                        }
+                        let x = host.axis.sample(s);
+                        let out = dot(sub(p, x.p), right(x.d)) * slip.side;
+                        if (w[0].y - x.y).abs() < 3.
+                            && out - wide / 2. < reach - 0.05
+                            && out + wide / 2. > half + 0.05
+                        {
+                            let g = gap.get_or_insert([s, s]);
+                            *g = [g[0].min(s), g[1].max(s)];
+                        }
+                    }
+                }
+                Opening { slip, wide, gap }
+            })
+            .collect()
     }
 
     /// How each end of a road meets its intersection.
@@ -712,7 +1229,13 @@ impl<'a> Network<'a> {
     }
 
     /// Signals, signs and roundabout islands.
-    fn controls(&self, node: &Node, drawing: &mut Drawing, placements: &mut Vec<Placement>) {
+    fn controls(
+        &self,
+        node: &Node,
+        drawing: &mut Drawing,
+        placements: &mut Vec<Placement>,
+        used: &mut BTreeSet<&'static str>,
+    ) {
         if node.degree() < 2 {
             return;
         }
@@ -803,6 +1326,11 @@ impl<'a> Network<'a> {
                 });
                 continue;
             }
+            used.insert(if node.control == Control::Stop {
+                "stop_sign"
+            } else {
+                "signal"
+            });
             if node.control == Control::Stop {
                 block(foot, [0.08, 2.1, 0.08], y, POLE);
                 block(foot, [0.75, 0.75, 0.05], y + 2.1, "#b3261e");
@@ -890,8 +1418,14 @@ impl<'a> Network<'a> {
                 )
             } else if straight {
                 (vec![mouth_a, mouth_b], vec![outer_a, outer_b])
-            } else if theta < PI {
-                let radius = a.radius.min(b.radius);
+            } else if theta < PI && {
+                let [ka, kb] = meet(theta, a.half, b.half);
+                setback(&a) - ka > 0.05 && setback(&b) - kb > 0.05
+            } {
+                // A short road leaves less room, so the corner tightens.
+                let [ka, kb] = meet(theta, a.half, b.half);
+                let room = (setback(&a) - ka).min(setback(&b) - kb);
+                let radius = a.radius.min(b.radius).min(room * (theta / 2.).tan());
                 let tangent = radius / (theta / 2.).tan();
                 let corner = miter(a.half, b.half);
                 let (from, to) = (
@@ -910,8 +1444,33 @@ impl<'a> Network<'a> {
                     add(center, [u[0] * cos - u[1] * sin, u[0] * sin + u[1] * cos])
                 }));
                 curb.push(mouth_b);
-                let bend = miter(a.half + a.sidewalk, b.half + b.sidewalk);
-                (curb, vec![outer_a, bend, outer_b])
+                let (wa, wb) = (a.half + a.sidewalk, b.half + b.sidewalk);
+                let [ka, kb] = meet(theta, wa, wb);
+                let outer = if ka <= setback(&a) + 0.01 && kb <= setback(&b) + 0.01 {
+                    if [a.road, b.road]
+                        .iter()
+                        .any(|&r| self.roads[r].profile.round_back_corners)
+                    {
+                        let bend = miter(wa, wb);
+                        (0..=8)
+                            .map(|k| {
+                                let t = k as f32 / 8.;
+                                let u = 1. - t;
+                                add(
+                                    add(scale(outer_a, u * u), scale(bend, 2. * u * t)),
+                                    scale(outer_b, t * t),
+                                )
+                            })
+                            .collect()
+                    } else {
+                        vec![outer_a, miter(wa, wb), outer_b]
+                    }
+                } else {
+                    vec![outer_a, outer_b]
+                };
+                (curb, outer)
+            } else if theta < PI {
+                (vec![mouth_a, mouth_b], vec![outer_a, outer_b])
             } else {
                 let bezier = |p: V2, c: V2, q: V2| -> Vec<V2> {
                     (0..=10)
@@ -972,11 +1531,29 @@ impl<'a> Network<'a> {
                     drawing.wall(&profile.curb, w[0], w[1], [y, top], face);
                 }
             }
-            let (edge, height) = if walk { (&outer, top) } else { (&curb, y) };
-            for w in edge.windows(2) {
-                let face = toward(w[0], w[1], false);
-                drawing.wall(&profile.curb, w[0], w[1], [y - DEPTH, height], face);
-            }
+            let (edge, height, surfaced) = if walk {
+                (&outer, top, &profile.paving)
+            } else {
+                (&curb, y, &profile.asphalt)
+            };
+            let mut along = 0.;
+            let line: Vec<Edge> = (0..edge.len())
+                .map(|i| {
+                    let (p, q) = (edge[i.saturating_sub(1)], edge[(i + 1).min(edge.len() - 1)]);
+                    if i > 0 {
+                        along += length(sub(edge[i], edge[i - 1]));
+                    }
+                    (along, at(edge[i], height), toward(p, q, false), y - DEPTH)
+                })
+                .collect();
+            let seed = paint::seed(&node.entity.id) ^ i as u32;
+            fringe(
+                drawing,
+                [surfaced, &profile.curb],
+                &line,
+                profile.weather,
+                seed,
+            );
             pavement.extend(curb);
         }
         // The widest road paves the intersection.
@@ -985,8 +1562,112 @@ impl<'a> Network<'a> {
             .iter()
             .max_by(|a, b| a.half.total_cmp(&b.half))
             .unwrap();
-        drawing.floor(&self.roads[widest.road].profile.asphalt, &pavement, y);
+        let road = &self.roads[widest.road];
+        if node.circles > 1 && node.ring > 0. && Sheet::accepts(&road.profile.asphalt) {
+            circulating(node, road, &pavement, drawing);
+        } else {
+            drawing.floor(&road.profile.asphalt, &pavement, y);
+        }
     }
+}
+
+/// A roundabout's pavement with its lane lines: the ring itself, textured
+/// round the circle, and the flares outside it.
+fn circulating(node: &Node, road: &Road, outline: &[V2], drawing: &mut Drawing) {
+    let profile = road.profile;
+    let (inner, ring, y) = (node.island, node.ring, node.y);
+    let lane = (ring - inner) / node.circles as f32;
+    let middle = (ring + inner) / 2.;
+    let mut sheet = Sheet::new(&profile.asphalt);
+    let marks = if profile.markings {
+        (1..node.circles)
+            .map(|k| {
+                let x = inner + k as f32 * lane - middle;
+                let mut mark = paint::paint(&profile.white, [x - 0.06, x + 0.06], [0., 1e5]);
+                mark.repeat = [4., 2., 0., 0.];
+                mark
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    sheet.recipe = surface::Recipe {
+        width: ring - inner,
+        lanes: (0..node.circles)
+            .map(|k| inner + (k as f32 + 0.5) * lane - middle)
+            .collect(),
+        age: profile.weather,
+        grain: profile.grain,
+        wear: profile.wear,
+        seed: paint::seed(&node.entity.id),
+        marks,
+        ..Default::default()
+    };
+    let material = sheet.material();
+    let angle_of = |p: V2| (p[1] - node.p[1]).atan2(p[0] - node.p[0]).rem_euclid(TAU);
+    let mut angles: Vec<f32> = outline.iter().map(|&p| angle_of(p)).collect();
+    angles.extend((0..64).map(|k| k as f32 / 64. * TAU));
+    angles.sort_by(f32::total_cmp);
+    angles.dedup_by(|a, b| (*a - *b).abs() < 1e-3);
+    // How far the outline is from the center at an angle.
+    let edge = |angle: f32| {
+        let d = [angle.cos(), angle.sin()];
+        (0..outline.len())
+            .filter_map(|i| {
+                let a = sub(outline[i], node.p);
+                let e = sub(outline[(i + 1) % outline.len()], outline[i]);
+                let turn = cross(d, e);
+                if turn.abs() < 1e-6 {
+                    return None;
+                }
+                let (far, t) = (cross(a, e) / turn, cross(a, d) / turn);
+                (far > 0. && (-1e-3..=1.001).contains(&t)).then_some(far)
+            })
+            .fold(ring, f32::max)
+    };
+    let at_polar =
+        |radius: f32, angle: f32| at(add(node.p, scale([angle.cos(), angle.sin()], radius)), y);
+    for i in 0..angles.len() {
+        let a = angles[i];
+        let mut b = angles[(i + 1) % angles.len()];
+        if b <= a {
+            b += TAU;
+        }
+        drawing.textured(
+            &material,
+            [
+                at_polar(inner, a),
+                at_polar(inner, b),
+                at_polar(ring, b),
+                at_polar(ring, a),
+            ],
+            [
+                [inner - middle, a * middle],
+                [inner - middle, b * middle],
+                [ring - middle, b * middle],
+                [ring - middle, a * middle],
+            ],
+            [0., 1., 0.],
+        );
+        // Just inside each end, so a mouth's straight edge stays straight.
+        let (ra, rb) = (edge(a + 1e-4), edge(b - 1e-4));
+        if ra > ring + 0.01 || rb > ring + 0.01 {
+            drawing.quad(
+                &profile.asphalt,
+                [
+                    at_polar(ring, a),
+                    at_polar(ring, b),
+                    at_polar(rb, b),
+                    at_polar(ra, a),
+                ],
+                [0., 1., 0.],
+            );
+        }
+    }
+}
+
+fn flat(p: V3) -> V2 {
+    [p[0], p[2]]
 }
 
 /// How wide the stones along a kerb are, and how long.
@@ -1045,6 +1726,7 @@ fn kerb(drawing: &mut Drawing, material: &str, rails: &[Rail], weather: f32, see
             let chip = 0.012
                 + weather * 0.09 * (bump - 0.62).max(0.) * 2.5
                 + if joint { 0.02 } else { 0. };
+            let chip = chip.min((top[1] - foot[1] - 0.035).max(0.));
             let shift = weather * 0.02 * (noise([s, 7.5], [0.9, 1.], seed) - 0.5);
             let lift = weather * 0.012 * noise([(s / STONE).floor(), 3.], [1., 1.], seed);
             let at = |p: V3, over: f32, up: f32| -> V3 {
@@ -1091,21 +1773,60 @@ fn paved(
     [edge, far]: [f32; 2],
     side: f32,
     outer: bool,
+    dips: &[[f32; 2]],
 ) {
     let (curb, weather) = (profile.curb_height, profile.weather);
     let back = edge + KERB * side;
+    // The curb drops to meet each crossing, easing over a meter either side.
+    let low = curb.min(0.05);
+    let height = |s: f32| {
+        dips.iter().fold(curb, |h, &[a, b]| {
+            let away = (a - s).max(s - b).max(0.);
+            h.min(low + (curb - low) * away.min(1.))
+        })
+    };
+    let mut cut = stations.to_vec();
+    for &[a, b] in dips {
+        for s in [a - 1., a, b, b + 1.] {
+            let (from, to) = (stations[0].s, stations[stations.len() - 1].s);
+            if s > from + 0.05 && s < to - 0.05 {
+                let i = cut.partition_point(|x| x.s < s).clamp(1, cut.len() - 1);
+                let (m, n) = (cut[i - 1], cut[i]);
+                let t = ((s - m.s) / (n.s - m.s).max(1e-4)).clamp(0., 1.);
+                let mut x = m;
+                x.s = s;
+                x.p = add(m.p, scale(sub(n.p, m.p), t));
+                x.y = m.y + (n.y - m.y) * t;
+                x.tilt = m.tilt + (n.tilt - m.tilt) * t;
+                x.lift = m.lift + (n.lift - m.lift) * t;
+                cut.insert(i, x);
+            }
+        }
+    }
+    let stations = &cut[..];
     let rails: Vec<Rail> = stations
         .iter()
         .map(|x| Rail {
             s: x.s,
             foot: x.point(edge, 0.),
-            top: x.point(edge, curb),
-            back: x.point(back, curb),
+            top: x.point(edge, height(x.s)),
+            back: x.point(back, height(x.s)),
         })
         .collect();
     kerb(drawing, &profile.curb, &rails, weather, seed);
     if !outer {
-        strip(drawing, &profile.paving, stations, [back, far], curb);
+        for w in stations.windows(2) {
+            drawing.quad(
+                &profile.paving,
+                [
+                    w[0].point(back, height(w[0].s)),
+                    w[1].point(back, height(w[1].s)),
+                    w[1].point(far, curb),
+                    w[0].point(far, curb),
+                ],
+                [0., 1., 0.],
+            );
+        }
         return;
     }
     let (from, to) = (stations[0].s, stations[stations.len() - 1].s);
@@ -1130,7 +1851,7 @@ fn paved(
             let end = reach(s);
             let mut base = point(end, 0.);
             base[1] -= DEPTH;
-            (point(back, curb), point(end, curb), base)
+            (point(back, height(s)), point(end, curb), base)
         };
         let toward = scale(right(w[0].d), side);
         for k in 0..parts {
@@ -1198,6 +1919,67 @@ fn face(
             ],
             [toward[0], 0., toward[1]],
         );
+    }
+}
+
+/// A ramp joining a road: its lane, and the stretch its way in crosses.
+struct Opening {
+    slip: Slip,
+    wide: f32,
+    gap: Option<[f32; 2]>,
+}
+
+impl Opening {
+    /// How far the lane pushes the road's edge out at `s`.
+    fn shift(&self, s: f32) -> f32 {
+        let slip = self.slip;
+        let [a, b] = slip.span();
+        if s < a || s > b {
+            return 0.;
+        }
+        let u = (s - slip.s) * slip.way;
+        self.wide * (1. - ((u - slip.lane) / slip.taper.max(0.1)).clamp(0., 1.))
+    }
+}
+
+/// The edge of a flat surface at one place: how far along, the point, which
+/// way is out and how low its side reaches.
+type Edge = (f32, V3, V2, f32);
+
+/// An edge's side face, with age leaving it ragged: the surface runs a little
+/// past its line by an uneven amount.
+fn fringe(drawing: &mut Drawing, [top, side]: [&str; 2], line: &[Edge], weather: f32, seed: u32) {
+    let (Some(first), Some(last)) = (line.first(), line.last()) else {
+        return;
+    };
+    let reach = |s: f32| {
+        let fade = (s - first.0).min(last.0 - s).clamp(0., 1.);
+        let broken =
+            noise([s, 17.5], [0.3, 1.], seed) * 0.7 + noise([s, 23.5], [1.3, 1.], seed) * 0.3;
+        weather * fade * 0.22 * (broken - 0.3).max(0.)
+    };
+    for w in line.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        let parts = if weather > 0. {
+            ((b.0 - a.0) / 0.3).ceil().max(1.) as usize
+        } else {
+            1
+        };
+        let at_k = |k: usize| {
+            let t = k as f32 / parts as f32;
+            let p: V3 = std::array::from_fn(|i| a.1[i] + (b.1[i] - a.1[i]) * t);
+            let out = add(a.2, scale(sub(b.2, a.2), t));
+            let j = reach(a.0 + (b.0 - a.0) * t);
+            let q = [p[0] + out[0] * j, p[1], p[2] + out[1] * j];
+            (p, q, [q[0], a.3 + (b.3 - a.3) * t, q[2]], j)
+        };
+        for k in 0..parts {
+            let (m, n) = (at_k(k), at_k(k + 1));
+            if m.3 > 1e-3 || n.3 > 1e-3 {
+                drawing.quad(top, [m.0, n.0, n.1, m.1], [0., 1., 0.]);
+            }
+            drawing.quad(side, [m.2, n.2, n.1, m.1], [a.2[0], 0., a.2[1]]);
+        }
     }
 }
 
@@ -1279,22 +2061,29 @@ fn slip_lane(host: &Road, ramp: &Road, slip: Slip, drawing: &mut Drawing) {
             [outer, v(i)],
         ];
         drawing.textured(&material, corners, uvs, [0., 1., 0.]);
-        let out = scale(a.3, slip.side);
-        drawing.quad(
-            &ramp.profile.curb,
-            [
-                at(a.2, a.0 - DEPTH),
-                at(b.2, b.0 - DEPTH),
-                at(b.2, b.0),
-                at(a.2, a.0),
-            ],
-            [out[0], 0., out[1]],
-        );
     }
+    // A road with a sidewalk walls the lane's outer side itself.
+    if host.profile.sidewalk > 0. {
+        return;
+    }
+    let outer: Vec<Edge> = (0..=count)
+        .map(|i| {
+            let u = total * i as f32 / count as f32;
+            let x = at_u(u);
+            (u, at(x.2, x.0), scale(x.3, slip.side), x.0 - DEPTH)
+        })
+        .collect();
+    fringe(
+        drawing,
+        [&ramp.profile.asphalt, &ramp.profile.curb],
+        &outer,
+        ramp.profile.weather,
+        paint::seed(&ramp.entity.id) ^ 9,
+    );
 }
 
 /// The part of a road between its intersections.
-fn section(road: &Road, ends: [End; 2], openings: &[(f32, [f32; 2])], drawing: &mut Drawing) {
+fn section(road: &Road, ends: [End; 2], openings: &[Opening], drawing: &mut Drawing) {
     let profile = road.profile;
     let axis = &road.axis;
     let [from, to] = [road.setback[0], axis.length - road.setback[1]];
@@ -1307,17 +2096,81 @@ fn section(road: &Road, ends: [End; 2], openings: &[(f32, [f32; 2])], drawing: &
     for side in [-1., 1.] {
         let edge = half * side;
         let outer = (half + profile.sidewalk) * side;
-        let top = if profile.sidewalk > 0. { curb } else { 0. };
-        if profile.sidewalk >= 2. * KERB {
-            let seed = paint::seed(&road.entity.id) ^ if side > 0. { 1 } else { 2 };
-            paved(drawing, profile, seed, &all, [edge, outer], side, true);
-            continue;
+        let joining: Vec<&Opening> = openings.iter().filter(|o| o.slip.side == side).collect();
+        let seed = paint::seed(&road.entity.id) ^ if side > 0. { 1 } else { 2 };
+        // A sidewalk stops where a ramp's way in crosses it, and the plain
+        // edge also where a slip lane takes it over.
+        let mut gaps: Vec<[f32; 2]> = joining.iter().filter_map(|o| o.gap).collect();
+        if profile.sidewalk == 0. {
+            gaps.extend(joining.iter().map(|o| o.slip.span()));
         }
-        if profile.sidewalk > 0. {
-            strip(drawing, &profile.paving, &all, [edge, outer], curb);
-            face(drawing, &profile.curb, &all, edge, [0., curb], -side);
+        gaps.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        let mut start = from;
+        for gap in gaps.into_iter().chain([[to, to]]) {
+            let (a, b) = (start, gap[0].min(to));
+            start = start.max(gap[1]);
+            if b - a < 0.3 {
+                continue;
+            }
+            // The edge moves out round a slip lane.
+            let mut stations = axis.span(a, b);
+            if joining.iter().any(|o| {
+                let [x, y] = o.slip.span();
+                y > a && x < b
+            }) {
+                let steps = ((b - a) / 3.).ceil() as usize;
+                stations = (0..=steps)
+                    .map(|i| {
+                        let mut x = axis.sample(a + (b - a) * i as f32 / steps as f32);
+                        let push = joining.iter().map(|o| o.shift(x.s)).fold(0., f32::max);
+                        x.p = add(x.p, scale(right(x.d), side * push));
+                        x
+                    })
+                    .collect();
+            }
+            if profile.sidewalk >= 2. * KERB {
+                let dips: Vec<[f32; 2]> = [
+                    (ends[0] != End::Open).then_some([from + 0.8, from + 0.8 + CROSSWALK]),
+                    (ends[1] != End::Open).then_some([to - 0.8 - CROSSWALK, to - 0.8]),
+                ]
+                .into_iter()
+                .flatten()
+                .collect();
+                paved(
+                    drawing,
+                    profile,
+                    seed,
+                    &stations,
+                    [edge, outer],
+                    side,
+                    true,
+                    &dips,
+                );
+            } else if profile.sidewalk > 0. {
+                strip(drawing, &profile.paving, &stations, [edge, outer], curb);
+                face(drawing, &profile.curb, &stations, edge, [0., curb], -side);
+                face(
+                    drawing,
+                    &profile.curb,
+                    &stations,
+                    outer,
+                    [-DEPTH, curb],
+                    side,
+                );
+            } else if profile.shoulder > 0. {
+                face(drawing, &profile.curb, &stations, outer, [-DEPTH, 0.], side);
+            } else {
+                let line: Vec<Edge> = stations
+                    .iter()
+                    .map(|x| {
+                        let out = scale(right(x.d), side);
+                        (x.s, x.point(outer, 0.), out, x.y - DEPTH)
+                    })
+                    .collect();
+                let materials = [profile.asphalt.as_str(), profile.curb.as_str()];
+                fringe(drawing, materials, &line, profile.weather, seed);
+            }
         }
-        face(drawing, &profile.curb, &all, outer, [-DEPTH, top], side);
     }
     // Underside, seen from below a bridge.
     for w in all.windows(2) {
@@ -1369,6 +2222,7 @@ fn section(road: &Road, ends: [End; 2], openings: &[(f32, [f32; 2])], drawing: &
                     [left, divide],
                     1.,
                     false,
+                    &[],
                 );
                 paved(
                     drawing,
@@ -1378,6 +2232,7 @@ fn section(road: &Road, ends: [End; 2], openings: &[(f32, [f32; 2])], drawing: &
                     [rightward, divide],
                     -1.,
                     false,
+                    &[],
                 );
             } else {
                 strip(drawing, &profile.paving, &island, [left, rightward], curb);
@@ -1393,32 +2248,48 @@ fn section(road: &Road, ends: [End; 2], openings: &[(f32, [f32; 2])], drawing: &
     }
 }
 
-/// A soft edge of uneven width that sinks under the levelled ground, so the
-/// terrain meets the road along a ragged line.
+/// Gravel beside the road, breaking up into scattered stones over the ground.
+/// It lies just over where the levelled terrain sits.
 fn verge(road: &Road, all: &[Station], drawing: &mut Drawing) {
     let profile = road.profile;
     let half = profile.width() / 2. + profile.sidewalk;
-    let wide = |x: &Station, side: f32| {
-        let wobble = (x.s * 0.9 + side).sin() * 0.25 + (x.s * 0.37 - side * 2.).sin() * 0.2;
-        half + profile.shoulder * (1. + wobble)
+    let wide = half + profile.shoulder * 1.6;
+    let material = if Sheet::accepts(&profile.curb) {
+        let mut sheet = Sheet::new(&profile.curb);
+        sheet.recipe = surface::Recipe {
+            age: profile.weather,
+            grain: profile.grain.max(0.6),
+            seed: paint::seed(&road.entity.id) ^ 13,
+            feather: [half + profile.shoulder * 0.25, wide],
+            ..Default::default()
+        };
+        sheet.material()
+    } else {
+        profile.curb.clone()
     };
-    let fine = road.axis.span(all[0].s, all[all.len() - 1].s);
-    let steps = ((fine[fine.len() - 1].s - fine[0].s) / 1.5).ceil().max(1.) as usize;
+    let (from, to) = (all[0].s, all[all.len() - 1].s);
+    let steps = ((to - from) / 2.).ceil().max(1.) as usize;
     let points: Vec<Station> = (0..=steps)
         .map(|i| {
-            let s = fine[0].s + (fine[fine.len() - 1].s - fine[0].s) * i as f32 / steps as f32;
-            road.axis.sample(s)
+            road.axis
+                .sample(from + (to - from) * i as f32 / steps as f32)
         })
         .collect();
     for w in points.windows(2) {
         for side in [-1., 1.] {
-            drawing.quad(
-                &profile.curb,
+            drawing.textured(
+                &material,
                 [
                     w[0].point(side * half, 0.),
                     w[1].point(side * half, 0.),
-                    w[1].point(side * wide(&w[1], side), -0.18),
-                    w[0].point(side * wide(&w[0], side), -0.18),
+                    w[1].point(side * wide, -0.08),
+                    w[0].point(side * wide, -0.08),
+                ],
+                [
+                    [side * half, w[0].s],
+                    [side * half, w[1].s],
+                    [side * wide, w[1].s],
+                    [side * wide, w[0].s],
                 ],
                 [0., 1., 0.],
             );
@@ -1428,7 +2299,7 @@ fn verge(road: &Road, all: &[Station], drawing: &mut Drawing) {
 
 /// The driving surface, with lane lines, turn arrows, stop lines and
 /// crosswalks baked into its textures.
-fn surface_of(road: &Road, ends: [End; 2], openings: &[(f32, [f32; 2])], drawing: &mut Drawing) {
+fn surface_of(road: &Road, ends: [End; 2], openings: &[Opening], drawing: &mut Drawing) {
     let profile = road.profile;
     let axis = &road.axis;
     let [from, to] = [road.setback[0], axis.length - road.setback[1]];
@@ -1571,8 +2442,8 @@ fn surface_of(road: &Road, ends: [End; 2], openings: &[(f32, [f32; 2])], drawing
         // Edge lines break where slip lanes join.
         let mut gaps: Vec<[f32; 2]> = openings
             .iter()
-            .filter(|o| edge && o.0 == side)
-            .map(|o| o.1)
+            .filter(|o| edge && o.slip.side == side)
+            .map(|o| o.slip.span())
             .collect();
         gaps.sort_by(|a, b| a[0].total_cmp(&b[0]));
         let mut s = lines_from;
@@ -1604,6 +2475,9 @@ fn surface_of(road: &Road, ends: [End; 2], openings: &[(f32, [f32; 2])], drawing
         all.push(mark);
     }
     all.extend(layers(profile, axis.length, &mut sheet));
+    if profile.dressing && profile.markings && profile.sidewalk > 0. {
+        all.extend(ironwork(profile, &lanes, [lines_from, lines_to]));
+    }
     sheet.recipe = surface::Recipe {
         width: profile.width(),
         lanes: if profile.traffic_marks {
@@ -1617,6 +2491,7 @@ fn surface_of(road: &Road, ends: [End; 2], openings: &[(f32, [f32; 2])], drawing
         wear: profile.wear,
         upright: false,
         seed: paint::seed(&road.entity.id),
+        feather: [0.; 2],
         marks: Vec::new(),
     };
     // A surface holds so many layers; a long road with more is cut up.
@@ -1666,6 +2541,48 @@ fn surface_of(road: &Road, ends: [End; 2], openings: &[(f32, [f32; 2])], drawing
             );
         }
     }
+}
+
+/// Manhole covers down the lanes and drain grates in the gutters.
+fn ironwork(profile: &RoadProfile, lanes: &[f32], [from, to]: [f32; 2]) -> Vec<Mark> {
+    let metal = |color: &str, x: [f32; 2], s: [f32; 2], height: f32| {
+        let mut mark = paint::paint(color, x, s);
+        mark.metallic = 0.7;
+        mark.roughness = 0.45;
+        mark.height = height;
+        mark.wears = false;
+        mark
+    };
+    let mut marks = Vec::new();
+    let mut s = from + 9.;
+    let mut n = 0;
+    while s < to - 4. && !lanes.is_empty() {
+        let x = lanes[n % lanes.len()] + if n % 2 == 0 { 0.3 } else { -0.2 };
+        for (color, r, height) in [("#4a4c4e", 0.42, 0.006), ("#303234", 0.34, -0.004)] {
+            let mut cover = metal(color, [x - r, x + r], [s - r, s + r], height);
+            cover.kind = surface::ELLIPSE;
+            marks.push(cover);
+        }
+        s += 34.;
+        n += 1;
+    }
+    let half = profile.width() / 2.;
+    let mut s = from + 3.;
+    while s < to - 2. {
+        for x in [[-half + 0.04, -half + 0.4], [half - 0.4, half - 0.04]] {
+            marks.push(metal("#55585a", x, [s, s + 0.7], 0.004));
+            let mut slots = metal(
+                "#111213",
+                [x[0] + 0.04, x[1] - 0.04],
+                [s + 0.05, s + 0.65],
+                -0.02,
+            );
+            slots.repeat = [0.1, 0.05, 0., 0.];
+            marks.push(slots);
+        }
+        s += 28.;
+    }
+    marks
 }
 
 /// A profile's own layers, in surface meters.
@@ -1815,36 +2732,12 @@ pub fn ground(project: &Project, p: V2) -> Option<f32> {
         .reduce(f32::max)
 }
 
-fn piers(project: &Project, road: &Road, drawing: &mut Drawing) {
-    let mut s = road.setback[0] + 10.;
-    while s < road.axis.length - road.setback[1] - 5. {
-        let x = road.axis.sample(s);
-        s += 20.;
-        let Some(floor) = ground(project, x.p) else {
-            continue;
-        };
-        let top = x.y - DEPTH;
-        if x.y - floor < PIER_FROM {
-            continue;
-        }
-        let side = right(x.d);
-        let across = (road.profile.width() / 2.).min(4.);
-        let corner = |a: f32, b: f32| add(x.p, add(scale(x.d, a), scale(side, b)));
-        let ring = [
-            corner(-0.6, -across),
-            corner(0.6, -across),
-            corner(0.6, across),
-            corner(-0.6, across),
-        ];
-        for i in 0..4 {
-            let (a, b) = (ring[i], ring[(i + 1) % 4]);
-            let out = sub(scale(add(a, b), 0.5), x.p);
-            drawing.wall(&road.profile.curb, a, b, [floor - 0.2, top], out);
-        }
-    }
-}
-
-fn furnish(road: &Road, out: &mut Vec<Entity>, placements: &mut Vec<Placement>) {
+fn furnish(
+    road: &Road,
+    openings: &[Opening],
+    out: &mut Vec<Entity>,
+    placements: &mut Vec<Placement>,
+) {
     for (n, item) in road.furniture.iter().enumerate() {
         let sides: &[f32] = match item.side {
             Side::Left => &[-1.],
@@ -1856,6 +2749,15 @@ fn furnish(road: &Road, out: &mut Vec<Entity>, placements: &mut Vec<Placement>) 
             let mut count = 0;
             while s < road.axis.length - road.setback[1] && count < 2000 {
                 let x = road.axis.sample(s);
+                let crowded = openings.iter().any(|o| {
+                    let [a, b] = o.slip.span();
+                    let [c, d] = o.gap.unwrap_or([a, b]);
+                    o.slip.side == side && s > a.min(c) && s < b.max(d)
+                });
+                if crowded {
+                    s += item.spacing.max(0.5);
+                    continue;
+                }
                 let offset = side * (road.profile.width() / 2. + item.offset);
                 let facing = scale(right(x.d), -side);
                 let raised = if road.profile.sidewalk > 0. && item.offset >= 0. {
@@ -1880,8 +2782,8 @@ fn furnish(road: &Road, out: &mut Vec<Entity>, placements: &mut Vec<Placement>) 
                     });
                 } else if let Some(asset) = &item.asset {
                     let mut prop = Entity::new(
+                        id.clone(),
                         id,
-                        road.entity.name.clone(),
                         EntityKind::LinkedProp {
                             asset: asset.clone(),
                             source: None,
@@ -1912,6 +2814,9 @@ pub struct Lane {
     /// The lane a turn lane or a ramp branches from or merges into.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub beside: Option<usize>,
+    /// The lane a ramp between two roads leaves; `beside` is the one it joins.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub leaves: Option<usize>,
 }
 
 /// An approach to an intersection.
@@ -1956,7 +2861,7 @@ impl Network<'_> {
         let mut leaving: BTreeMap<&str, Vec<(usize, usize)>> = BTreeMap::new();
         // Outermost lane each way of every road, for ramps to join.
         let mut outer: BTreeMap<(usize, bool), usize> = BTreeMap::new();
-        let mut ramps: Vec<(usize, Slip)> = Vec::new();
+        let mut ramps: Vec<(usize, Slip, Option<Slip>)> = Vec::new();
         for (r, road) in self.roads.iter().enumerate() {
             let profile = road.profile;
             let [from, to] = [road.setback[0], road.axis.length - road.setback[1]];
@@ -1977,7 +2882,9 @@ impl Network<'_> {
                     points.reverse();
                 }
                 let index = lanes.len();
-                if slip.exit {
+                if road.branch.is_some() {
+                    // It starts and ends on roads, not at intersections.
+                } else if slip.exit {
                     arriving.entry(road.from).or_default().push(Arrival {
                         lane: index,
                         road: r,
@@ -1989,13 +2896,14 @@ impl Network<'_> {
                 } else {
                     leaving.entry(road.from).or_default().push((index, r));
                 }
-                ramps.push((index, slip));
+                ramps.push((index, slip, road.branch));
                 lanes.push(Lane {
                     on: road.entity.id.clone(),
                     points,
                     next: Vec::new(),
                     turn: None,
                     beside: None,
+                    leaves: None,
                 });
                 continue;
             }
@@ -2041,6 +2949,7 @@ impl Network<'_> {
                         next: Vec::new(),
                         turn: None,
                         beside: None,
+                        leaves: None,
                     });
                 }
                 let (Some(bend), Some(name), Some(first)) = (extra, name, first) else {
@@ -2079,12 +2988,14 @@ impl Network<'_> {
                     next: Vec::new(),
                     turn: Some(name),
                     beside: Some(beside),
+                    leaves: None,
                 });
             }
         }
-        for (index, slip) in ramps {
+        for (index, slip, branch) in ramps {
             // Forward traffic is on the right of the host.
             lanes[index].beside = outer.get(&(slip.host, slip.side > 0.)).copied();
+            lanes[index].leaves = branch.and_then(|b| outer.get(&(b.host, b.side > 0.)).copied());
         }
         let heading = |points: &[V3], from: usize| -> V3 {
             std::array::from_fn(|k| points[from + 1][k] - points[from][k])
@@ -2104,7 +3015,8 @@ impl Network<'_> {
                     .collect();
                 let allowed = |way: &str| match a.only {
                     Some(only) => way == only,
-                    None if node.control == Control::Roundabout || node.degree() < 3 => true,
+                    None if node.degree() < 3 => true,
+                    None if node.control == Control::Roundabout && a.lanes == 1 => true,
                     None => match way {
                         "left" => a.rank == 0 && a.pocket != Some("left"),
                         "right" => a.rank + 1 == a.lanes && a.pocket != Some("right"),
@@ -2120,7 +3032,10 @@ impl Network<'_> {
                     let q = lanes[b].points[0];
                     let points = if node.control == Control::Roundabout && node.ring > 0. {
                         // Anticlockwise seen from above: falling angles.
-                        let radius = (node.ring + node.island) / 2.;
+                        // The lane by the median circles by the island.
+                        let k = a.rank.min(node.circles - 1) as f32;
+                        let lane = (node.ring - node.island) / node.circles as f32;
+                        let radius = node.island + (k + 0.5) * lane;
                         let angle = |v: V3| (v[2] - node.p[1]).atan2(v[0] - node.p[0]);
                         let start = angle(p) - 0.25;
                         let sweep = (start - (angle(q) + 0.25)).rem_euclid(TAU);
@@ -2152,6 +3067,7 @@ impl Network<'_> {
                         next: vec![b],
                         turn: Some(way),
                         beside: None,
+                        leaves: None,
                     });
                 }
             }

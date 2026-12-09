@@ -20,6 +20,8 @@ pub struct Drawn<'a> {
     pub snap: f32,
     /// Take the points' heights from the terrain.
     pub drape: bool,
+    /// Steepest rise over run between points.
+    pub max_grade: Option<f32>,
 }
 
 fn flat(p: V3) -> V2 {
@@ -151,6 +153,35 @@ fn crossing(a: [V2; 2], b: [V2; 2]) -> Option<[f32; 2]> {
     ((0. ..=1.).contains(&t) && (0. ..=1.).contains(&u)).then_some([t, u])
 }
 
+/// Moves heights until no step is steeper than `limit`, sharing each excess
+/// between its two ends so cut balances fill.
+fn ease(points: &mut [V3], limit: f32, fixed: [bool; 2]) {
+    let last = points.len() - 1;
+    let held = |i: usize| (i == 0 && fixed[0]) || (i == last && fixed[1]);
+    for _ in 0..2000 {
+        let mut moved = false;
+        for i in 0..last {
+            let rise = points[i + 1][1] - points[i][1];
+            let run = length(sub(flat(points[i + 1]), flat(points[i])));
+            let excess = rise.abs() - limit * run;
+            if excess <= 0.01 || (held(i) && held(i + 1)) {
+                continue;
+            }
+            let share = match (held(i), held(i + 1)) {
+                (true, _) => 0.,
+                (_, true) => 1.,
+                _ => 0.5,
+            };
+            points[i][1] += excess * share * rise.signum();
+            points[i + 1][1] -= excess * (1. - share) * rise.signum();
+            moved = true;
+        }
+        if !moved {
+            break;
+        }
+    }
+}
+
 /// Adds a road through the points, meeting the roads and intersections it
 /// crosses or ends on. Returns the IDs of the entities it made or changed.
 pub fn draw_road(project: &mut Project, road: Drawn) -> Result<BTreeSet<String>, String> {
@@ -167,6 +198,19 @@ pub fn draw_road(project: &mut Project, road: Drawn) -> Result<BTreeSet<String>,
         for p in &mut points {
             p[1] = road::ground(project, flat(*p)).unwrap_or(p[1]);
         }
+    }
+    if let Some(limit) = road.max_grade {
+        // Ends already meeting something keep its height.
+        let held = |p: V3| {
+            node_near(project, p, road.snap.max(0.1)).is_some()
+                || project
+                    .entities
+                    .values()
+                    .filter_map(|e| path(project, e))
+                    .any(|other| nearest(&other, flat(p)).0 <= road.snap.max(0.1))
+        };
+        let fixed = [held(points[0]), held(points[points.len() - 1])];
+        ease(&mut points, limit * 0.95, fixed);
     }
     let snap = road.snap.max(0.1);
     // Stops along the new road: segment plus fraction, and the point.
@@ -294,7 +338,7 @@ pub fn conform(project: &mut Project, terrain: &str, margin: f32) -> Result<(), 
             let reach = (setback + r.profile.sidewalk).max(node.reach());
             pieces.push((p, p, half.max(reach)));
         }
-        if let Some(slip) = r.slip {
+        for slip in [r.slip, r.branch].into_iter().flatten() {
             let host = &network.roads[slip.host];
             let [first, last] = slip.span();
             let out = slip.side * (host.profile.width() + r.profile.width()) / 2.;
@@ -491,6 +535,159 @@ fn along(points: &[V3], from: V2, toward: V2, distance: f32) -> Option<V3> {
     None
 }
 
+/// Where two roads pass over each other: the point, and each one's direction
+/// and height there.
+fn meeting(main: &[V3], other: &[V3]) -> Result<(V2, V2, (V2, f32, f32)), String> {
+    let (center, d, e, mine, theirs) = main
+        .windows(2)
+        .find_map(|w| {
+            other.windows(2).find_map(|o| {
+                let [t, u] = crossing([flat(w[0]), flat(w[1])], [flat(o[0]), flat(o[1])])?;
+                let mine = w[0][1] + (w[1][1] - w[0][1]) * t;
+                let theirs = o[0][1] + (o[1][1] - o[0][1]) * u;
+                let center = add(flat(w[0]), scale(sub(flat(w[1]), flat(w[0])), t));
+                let d = unit(sub(flat(w[1]), flat(w[0])));
+                let e = unit(sub(flat(o[1]), flat(o[0])));
+                Some((center, d, e, mine, theirs))
+            })
+        })
+        .ok_or("the two roads do not cross")?;
+    if (mine - theirs).abs() < CLEAR {
+        return Err(format!(
+            "an interchange needs the roads at least {CLEAR} m apart in height where they cross"
+        ));
+    }
+    Ok((center, d, (e, mine, theirs)))
+}
+
+/// One ramp each way round every corner of two highways: an outer one for the
+/// turn to the driver's right and a loop for the turn to the left.
+pub fn cloverleaf(
+    project: &mut Project,
+    id: &str,
+    highway: &str,
+    cross_road: &str,
+    radius: f32,
+) -> Result<BTreeSet<String>, String> {
+    if !(25. ..=150.).contains(&radius) {
+        return Err("loop_radius is 25 to 150 m".into());
+    }
+    let get = |name: &str| {
+        let entity = project
+            .entities
+            .get(name)
+            .ok_or_else(|| format!("no road `{name}`"))?;
+        let points = path(project, entity)
+            .ok_or_else(|| format!("`{name}` is not a road between intersections"))?;
+        let EntityKind::Road { profile, .. } = &entity.kind else {
+            return Err(format!("`{name}` is not a road"));
+        };
+        Ok((name.to_owned(), points, profile.clone()))
+    };
+    let (a, b) = (get(highway)?, get(cross_road)?);
+    let (center, d, (e, ha, hb)) = meeting(&a.1, &b.1)?;
+    let ramp = RoadProfile {
+        lanes_forward: 1,
+        lanes_back: 0,
+        lane_width: 4.,
+        sidewalk: 0.,
+        median: 0.,
+        parking: 0.,
+        bike: 0.,
+        turn_lane: 0.,
+        ..a.2.clone()
+    };
+    let wide = ramp.width();
+    let mut ramps = Vec::new();
+    for (source, other, t, along_other, hs, hd) in [
+        (&a, &b, d, e, ha, hb),
+        (&a, &b, scale(d, -1.), e, ha, hb),
+        (&b, &a, e, d, hb, ha),
+        (&b, &a, scale(e, -1.), d, hb, ha),
+    ] {
+        // The way a right turn leaves along the other road.
+        let r = if dot(along_other, right(t)) >= 0. {
+            along_other
+        } else {
+            scale(along_other, -1.)
+        };
+        let out = |road: &RoadProfile| (road.width() + wide) / 2.;
+        let (here, there) = (out(&source.2), out(&other.2));
+        let (cx, cy) = (there + radius, here + radius);
+        // The outer ramp clears the loop in its corner.
+        let big = cx + cy + radius * 1.42 + 20.;
+        let reach = big + 40.;
+        for (road, toward) in [(source, scale(t, -1.)), (other, r), (other, scale(r, -1.))] {
+            if along(&road.1, center, toward, reach + 100.).is_none() {
+                return Err(format!(
+                    "`{}` needs {:.0} m each side of the crossing for this loop_radius",
+                    road.0,
+                    reach + 100.
+                ));
+            }
+        }
+        let p = |x: f32, y: f32| add(center, add(scale(t, x), scale(r, y)));
+        let right_turn = (
+            p(-reach, here),
+            vec![p(-(big - there), here), p(-there, big - here)],
+            p(-there, reach),
+            [60., 40.],
+            60.,
+        );
+        let loop_turn = (
+            p(cx, here),
+            vec![
+                p(cx + radius, here),
+                p(cx + radius, cy + radius),
+                p(there, cy + radius),
+            ],
+            p(there, cy),
+            [20., 20.],
+            radius,
+        );
+        for (from, via, to, [lane, taper], bend) in [right_turn, loop_turn] {
+            // Height falls or climbs evenly along the way.
+            let mut line = vec![from];
+            line.extend(&via);
+            line.push(to);
+            let total: f32 = line.windows(2).map(|w| length(sub(w[1], w[0]))).sum();
+            let mut run = 0.;
+            let via: Vec<V3> = line
+                .windows(2)
+                .take(via.len())
+                .map(|w| {
+                    run += length(sub(w[1], w[0]));
+                    at(w[1], hs + (hd - hs) * run / total)
+                })
+                .collect();
+            ramps.push(EntityKind::Road {
+                from: source.0.clone(),
+                to: other.0.clone(),
+                via,
+                profile: ramp.clone(),
+                radius: bend,
+                spiral: 0.,
+                furniture: Vec::new(),
+                merge: Some(super::Merge {
+                    at: at(to, hd),
+                    exit: false,
+                    lane,
+                    taper,
+                    leaves: Some(at(from, hs)),
+                }),
+            });
+        }
+    }
+    let mut touched = BTreeSet::new();
+    for kind in ramps {
+        let name = unused(project, id);
+        let entity = Entity::new(name.clone(), "Ramp", kind);
+        project.entities.insert(name.clone(), entity);
+        touched.insert(name);
+    }
+    Ok(touched)
+}
+
 /// Ramps of a diamond interchange where the `cross` road passes over or under
 /// the `highway`. Ramps leave the highway `reach` meters before the crossing,
 /// rejoin it as far after, and meet the cross road `spread` meters out.
@@ -510,23 +707,7 @@ pub fn interchange(
         path(project, entity).ok_or_else(|| format!("`{name}` is not a road between intersections"))
     };
     let (main, other) = (get(highway)?, get(cross_road)?);
-    let (center, d, height) = main
-        .windows(2)
-        .find_map(|w| {
-            other.windows(2).find_map(|o| {
-                let [t, u] = crossing([flat(w[0]), flat(w[1])], [flat(o[0]), flat(o[1])])?;
-                let mine = w[0][1] + (w[1][1] - w[0][1]) * t;
-                let theirs = o[0][1] + (o[1][1] - o[0][1]) * u;
-                let center = add(flat(w[0]), scale(sub(flat(w[1]), flat(w[0])), t));
-                Some((center, unit(sub(flat(w[1]), flat(w[0]))), (mine, theirs)))
-            })
-        })
-        .ok_or("the two roads do not cross")?;
-    if (height.0 - height.1).abs() < CLEAR {
-        return Err(format!(
-            "an interchange needs the roads at least {CLEAR} m apart in height where they cross"
-        ));
-    }
+    let (center, d, _) = meeting(&main, &other)?;
     let EntityKind::Road { profile, .. } = &project.entities[highway].kind else {
         return Err(format!("`{highway}` is not a road"));
     };
@@ -576,6 +757,7 @@ pub fn interchange(
                         exit,
                         lane: 60.,
                         taper: 40.,
+                        leaves: None,
                     }),
                 },
             );

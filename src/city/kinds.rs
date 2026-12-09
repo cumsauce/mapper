@@ -21,6 +21,18 @@ pub struct RoadProfile {
     pub curb_height: f32,
     /// Curb radius at intersection corners.
     pub corner_radius: f32,
+    /// Round the back of the sidewalk at corners too, for parks and open
+    /// ground. Streets with buildings keep it square.
+    pub round_back_corners: bool,
+    /// Lamps, signs and street furniture where this kind of road has them.
+    pub dressing: bool,
+    /// Brightness of each street lamp's light in lumens; 0 for none.
+    pub lamp_light: f32,
+    /// Models and spacing for `lamp`, `tree`, `bench`, `bin`, `hydrant`,
+    /// `speed_sign`, `barrier`, `pier_column`, `pier_cap`, `exit_sign`,
+    /// `crash_cushion`, `bollard`, `ped_signal`, `yield_sign`, `utility_pole`,
+    /// and when listed `bus_stop`, `parked_car`, `cone` and `roadwork`.
+    pub props: std::collections::BTreeMap<String, Prop>,
     /// Lane lines, stop lines and crosswalks.
     pub markings: bool,
     /// Length of a turn lane before each intersection: for left turns taken
@@ -63,6 +75,10 @@ pub struct RoadProfile {
 impl Default for RoadProfile {
     fn default() -> Self {
         Self {
+            round_back_corners: false,
+            dressing: true,
+            lamp_light: 8000.,
+            props: Default::default(),
             lanes_forward: 1,
             lanes_back: 1,
             lane_width: 3.2,
@@ -244,6 +260,13 @@ impl RoadProfile {
     }
 
     pub(crate) fn is_valid(&self) -> bool {
+        let props = self.props.iter().all(|(kind, p)| {
+            super::props::KINDS.contains(&kind.as_str())
+                && p.spacing.is_none_or(|s| (0.5..=1000.).contains(&s))
+        });
+        if !props || !(0. ..=1e6).contains(&self.lamp_light) {
+            return false;
+        }
         let sizes = [
             self.parking,
             self.bike,
@@ -305,6 +328,10 @@ pub struct Merge {
     pub lane: f32,
     /// Length over which that lane narrows away.
     pub taper: f32,
+    /// For a ramp between two roads: a point beside the road it leaves, which
+    /// the ramp's `from` then names. Its `via` points shape the whole way.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub leaves: Option<[f32; 3]>,
 }
 
 fn stunt_surface() -> String {
@@ -627,4 +654,20 @@ impl Facade {
             && (0. ..=10.).contains(&self.parapet)
             && (0. ..=1.).contains(&self.weather)
     }
+}
+
+/// What to put in one of a road's prop slots.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Prop {
+    /// A group in the map to copy. Its origin sits on the ground with +Z
+    /// toward the road; a barrier runs along X, a pier column is 1 m tall.
+    pub prefab: Option<String>,
+    /// Or a linked glTF, made the same way.
+    pub asset: Option<String>,
+    pub spacing: Option<f32>,
+    /// Only between these meters along the road.
+    pub along: Option<[f32; 2]>,
+    /// Leave this kind out.
+    pub off: bool,
 }

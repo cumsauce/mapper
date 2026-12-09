@@ -181,6 +181,10 @@ pub enum ShapeOp {
         /// Take the points' heights from the terrain.
         #[serde(default)]
         drape: bool,
+        /// Steepest rise over run between points, cutting crests and filling
+        /// dips to hold it. Omit to follow the ground however steep.
+        #[serde(default)]
+        max_grade: Option<f32>,
     },
     /// Set how an intersection is governed.
     RoadJunction {
@@ -196,8 +200,15 @@ pub enum ShapeOp {
         #[serde(default)]
         corner_radius: Option<f32>,
     },
-    /// A diamond interchange where `cross` passes over or under `highway`.
+    /// An interchange where `cross` passes over or under `highway`.
     RoadInterchange {
+        /// `diamond` (default), with intersections on `cross`, or
+        /// `cloverleaf`, joining two highways without any.
+        #[serde(default)]
+        kind: Option<String>,
+        /// A cloverleaf's loop radius. Default 45.
+        #[serde(default)]
+        loop_radius: Option<f32>,
         id: String,
         highway: String,
         cross: String,
@@ -1026,7 +1037,11 @@ fn run(project: &mut Project, op: &ShapeOp, touched: &mut BTreeSet<String>) -> R
             furniture,
             snap,
             drape,
+            max_grade,
         } => {
+            if max_grade.is_some_and(|g| !(0.005..=1.).contains(&g)) {
+                return Err("max_grade is rise over run, 0.005 to 1".into());
+            }
             let name = preset.as_deref().unwrap_or("street");
             let base = crate::city::RoadProfile::preset(name)
                 .ok_or_else(|| format!("no road preset `{name}`"))?;
@@ -1043,6 +1058,7 @@ fn run(project: &mut Project, op: &ShapeOp, touched: &mut BTreeSet<String>) -> R
                 furniture,
                 snap: snap.unwrap_or(3.),
                 drape: *drape,
+                max_grade: *max_grade,
             };
             touched.extend(crate::city::edit::draw_road(project, drawn)?);
         }
@@ -1089,16 +1105,26 @@ fn run(project: &mut Project, op: &ShapeOp, touched: &mut BTreeSet<String>) -> R
             cross,
             reach,
             spread,
-        } => {
-            touched.extend(crate::city::edit::interchange(
+            kind,
+            loop_radius,
+        } => match kind.as_deref().unwrap_or("diamond") {
+            "diamond" => touched.extend(crate::city::edit::interchange(
                 project,
                 id,
                 highway,
                 cross,
                 reach.unwrap_or(150.),
                 spread.unwrap_or(40.),
-            )?);
-        }
+            )?),
+            "cloverleaf" => touched.extend(crate::city::edit::cloverleaf(
+                project,
+                id,
+                highway,
+                cross,
+                loop_radius.unwrap_or(45.),
+            )?),
+            other => return Err(format!("no interchange `{other}`: diamond or cloverleaf")),
+        },
         ShapeOp::RoadRoute {
             id,
             terrain,
@@ -1128,6 +1154,7 @@ fn run(project: &mut Project, op: &ShapeOp, touched: &mut BTreeSet<String>) -> R
                 furniture: &[],
                 snap: 3.,
                 drape: false,
+                max_grade: None,
             };
             touched.extend(crate::city::edit::draw_road(project, drawn)?);
         }

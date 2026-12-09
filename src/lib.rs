@@ -836,7 +836,10 @@ fn city_problem(e: &Entity) -> Option<&'static str> {
             ..
         } => {
             merge.as_ref().is_none_or(|m| {
-                finite(&m.at) && (0. ..=1000.).contains(&m.lane) && (1. ..=500.).contains(&m.taper)
+                finite(&m.at)
+                    && m.leaves.is_none_or(|p| finite(&p))
+                    && (0. ..=1000.).contains(&m.lane)
+                    && (1. ..=500.).contains(&m.taper)
             }) && via.len() <= 200
                 && via.iter().all(|p| finite(p))
                 && profile.is_valid()

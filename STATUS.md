@@ -230,6 +230,22 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
   dirties road edges; `shape_map` `weathering` sets it map-wide. GPU renders at
   0, 0.4 and 1.0 checked. There is no editor slider yet. All tests and the
   three smoke tests passed and the build was installed.
+- Rough spots fixed: short stubs, multi-lane roundabouts, ramps on roads with
+  sidewalks, a cloverleaf interchange, and ragged edges where there was no
+  sidewalk or at intersection corners. Checked by tests and headless views, not
+  in the editor window or a game. Still rough: paving wedges where ramps meet a
+  cross road in a diamond, roundabout exits do not change lanes, and the
+  cloverleaf has no weaving lanes between its loops.
+- Roads now place street props, barriers on raised edges and piers, from the
+  map's own models or reported placeholders, with an option to round back
+  corners. No real models have been made or tried yet.
+- Added lamp lights, ironwork, dropped curbs, highway exit signs and cushions,
+  and street, rural and roadwork props. Lamp brightness and frame cost have not
+  been judged in the window or a game, and exit signs have no destination text.
+- Draped roads take an optional `max_grade`. The gravel verge now fades into
+  the ground in the shader and headless views; without the plugin it is solid.
+  This needed a small change in `../modeler/crates/scene_raster` (a fully clear
+  shade result skips the pixel), uncommitted there.
 - **Wanted later:** editor UI for drawing and editing roads by hand. Design it
   in the HTML first (`../modeler/design/mapper/index.html`), then build it.
 

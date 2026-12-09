@@ -5,12 +5,13 @@ pub mod draw;
 pub mod edit;
 mod kinds;
 pub mod paint;
+pub mod props;
 pub mod road;
 pub mod route;
 pub mod stunt;
 
 pub use kinds::{
-    Anchor, Control, Facade, Furniture, Layer, Merge, RoadProfile, Shape, Side, Stunt, Sweep,
+    Anchor, Control, Facade, Furniture, Layer, Merge, Prop, RoadProfile, Shape, Side, Stunt, Sweep,
 };
 
 use crate::{Entity, EntityKind, Project, Transform, geometry::transformed};
@@ -165,6 +166,7 @@ fn place(
         let transform = compose(&placement.transform, pivot, &member.transform);
         let mut copy = member.clone();
         copy.id = id.clone();
+        copy.name = format!("{} {id}", member.name);
         copy.hidden |= placement.hidden;
         copy.group = placement.group.clone();
         copy.transform = transform.clone();
@@ -219,7 +221,17 @@ pub fn lower(project: &Project) -> (Cow<'_, Project>, Vec<String>) {
     let mut placements = Vec::new();
     let network = road::Network::new(project);
     warnings.extend(network.warnings.iter().cloned());
-    network.build(project, &mut out, &mut placements);
+    let mut stand_ins = std::collections::BTreeSet::new();
+    network.build(project, &mut out, &mut placements, &mut stand_ins);
+    if !stand_ins.is_empty() {
+        let kinds: Vec<&str> = stand_ins.into_iter().collect();
+        warnings.push(format!(
+            "placeholder models in use for: {}. Give each a model in road `profile.props.<kind>` \
+             as {{\"prefab\": group}} or {{\"asset\": path}}, or {{\"off\": true}}; signals and stop \
+             signs use `profile.signal_prefab` and `sign_prefab`",
+            kinds.join(", ")
+        ));
+    }
     for entity in project.entities.values() {
         match &entity.kind {
             EntityKind::Instance { prefab, pivot } => placements.push(Placement {

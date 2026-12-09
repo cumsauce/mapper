@@ -42,6 +42,7 @@ struct Params {
     tiles: Vec4,
     lanes: [Vec4; 3],
     seed: u32,
+    feather: Vec2,
     marks: [GpuMark; MARKS],
 }
 
@@ -101,12 +102,24 @@ impl RoadSurface {
                 tiles,
                 lanes,
                 seed: recipe.seed,
+                feather: recipe.feather.into(),
                 marks,
             },
             base: stack(slots.iter().map(|l| l.base).collect(), Kind::Color),
             normal: stack(slots.iter().map(|l| l.normal).collect(), Kind::Data),
             metal_rough: stack(slots.iter().map(|l| l.metal_rough).collect(), Kind::Data),
             noise: add([LATTICE, LATTICE, 1], &noise_pixels(), Kind::Data),
+        }
+    }
+}
+
+impl RoadSurface {
+    /// What the base material must use: a feathered surface blends.
+    pub fn alpha_mode(&self) -> AlphaMode {
+        if self.params.feather.y > self.params.feather.x {
+            AlphaMode::Blend
+        } else {
+            AlphaMode::Opaque
         }
     }
 }

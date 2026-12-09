@@ -246,7 +246,7 @@ cuts stay inside the copy.
   marks, oil, dust, cracks, repairs and faded paint, with matching relief and
   shine, and chips and shifts kerb stones. `wear` fades paint alone, `grain` mottles, `ruts` presses wheel
   tracks, `traffic_marks: false` keeps lanes unmarked and `shoulder` adds a
-  ragged soft verge (run `road_conform` so the ground meets it). A building's
+  gravel verge that breaks up into the ground (solid without the plugin) (run `road_conform` so the ground meets it). A building's
   `facade.weather` (default 0.35) adds grime and rain streaks.
 - `{"op":"weathering","amount":0.8}` sets every road's and building's weathering
   at once (or just `ids`): 0 is new, 1 badly worn, with ragged and flaking
@@ -263,6 +263,36 @@ cuts stay inside the copy.
 - `profile.sweeps` runs solid box sections along the road (barriers, rails,
   sleepers, kerbs): `across`, `width`, `bottom`, `height`, `material`, and
   `every` `[period, length]` to break them up.
+- `road_interchange` takes `kind`: `diamond` (default) or `cloverleaf`, which
+  joins two highways with eight ramps and needs a few hundred meters of each
+  past the crossing (`loop_radius`, default 45). A ramp between two roads has
+  `merge.leaves`, a point beside the road it leaves, and its lane reports
+  `leaves` and `beside`.
+- A host's sidewalk stops where a ramp comes in and runs round its slip lane.
+- Roundabouts circulate as many lanes (up to three) as their widest approach.
+- Roads dress themselves: lamps and speed signs, and on wide enough sidewalks
+  hydrants, bins, trees and benches (`profile.dressing: false` leaves these
+  out). Edges 1 m or more above the ground get barriers, and decks 3 m up get
+  piers, kept off roads below. `profile.props.<kind>` takes `prefab` or
+  `asset`, `spacing` and `off` for `lamp`, `tree`, `bench`, `bin`, `hydrant`,
+  `speed_sign`, `bus_stop` (only when listed), `barrier`, `pier_column` and
+  `pier_cap`. A model stands with its origin on the ground and +Z toward the
+  road; a barrier runs along X with `spacing` its length, a pier column is 1 m
+  tall and stretched to fit, and a cap is 0.8 m tall.
+- Lamps carry a warm point light (`profile.lamp_light` lumens, default 8000;
+  0 for none). Headless views do not show it; a large map has many lights, so
+  check the frame cost in the game.
+- Also automatic: manhole covers and drains, dropped curbs at crossings,
+  `exit_sign` and `crash_cushion` at exits, `bollard` by wide sidewalks'
+  crossings, `ped_signal` at signals, `yield_sign` at roundabouts and
+  `utility_pole` with wires along dirt roads. Only when listed: `parked_car`,
+  `cone`, `roadwork` (and `bus_stop`). `along: [from, to]` limits a listed kind
+  to a stretch of the road.
+- Kinds without a model are drawn as plain placeholders and listed in
+  `inspect_roads` warnings; replace them before shipping a map.
+- `profile.round_back_corners` rounds the back of sidewalks at corners.
+- `road` with `drape: true` follows the ground however steep. Add
+  `max_grade` (rise over run, such as 0.08) to cut crests and fill dips.
 - `profile.bank` tilts the road into its curves by up to that many degrees.
 - `profile.signal_prefab` and `sign_prefab` stand your own group at each
   approach in place of the plain signal or stop sign, facing local +Z towards

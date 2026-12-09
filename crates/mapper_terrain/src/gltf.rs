@@ -233,7 +233,10 @@ pub(crate) fn apply_roads(
                 .clone()
         });
         let material = materials.add(RoadMaterial {
-            base: StandardMaterial::default(),
+            base: StandardMaterial {
+                alpha_mode: extension.alpha_mode(),
+                ..default()
+            },
             extension,
         });
         commands

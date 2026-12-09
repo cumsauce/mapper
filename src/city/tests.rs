@@ -381,3 +381,213 @@ fn any_road_is_a_recipe_over_shared_materials() {
     // Only the materials' own few texels, however many roads.
     assert!(pixels.iter().map(Vec::len).sum::<usize>() < 4096);
 }
+
+#[test]
+fn a_cloverleaf_joins_two_highways() {
+    let editor = roads(json!([
+        {"op": "road", "id": "a", "preset": "highway", "points": [[-450, 0, 0], [450, 0, 0]]},
+        {"op": "road", "id": "b", "preset": "highway", "points": [[0, 7, -450], [0, 7, 450]]},
+        {"op": "road_interchange", "id": "x", "kind": "cloverleaf", "highway": "a-1", "cross": "b-1"},
+    ]));
+    let network = Network::new(&editor.project);
+    assert!(network.warnings.is_empty(), "{:?}", network.warnings);
+    let ramps: Vec<_> = network
+        .roads
+        .iter()
+        .filter(|r| r.branch.is_some())
+        .collect();
+    assert_eq!(ramps.len(), 8);
+    for ramp in ramps {
+        let (off, on) = (ramp.branch.unwrap(), ramp.slip.unwrap());
+        assert_ne!(off.host, on.host);
+        assert!(ramp.axis.max_grade() < 0.12, "{}", ramp.axis.max_grade());
+    }
+    let lanes = network.lanes();
+    assert_eq!(
+        lanes
+            .iter()
+            .filter(|l| l.leaves.is_some() && l.beside.is_some())
+            .count(),
+        8
+    );
+    assert!(evaluate(&editor.project).is_ok());
+}
+
+#[test]
+fn short_stubs_and_wide_roundabouts_hold_together() {
+    let editor = roads(json!([
+        {"op": "road", "id": "a", "preset": "avenue", "points": [[-80, 0, 0], [80, 0, 0]]},
+        {"op": "road", "id": "b", "points": [[0, 0, -4], [0, 0, 80]]},
+        {"op": "road", "id": "c", "preset": "avenue", "points": [[-80, 0, 200], [80, 0, 200]]},
+        {"op": "road", "id": "d", "preset": "avenue", "points": [[0, 0, 120], [0, 0, 280]]},
+        {"op": "road_junction", "at": [0, 200], "control": "roundabout"},
+    ]));
+    let scene = evaluate(&editor.project).unwrap();
+    assert!(
+        scene
+            .meshes
+            .iter()
+            .all(|m| m.positions.iter().flatten().all(|v| v.is_finite()))
+    );
+    let radii: std::collections::BTreeSet<i32> = Network::new(&editor.project)
+        .lanes()
+        .iter()
+        .filter(|l| l.turn.is_some() && l.points.len() > 4)
+        .map(|l| {
+            let p = l.points[l.points.len() / 2];
+            (p[0].hypot(p[2] - 200.) * 2.).round() as i32
+        })
+        .filter(|r| *r < 80)
+        .collect();
+    assert!(radii.len() >= 2, "{radii:?}");
+}
+
+#[test]
+fn a_ramp_pushes_the_sidewalk_aside() {
+    let editor = roads(json!([
+        {"op": "road", "id": "a", "preset": "street", "points": [[-250, 0, 0], [250, 0, 0]]},
+        {"op": "road", "id": "b", "points": [[0, 6, -150], [0, 6, 150]]},
+        {"op": "road_interchange", "id": "x", "highway": "a-1", "cross": "b-1"},
+    ]));
+    let network = Network::new(&editor.project);
+    assert!(network.warnings.is_empty(), "{:?}", network.warnings);
+    let host = network
+        .roads
+        .iter()
+        .position(|r| r.entity.id == "a-1")
+        .unwrap();
+    let slip = network
+        .roads
+        .iter()
+        .filter_map(|r| r.slip)
+        .find(|s| s.host == host)
+        .unwrap();
+    // Alongside the lane, no raised paving lies where cars now drive.
+    let along = network.roads[host].axis.sample(slip.s + slip.way * 30.);
+    let lane = along.point(slip.side * (5.4 + 2.), 0.);
+    let scene = evaluate(&editor.project).unwrap();
+    for mesh in scene
+        .meshes
+        .iter()
+        .filter(|m| m.entity_id.starts_with("a-1"))
+    {
+        for p in &mesh.positions {
+            let near = (p[0] - lane[0]).abs() < 1.5 && (p[2] - lane[2]).abs() < 1.;
+            assert!(!(near && p[1] > 0.05), "{p:?}");
+        }
+    }
+}
+
+#[test]
+fn raised_roads_get_barriers_and_piers_clear_of_roads_below() {
+    let editor = roads(json!([
+        {"op": "road", "id": "low", "points": [[-100, 0, 0], [100, 0, 0]]},
+        {"op": "road", "id": "high", "preset": "highway", "points": [[0, 8, -100], [0, 8, 100]]},
+    ]));
+    let (lowered, warnings) = lower(&editor.project);
+    let used = warnings
+        .iter()
+        .find(|w| w.starts_with("placeholder"))
+        .unwrap();
+    for kind in ["barrier", "pier_column", "pier_cap", "lamp"] {
+        assert!(used.contains(kind), "{used}");
+    }
+    // Concrete reaching near the ground from the high road stays off the low one.
+    let scene = evaluate(&editor.project).unwrap();
+    assert!(lowered.entities.keys().any(|id| id.starts_with("high-1#")));
+    for mesh in scene
+        .meshes
+        .iter()
+        .filter(|m| m.entity_id.starts_with("high"))
+    {
+        for p in &mesh.positions {
+            assert!(!(p[1] < 5. && p[2].abs() < 7. && p[0].abs() < 8.), "{p:?}");
+        }
+    }
+}
+
+#[test]
+fn a_prop_takes_a_model_or_is_left_out() {
+    let off = json!({"off": true});
+    let editor = roads(json!([
+        {"op": "road", "id": "a", "points": [[-80, 0, 0], [80, 0, 0]], "profile": {"props": {
+            "lamp": {"prefab": "post"}, "bin": off, "hydrant": off, "speed_sign": off}}},
+    ]));
+    let (_, warnings) = lower(&editor.project);
+    // The named group does not exist yet, and nothing stands in for the rest.
+    assert!(
+        warnings.iter().any(|w| w.contains("no group named `post`")),
+        "{warnings:?}"
+    );
+    assert!(
+        !warnings.iter().any(|w| w.starts_with("placeholder")),
+        "{warnings:?}"
+    );
+}
+
+#[test]
+fn roads_light_drop_their_curbs_and_take_listed_props() {
+    let editor = roads(json!([
+        {"op": "road", "id": "a", "preset": "avenue", "points": [[-90, 0, 0], [90, 0, 0]], "profile": {
+            "props": {"parked_car": {}, "cone": {"along": [10, 30]}}}},
+        {"op": "road", "id": "b", "points": [[0, 0, -90], [0, 0, 90]]},
+        {"op": "road", "id": "d", "preset": "dirt", "points": [[-90, 0, 200], [90, 0, 200]]},
+    ]));
+    let (lowered, warnings) = lower(&editor.project);
+    let used = warnings
+        .iter()
+        .find(|w| w.starts_with("placeholder"))
+        .unwrap();
+    for kind in ["parked_car", "cone", "utility_pole"] {
+        assert!(used.contains(kind), "{used}");
+    }
+    let lights = lowered
+        .entities
+        .values()
+        .filter(|e| matches!(e.kind, EntityKind::Light { .. }))
+        .count();
+    assert!(lights > 8, "{lights}");
+    // A curb corner sits low where a crosswalk meets it.
+    let scene = evaluate(&editor.project).unwrap();
+    assert!(scene.meshes.iter().any(|m| {
+        m.entity_id.starts_with("b-1") && m.positions.iter().any(|p| (0.035..0.08).contains(&p[1]))
+    }));
+    let dark = roads(json!([
+        {"op": "road", "id": "a", "points": [[-90, 0, 0], [90, 0, 0]], "profile": {"lamp_light": 0}},
+    ]));
+    assert!(
+        !lower(&dark.project)
+            .0
+            .entities
+            .values()
+            .any(|e| matches!(e.kind, EntityKind::Light { .. }))
+    );
+}
+
+#[test]
+fn a_lit_and_furnished_city_exports() {
+    let editor = roads(json!([
+        {"op": "road", "id": "a", "points": [[-90, 0, 0], [90, 0, 0]]},
+        {"op": "road", "id": "b", "points": [[0, 0, -90], [0, 0, 90]]},
+    ]));
+    let dir = std::env::temp_dir().join(format!("mapper-city-export-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let result = crate::export::export_project(&editor.project, &dir, &dir.join("city.bsn"));
+    std::fs::remove_dir_all(&dir).unwrap();
+    result.unwrap();
+}
+
+#[test]
+fn a_draped_road_can_hold_a_gentle_grade() {
+    let points = json!([[-90, 0, 0], [-30, 0, 0], [0, 0, 5], [30, 0, 0], [90, 0, 0]]);
+    let grade = |limit: Value| {
+        let editor = roads(json!([
+            {"op": "terrain_create", "id": "land", "center": [0, 0, 0], "size": [200, 200], "spacing": 4},
+            {"op": "terrain_sculpt", "id": "land", "mode": "raise", "at": [0, 0], "radius": 60, "amount": 20},
+            {"op": "road", "id": "a", "drape": true, "max_grade": limit, "points": points},
+        ]));
+        Network::new(&editor.project).roads[0].axis.max_grade()
+    };
+    assert!(grade(Value::Null) > 0.2);
+    assert!(grade(json!(0.08)) < 0.1, "{}", grade(json!(0.08)));
+}

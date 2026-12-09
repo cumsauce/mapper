@@ -30,6 +30,8 @@ struct Road {
     tiles: vec4<f32>,
     lanes: array<vec4<f32>, 3>,
     seed: u32,
+    // Where a verge breaks up: from, to.
+    feather: vec2<f32>,
     marks: array<Mark, 128>,
 }
 
@@ -340,5 +342,10 @@ fn fragment(
         out.color = pbr_input.material.base_color;
     }
     out.color = main_pass_post_lighting_processing(pbr_input, out.color);
+    if road.feather.y > road.feather.x {
+        let near = clamp((road.feather.y - abs(p.x)) / (road.feather.y - road.feather.x), 0.0, 1.0);
+        let grains = noise(p, vec2(0.09), road.seed ^ 111u) * 0.5 + noise(p, vec2(0.4), road.seed ^ 131u) * 0.5;
+        out.color.a = clamp((near - (grains * 0.8 + 0.1)) * 5.0 + 0.5, 0.0, 1.0);
+    }
     return out;
 }

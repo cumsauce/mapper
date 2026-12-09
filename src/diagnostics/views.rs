@@ -294,6 +294,9 @@ impl Shaded {
         let light = lighting.sun;
         let uv = std::array::from_fn(|axis| (0..3).map(|c| self.uvs[c][axis] * w[c]).sum());
         let t = self.surface.sample(uv);
+        if t.alpha < 0.5 {
+            return [0; 4];
+        }
         let n = unit(std::array::from_fn(|i| {
             self.tangent[i] * t.normal[0]
                 + self.bitangent[i] * t.normal[1]

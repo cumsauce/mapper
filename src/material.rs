@@ -337,6 +337,8 @@ pub struct Texel {
     pub normal: [f32; 3],
     /// Linear light.
     pub emissive: [f32; 3],
+    /// Under a half, the surface is not there.
+    pub alpha: f32,
 }
 
 fn linear(v: u8) -> f32 {
@@ -384,6 +386,7 @@ impl Splat {
     fn sample(&self, x: f32, z: f32) -> Texel {
         let coverage = self.coverage(x, z);
         let mut out = Texel {
+            alpha: 1.,
             color: [0.; 3],
             roughness: 0.,
             metallic: 0.,
@@ -451,6 +454,7 @@ impl Layer {
             roughness: f32::from(rough) / 255.,
             metallic: f32::from(metal) / 255.,
             normal: read_map(&self.normal, size, u, v).map(|c| f32::from(c) / 255. * 2. - 1.),
+            alpha: 1.,
         }
     }
 }
@@ -467,12 +471,14 @@ impl Surface {
                     metallic: p.metallic,
                     normal: p.normal,
                     emissive: [0.; 3],
+                    alpha: road.recipe.presence(uv),
                 }
             }
             Self::One(baked) => {
                 let at = |map: &[u8]| read_map(map, baked.size, uv[0], uv[1]);
                 let [_, rough, metal] = at(&baked.metal_rough);
                 Texel {
+                    alpha: 1.,
                     color: at(&baked.base).map(linear),
                     roughness: f32::from(rough) / 255.,
                     metallic: f32::from(metal) / 255.,

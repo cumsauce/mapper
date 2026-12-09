@@ -74,6 +74,10 @@ pub struct Recipe {
     pub upright: bool,
     /// Sets surfaces' noise apart.
     pub seed: u32,
+    /// Distances across, from the middle, over which the surface breaks up
+    /// into scattered grains. Zero for a whole surface.
+    #[serde(default, skip_serializing_if = "is_whole")]
+    pub feather: [f32; 2],
     pub marks: Vec<Mark>,
 }
 
@@ -85,6 +89,8 @@ pub struct Point {
     pub metallic: f32,
     /// Tangent space, +Y towards the top of the texture (against s).
     pub normal: [f32; 3],
+    /// How much of the surface is there, for a feathered edge.
+    pub alpha: f32,
 }
 
 fn hash(x: i32, y: i32, seed: u32) -> f32 {
@@ -123,6 +129,10 @@ pub fn noise(p: [f32; 2], size: [f32; 2], seed: u32) -> f32 {
     let near = value(i, j) + (value(i + 1, j) - value(i, j)) * u;
     let far = value(i, j + 1) + (value(i + 1, j + 1) - value(i, j + 1)) * u;
     near + (far - near) * v
+}
+
+fn is_whole(feather: &[f32; 2]) -> bool {
+    feather[1] <= 0.
 }
 
 fn clamp01(v: f32) -> f32 {
@@ -262,6 +272,18 @@ impl Recipe {
     }
 
     /// The surface at `p`, from its materials sampled there.
+    /// How much of a feathered surface is present at `p`.
+    pub fn presence(&self, p: [f32; 2]) -> f32 {
+        let [from, to] = self.feather;
+        if to <= from {
+            return 1.;
+        }
+        let near = clamp01((to - p[0].abs()) / (to - from));
+        let grains = noise(p, [0.09, 0.09], self.seed ^ 111) * 0.5
+            + noise(p, [0.4, 0.4], self.seed ^ 131) * 0.5;
+        clamp01((near - (grains * 0.8 + 0.1)) * 5. + 0.5)
+    }
+
     pub fn shade(&self, p: [f32; 2], under: &[Point; SLOTS], aa: f32) -> Point {
         let [x, s] = p;
         let (seed, age) = (self.seed, self.age);

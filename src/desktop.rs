@@ -4701,7 +4701,11 @@ fn rebuild_scene(
             Some(materials::Look::Road(extension)) => {
                 draw.insert(MeshMaterial3d(road_materials.add(
                     materials::RoadMaterial {
-                        base: StandardMaterial { unlit, ..default() },
+                        base: StandardMaterial {
+                            unlit,
+                            alpha_mode: extension.alpha_mode(),
+                            ..default()
+                        },
                         extension: *extension,
                     },
                 )));
