@@ -42,3 +42,8 @@ bevy = { version = "=0.20.0", default-features = false, features = ["bevy_log", 
 
 [patch.crates-io]
 manifold-csg-sys = { path = "../modeler/vendor/manifold-csg-sys" }
+
+# Bevy is unusably slow unoptimized: optimize dependencies in debug builds
+# (Mapper itself stays quick to rebuild).
+[profile.dev.package."*"]
+opt-level = 3
