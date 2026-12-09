@@ -39,7 +39,7 @@ IDs `owner#part`, are rebuilt on demand and are never saved.
 | `src/mcp.rs` | MCP tools and `describe_op` text |
 | `src/diagnostics/` | Headless senses: views, audit, probes |
 | `src/export.rs` | BSN, glTF, collision, lanes, heightfields |
-| `src/desktop.rs`, `src/desktop/` | The editor window; `plugin_ui.rs` draws plugin tools from view state only, `plugins.rs` is the map's side (entity sections, bound fields, running tools) |
+| `src/desktop.rs`, `src/desktop/` | The editor window. `desktop.rs` holds the app setup, `View` and shared types; by job: `layout` (the window, rebuilt per change; the sidebar is kept unless what it shows changed), `chrome` (widgets, menus), `outline` (sidebar), `inspector`, `world` (World tab), `actions` (buttons, shortcuts), `camera`, `scene` (3D scene from the map), `brush` (drawing and dragging), `selection`, `materials`, `cuts`, `runs`, `settings`, `dialog`; `plugin_ui.rs` draws plugin tools from view state only, `plugins.rs` is the map's side (entity sections, bound fields, running tools) |
 | `crates/mapper_terrain/` | The Bevy plugin games use, and its shaders |
 | `../modeler/crates/` | Shared UI, rasterizer and walkability |
 

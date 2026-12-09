@@ -48,12 +48,12 @@ meters, Y up, and ground at y = 0.
   same change as the behavior. A plugin op's `describe_op` text is its
   `about` and `params_schema` in `plugin.json`, and a plugin kind's its
   `kind_docs` there. One module has one job; when a file passes about
-  800 lines, split it by job before adding to it (`src/desktop.rs` is already
-  over and should only shrink).
+  800 lines, split it by job before adding to it (the editor window is split
+  by job under `src/desktop/`; keep `src/desktop.rs` to setup and shared types).
 - The HTML designs are the source of truth for the editor's UI:
   `../modeler/design/mapper/index.html`, with shared components and tokens in
   `../modeler/design/index.html`. For a UI change, update the design first,
-  then make `src/desktop.rs` match it. Where the two differ, the design wins.
+  then make `src/desktop/` match it. Where the two differ, the design wins.
   Preview them with the `design` configuration in `.claude/launch.json`.
 - Keep agent setup client-neutral. Put shared instructions in this file and
   the linked docs. See [README](README.md) for build and regression commands.
