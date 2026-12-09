@@ -55,17 +55,14 @@ fn lowered(project: &Project) -> (usize, serde_json::Value) {
 #[test]
 fn repeat_lowering_comes_from_the_cache() {
     let mut project = town("cache_test_", 4);
-    let started = Instant::now();
     let (cold_runs, cold) = lowered(&project);
-    let cold_time = started.elapsed();
     // One road run, one per building.
     assert_eq!(cold_runs, 5);
-    let started = Instant::now();
+    // A repeat runs no generator (a count, not a timing, so load cannot
+    // fail it) and gives the same result.
     let (warm_runs, warm) = lowered(&project);
-    let warm_time = started.elapsed();
     assert_eq!(warm_runs, 0);
     assert_eq!(cold, warm);
-    assert!(warm_time * 4 < cold_time, "{warm_time:?} vs {cold_time:?}");
 
     // Moving one building re-runs only it, and matches an uncached run.
     let moved = project.entities.get_mut("cache_test_b2").unwrap();
