@@ -44,9 +44,11 @@ flyout or strip yet: update the design to match. Also built on top, not yet seen
 `bound` fields (edit the selected entity), `view` menu entries, plugin edit
 `modes` (a tool set; no viewport input), the Run section (Update, Detach,
 Remove) in `src/desktop/runs.rs`, and the built-in `city` plugin in the same
-registry (Town and Fill all blocks tools, icon, listed as built in). Still open:
-`list_plugins` over MCP does not list built-in plugins; modes cannot receive
-viewport clicks (tools run with defaults; use `shape_map`
+registry (Town and Fill all blocks tools, icon, listed as built in). Since then: mode tools run on a
+viewport click or drag, setting text fields keep values as you type (bound ones
+on Enter or leaving the field), selecting an object a run made shows its Run
+section, and `list_plugins` lists built-in plugins (`builtin: true`). None of
+this was seen in a window yet (tools run with defaults; use `shape_map`
 for settings), a run's Update/Detach/Remove in the Inspector, project name in
 the title bar, zip import. Runs are recorded in the map (hidden from the
 outline) and can be updated, removed or detached over MCP.

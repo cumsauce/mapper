@@ -177,19 +177,33 @@ pub struct BoundField {
     param: plugin::Param,
 }
 
-/// Enter in an entity field keeps the value, if it is valid.
+/// An entity field keeps its value on Enter, and when focus leaves it (each
+/// is one edit, so not on every keystroke).
 pub fn commit_bound(
     keys: Res<ButtonInput<KeyCode>>,
     focus: Res<InputFocus>,
     inputs: Query<(&BoundField, &EditableText)>,
     session: Res<Session>,
     mut view: ResMut<View>,
+    mut before: Local<Option<Entity>>,
 ) {
-    let Some(focused) = focus.get() else { return };
-    let Ok((field, input)) = inputs.get(focused) else {
+    let now = focus.get();
+    let left = before.filter(|b| Some(*b) != now);
+    *before = now.filter(|f| inputs.contains(*f));
+    let enter = keys.any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter]);
+    let Some(target) = left.or(now.filter(|_| enter)) else {
         return;
     };
-    if !keys.any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter]) {
+    let Ok((field, input)) = inputs.get(target) else {
+        return;
+    };
+    // Unchanged text is not an edit.
+    let same = session.0.lock().is_ok_and(|w| {
+        w.editor.project.entities.get(&field.entity).is_some_and(|e| {
+            field.param.parse(&input.value().to_string()).ok().as_ref() == Some(&at_path(e, &field.param.id))
+        })
+    });
+    if same {
         return;
     }
     let result = field.param.parse(&input.value().to_string()).and_then(|value| {
@@ -310,28 +324,22 @@ pub struct PluginField {
     param: plugin::Param,
 }
 
-/// Enter in a setting's field keeps the value, if it is valid.
-pub fn commit_field(
-    keys: Res<ButtonInput<KeyCode>>,
-    focus: Res<InputFocus>,
-    inputs: Query<(&PluginField, &EditableText)>,
-    mut view: ResMut<View>,
-) {
-    let Some(focused) = focus.get() else { return };
-    let Ok((field, input)) = inputs.get(focused) else {
-        return;
-    };
-    if !keys.any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter]) {
-        return;
+/// A setting's field keeps its value as it is typed, whenever it is valid
+/// (nothing is rebuilt, so typing is not interrupted).
+pub fn commit_field(inputs: Query<(&PluginField, &EditableText), Changed<EditableText>>, mut view: ResMut<View>) {
+    for (field, input) in &inputs {
+        let Ok(value) = field.param.parse(&input.value().to_string()) else {
+            continue;
+        };
+        let key = (field.plugin.clone(), field.tool.clone());
+        if view.plugin_args.get(&key).and_then(|a| a.get(&field.param.id)) != Some(&value) {
+            view.plugin_args.entry(key).or_default().insert(field.param.id.clone(), value);
+        }
     }
-    match field.param.parse(&input.value().to_string()) {
-        Ok(value) => set(&mut view, &field.plugin, &field.tool, &field.param.id, value),
-        Err(error) => view.status = error,
-    }
-    view.ui_generation = None;
 }
 
-/// Remember a setting for the next run of the tool.
+/// Remember a setting for the next run of the tool (a click on a control,
+/// which redraws it).
 pub fn set(view: &mut View, plugin: &str, tool: &str, param: &str, value: serde_json::Value) {
     view.plugin_args
         .entry((plugin.to_owned(), tool.to_owned()))
@@ -348,12 +356,28 @@ pub fn toolbar(column: &mut ChildSpawnerCommands, theme: &Theme, view: &View) {
             e.at.modes.iter().find(|m| &m.id == mode).map(|m| (e, m))
         });
         if let Some((entry, mode)) = found {
+            // A mode's tools are picked, then used in the viewport: a click
+            // runs the picked tool there, a drag runs it from one point to
+            // another.
             column.spawn(tool_menu()).with_children(|strip| {
                 text(strip, mode.name.clone(), 10., ds::DIM);
                 for tool in mode.tools.iter().filter_map(|id| entry.tool(id)) {
-                    strip_button(strip, tool.name.clone(), ds::Icon::Part, action(entry, &tool.id), false);
+                    let key = (entry.plugin.clone(), tool.id.clone());
+                    let on = view.plugin_active.as_ref() == Some(&key);
+                    strip_button(strip, tool.name.clone(), ds::Icon::Part, Action::PluginPick(key.0, key.1), on);
                 }
             });
+            if let Some((_, id)) = &view.plugin_active
+                && let Some(tool) = entry.tool(id)
+            {
+                let points = tool.params.iter().filter(|p| p.kind == plugin::ParamKind::Point).count();
+                let hint = match points {
+                    0 => "Click in the view to run it",
+                    1 => "Click where it goes",
+                    _ => "Click, or drag from start to end",
+                };
+                text(column, format!("{}: {hint}", tool.name), 11., ds::DIM);
+            }
         }
         return;
     }
@@ -456,6 +480,31 @@ fn flyout(
                 });
         }
     });
+}
+
+/// Run the picked tool of a plugin mode at a click or along a drag on the
+/// ground: its first `point` setting is where the press was, its second (if
+/// it has one) where the release was, after a drag.
+pub fn run_at(
+    workspace: &mut mapper::workspace::Workspace,
+    view: &View,
+    start: Vec3,
+    end: Vec3,
+) -> Result<String, String> {
+    let (plugin, tool) = view.plugin_active.clone().ok_or("pick a tool")?;
+    let entry = view.plugin_tools.iter().find(|e| e.plugin == plugin).ok_or("the plugin is gone")?;
+    let found = entry.tool(&tool).ok_or("the tool is gone")?;
+    let mut set = view.plugin_args.get(&(plugin.clone(), tool.clone())).cloned().unwrap_or_default();
+    let mut points = found.params.iter().filter(|p| p.kind == plugin::ParamKind::Point);
+    let at = |p: Vec3| serde_json::json!([p.x, p.z]);
+    if let Some(first) = points.next() {
+        set.insert(first.id.clone(), at(start));
+    }
+    if let Some(second) = points.next() {
+        let dragged = start.distance(end) > 0.5;
+        set.insert(second.id.clone(), at(if dragged { end } else { start }));
+    }
+    run(workspace, &plugin, &tool, Some(&set))
 }
 
 /// The modes plugins add: label, plugin, mode.

@@ -146,6 +146,10 @@ struct View {
     plugin_flyout: Option<(String, String)>,
     /// The plugin mode chosen, if any.
     plugin_mode: Option<(String, String)>,
+    /// The tool of the plugin mode used in the viewport.
+    plugin_active: Option<(String, String)>,
+    /// Where a press in a plugin mode began.
+    plugin_press: Option<Vec3>,
     /// Settings people changed in plugin sections, by (plugin, tool).
     plugin_args: std::collections::BTreeMap<(String, String), serde_json::Map<String, serde_json::Value>>,
     /// Settings being edited in the Inspector's Run section.
@@ -359,6 +363,8 @@ enum Action {
     PluginBind(String, String, serde_json::Value),
     /// Choose a plugin's edit mode (plugin, mode), or the core tools.
     PluginMode(Option<(String, String)>),
+    /// Pick a tool of the plugin mode to use in the viewport.
+    PluginPick(String, String),
     /// A button of the Inspector's Run section.
     Run(runs::Op),
     /// Set a plugin tool's setting: plugin, tool, setting, value.
@@ -1102,6 +1108,7 @@ fn rebuild_ui(
     // A mode whose plugin is gone (disabled, or another project) ends.
     if view.plugin_mode.is_some() && plugins::mode_name(&view).is_none() {
         view.plugin_mode = None;
+        view.plugin_active = None;
         view.tool = ObjectTool::Transform;
     }
     for entity in &existing {
@@ -1712,7 +1719,9 @@ fn refresh_selection(
                 cuts::section(content, project, entity);
                 materials::section(content, &theme, &view, entity, workspace.root().ok());
                 entity_fields(content, &theme, entity, project.definitions.as_ref(), false);
-                runs::section(content, &theme, &view, workspace.root().ok(), entity);
+                if let Some(run) = runs::owner(project, &entity.id) {
+                    runs::section(content, &theme, &view, workspace.root().ok(), run);
+                }
                 plugins::buttons(
                     content,
                     &theme,
@@ -3837,8 +3846,13 @@ fn run_action(
             };
             view.ui_generation = None;
         }
+        Action::PluginPick(plugin, tool) => {
+            view.plugin_active = Some((plugin.clone(), tool.clone()));
+        }
         Action::PluginMode(mode) => {
             view.plugin_mode = mode.clone();
+            view.plugin_active = None;
+            view.plugin_press = None;
             view.tool = if mode.is_some() {
                 ObjectTool::Plugin
             } else {
@@ -5612,6 +5626,29 @@ fn place_drag(
     } else {
         MeshRayCastSettings::default()
     };
+    if view.tool == ObjectTool::Plugin {
+        let hits = cast.cast_ray(ray, &ray_settings);
+        let point = hits
+            .first()
+            .map(|(_, hit)| hit.point)
+            .or_else(|| {
+                ray.intersect_plane(Vec3::ZERO, InfinitePlane3d::new(Vec3::Y))
+                    .map(|d| ray.get_point(d))
+            })
+            .map(|p| if view.snap { (p * 2.).round() * 0.5 } else { p });
+        if mouse.just_pressed(MouseButton::Left) && view.plugin_active.is_some() {
+            view.plugin_press = point;
+        }
+        if mouse.just_released(MouseButton::Left)
+            && let Some(start) = view.plugin_press.take()
+            && let Ok(mut workspace) = session.0.lock()
+        {
+            let end = point.unwrap_or(start);
+            view.status = plugins::run_at(&mut workspace, &view, start, end).unwrap_or_else(|e| e);
+            view.ui_generation = None;
+        }
+        return;
+    }
     if view.tool == ObjectTool::Entity && view.pending_entity.is_some() {
         if mouse.just_pressed(MouseButton::Left) {
             let hits = cast.cast_ray(ray, &ray_settings);

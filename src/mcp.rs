@@ -1294,7 +1294,8 @@ impl Server {
     }
 
     /// Installed plugins with their tools and parameters, and which ones this
-    /// map's project has enabled. Run a tool with the `plugin` op of shape_map.
+    /// map's project has enabled, then the built-in plugins (every project has
+    /// them; `builtin: true`). Run a tool with the `plugin` op of shape_map.
     #[tool]
     fn list_plugins(
         &self,
@@ -1319,7 +1320,9 @@ impl Server {
             "project": project.map(|(root, settings)| json!({"folder": root, "name": settings.name})),
             "plugins": installed.values().map(|manifest| json!({
                 "enabled": enabled.contains(&manifest.id), "plugin": manifest,
-            })).collect::<Vec<_>>(),
+            })).chain(mapper::generate::builtin_plugins().iter().map(|b| json!({
+                "enabled": true, "builtin": true, "plugin": b.manifest,
+            }))).collect::<Vec<_>>(),
             "enabled_but_not_installed": missing,
             "problems": problems,
         })))

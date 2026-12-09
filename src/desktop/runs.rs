@@ -42,6 +42,9 @@ impl State {
 }
 
 fn manifest(root: Option<&Path>, id: &str) -> Option<plugin::Manifest> {
+    if let Some(shipped) = mapper::generate::builtin_plugins().iter().find(|b| b.manifest.id == id) {
+        return Some(shipped.manifest.clone());
+    }
     let (_, settings) = plugin::project(root?).ok()?;
     if !settings.plugins.contains(id) {
         return None;
@@ -66,7 +69,7 @@ pub fn section(parent: &mut ChildSpawnerCommands, theme: &Theme, view: &View, ro
     let run = &entity.name;
     parent.spawn(ds::divider(false));
     text(parent, "RUN", 11., ds::DIM);
-    text(parent, format!("{plugin_id} / {tool_id}  ({} made)", made.len()), 12., theme.dim);
+    text(parent, format!("{run}: {plugin_id} / {tool_id}  ({} made)", made.len()), 12., theme.dim);
     let tool = manifest(root, plugin_id.as_str()).and_then(|m| m.tools.into_iter().find(|t| t.id == *tool_id));
     match tool {
         None => text(parent, "This plugin or tool is not enabled in this project.", 12., theme.dim),
@@ -127,25 +130,17 @@ fn control(parent: &mut ChildSpawnerCommands, theme: &Theme, run: &str, param: &
     }
 }
 
-/// Enter in a setting's field keeps the value, if it is valid.
-pub fn commit_field(
-    keys: Res<ButtonInput<KeyCode>>,
-    focus: Res<InputFocus>,
-    inputs: Query<(&RunField, &EditableText)>,
-    mut view: ResMut<View>,
-) {
-    let Some(focused) = focus.get() else { return };
-    let Ok((field, input)) = inputs.get(focused) else {
-        return;
-    };
-    if !keys.any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter]) {
-        return;
+/// A setting's field keeps its value as it is typed, whenever it is valid,
+/// so Update never misses a field still being edited.
+pub fn commit_field(inputs: Query<(&RunField, &EditableText), Changed<EditableText>>, mut view: ResMut<View>) {
+    for (field, input) in &inputs {
+        let Ok(value) = field.param.parse(&input.value().to_string()) else {
+            continue;
+        };
+        if view.runs.edits(&field.run).and_then(|e| e.get(&field.param.id)) != Some(&value) {
+            set(&mut view.runs, &field.run, &field.param.id, value);
+        }
     }
-    match field.param.parse(&input.value().to_string()) {
-        Ok(value) => set(&mut view.runs, &field.run, &field.param.id, value),
-        Err(error) => view.status = error,
-    }
-    view.ui_generation = None;
 }
 
 fn set(state: &mut State, run: &str, param: &str, value: serde_json::Value) {
@@ -156,10 +151,22 @@ fn set(state: &mut State, run: &str, param: &str, value: serde_json::Value) {
 }
 
 /// Do what a button asks on the selected run. Returns what to tell the person.
+/// The run the selection is, or the run that made it.
+pub fn owner<'a>(project: &'a mapper::Project, selected: &str) -> Option<&'a mapper::Entity> {
+    let entity = project.entities.get(selected)?;
+    if matches!(entity.kind, EntityKind::PluginRun { .. }) {
+        return Some(entity);
+    }
+    project.entities.values().find(|e| match &e.kind {
+        EntityKind::PluginRun { made, .. } => made.contains_key(selected),
+        _ => false,
+    })
+}
+
 pub fn act(workspace: &mut mapper::workspace::Workspace, state: &mut State, selected: Option<&str>, op: &Op) -> Result<String, String> {
     let entity = selected
-        .and_then(|id| workspace.editor.project.entities.get(id))
-        .ok_or("select a plugin run")?;
+        .and_then(|id| owner(&workspace.editor.project, id))
+        .ok_or("select a plugin run, or something one made")?;
     let EntityKind::PluginRun { .. } = &entity.kind else {
         return Err("select a plugin run".into());
     };

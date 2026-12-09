@@ -67,10 +67,10 @@ the plugin. Nothing in it runs Luau until someone uses a button.
 | `toolbar[]` | One button in the tool column per entry. With `subtools` (one level) or `fields` (setting ids of the tool), the button opens a flyout with the tool, its subtools and a control for each field. |
 | `strips[]` | A named strip of buttons of its own in the tool column. |
 | `inspector[]`, `world[]` | A titled section in the Inspector or World tab: controls for `fields`, then a button per tool in `tools`. `applies_to` lists entity kinds (Inspector; empty means any selection). |
-| `bound[]` | Inspector only: a control that edits the selected entity itself: `path` (dotted, inside the entity's `kind`, such as `facade.floors`), `label`, `type`, and `min`/`max`/`options`. Each change is one undoable edit, checked like any entity write. |
-| `fields[]` | `{ "tool", "param" }`: a control for that setting of the tool (all of its settings if `param` is left out). A boolean toggles, a choice steps through its options, anything else is a text field kept with Enter if it is valid (a point is `x, z`). Values last until the editor closes, and every run of the tool, from any button or menu, uses them; settings never set use their defaults. |
+| `bound[]` | Inspector only: a control that edits the selected entity itself: `path` (dotted, inside the entity's `kind`, such as `facade.floors`), `label`, `type`, and `min`/`max`/`options`. A text value is kept on Enter or when you leave the field; each change is one undoable edit, checked like any entity write. |
+| `fields[]` | `{ "tool", "param" }`: a control for that setting of the tool (all of its settings if `param` is left out). A boolean toggles, a choice steps through its options, anything else is a text field kept as you type, whenever it is valid (a point is `x, z`). Values last until the editor closes, and every run of the tool, from any button or menu, uses them; settings never set use their defaults. |
 | `menus[]` | An entry in the `file` or `view` menu. |
-| `modes[]` | An edit mode, chosen in the mode menu (beside Object). While it is chosen the core tools are off and the tool column holds the mode's `tools`; choosing Object, or disabling the plugin, ends it. A mode is a set of tools: it does not receive viewport clicks or drags. |
+| `modes[]` | An edit mode, chosen in the mode menu (beside Object). While it is chosen the core tools are off and the tool column holds the mode's `tools`; choosing Object, or disabling the plugin, ends it. A mode's button picks its tool; then a click on the ground runs it with its first `point` setting there, and a drag runs it with the first at the press and the second `point` setting (if any) at the release. A tool with no `point` setting just runs on a click. Other settings come from the controls. |
 
 A tool whose settings no section or flyout shows runs with its defaults.
 
@@ -135,7 +135,7 @@ holds no code, and nothing re-runs by itself.
 - Keep the objects and forget the run:
   `{"op":"plugin_detach","run":"terrace-1"}`
 
-In the editor, selecting a run shows a Run section in the Inspector with its
+In the editor, selecting something a run made (or the run) shows a Run section in the Inspector with its
 settings and Update, Detach and Remove buttons (an Overwrite button appears
 after a refusal).
 
