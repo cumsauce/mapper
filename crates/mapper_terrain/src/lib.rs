@@ -3,7 +3,9 @@
 //!
 //! A game adds [`MapperTerrainPlugin`] and loads Mapper's exported scene as
 //! usual: meshes carrying `extras.mapper_splat` swap their baked fallback
-//! material for the blended one once their layer textures have loaded.
+//! material for the blended one once their layer textures have loaded, and
+//! nodes carrying `extras.mapper_lod` draw at their level's distances
+//! ([`Lod`]).
 //!
 //! ```no_run
 //! use bevy::prelude::*;

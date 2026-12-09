@@ -64,10 +64,28 @@ impl UserData for Draw {
                 Ok(())
             },
         );
-        // Turns the parts into mesh patches `owner#n`, in the owner's group.
+        // Turns the parts into mesh patches `owner#n`, in the owner's group,
+        // at a level of detail ("all", the usual, "near" or "far").
         m.add_method_mut(
             "emit",
-            |_, d, (owner, name, group): (String, Option<String>, Option<String>)| {
+            |_,
+             d,
+             (owner, name, group, detail): (
+                String,
+                Option<String>,
+                Option<String>,
+                Option<String>,
+            )| {
+                let detail = match detail.as_deref() {
+                    None | Some("all") => crate::Detail::All,
+                    Some("near") => crate::Detail::Near,
+                    Some("far") => crate::Detail::Far,
+                    Some(other) => {
+                        return Err(fail(format!(
+                            "emit: detail is all, near or far, not `{other}`"
+                        )));
+                    }
+                };
                 let mut stand = Entity::new(
                     owner.clone(),
                     name.unwrap_or_else(|| owner.clone()),
@@ -77,7 +95,10 @@ impl UserData for Draw {
                 );
                 stand.group = group;
                 let mesh = std::mem::take(&mut d.mesh);
-                d.out.borrow_mut().entities.extend(mesh.entities(&stand));
+                d.out
+                    .borrow_mut()
+                    .entities
+                    .extend(mesh.entities(&stand, detail));
                 Ok(())
             },
         );

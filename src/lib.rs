@@ -82,6 +82,10 @@ pub enum EntityKind {
         /// size. Otherwise they count texture repeats.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         uvs_in_meters: bool,
+        /// The level of detail it is drawn at, when the kind that generated
+        /// it declares a far level.
+        #[serde(default, skip_serializing_if = "Detail::is_all")]
+        detail: Detail,
     },
     Terrain {
         width: u32,
@@ -177,6 +181,41 @@ fn write_kind<S: serde::Serializer>(kind: &EntityKind, ser: S) -> Result<S::Ok, 
 /// The solid a brush fills its `size` with. Cylinders and cones stand along
 /// local Y. A wedge and stairs are low at the front (+Z) and full height at
 /// the back (-Z).
+/// Which level of detail a mesh patch belongs to. Export draws `near`
+/// patches close up and `far` ones from the distance the generating kind's
+/// `far.from_m` gives, and simplifies the rest for its far level; `far`
+/// patches never collide, and only export draws them.
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Default,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    Serialize,
+    Deserialize,
+    schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum Detail {
+    /// At every distance.
+    #[default]
+    All,
+    /// Only close up.
+    Near,
+    /// Only in the distance.
+    Far,
+}
+
+impl Detail {
+    pub fn is_all(&self) -> bool {
+        *self == Detail::All
+    }
+}
+
 #[derive(
     Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
 )]

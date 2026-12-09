@@ -1715,6 +1715,7 @@ fn describe_operation(kind: Option<&str>) -> Result<Value, String> {
                 uvs: vec![],
                 material: None,
                 uvs_in_meters: Default::default(),
+                detail: Default::default(),
             },
             "Create or update a triangle mesh patch. Indices refer to the vertex array.",
         ),

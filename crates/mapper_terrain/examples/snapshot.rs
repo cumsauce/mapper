@@ -112,6 +112,7 @@ fn capture(
     mut job: ResMut<Job>,
     terrains: Query<(), With<MeshMaterial3d<TerrainMaterial>>>,
     roads: Query<(), With<MeshMaterial3d<LayeredMaterial>>>,
+    levels: Query<(), With<bevy::camera::visibility::VisibilityRange>>,
     time: Res<Time>,
     mut since: Local<f32>,
     mut exit: MessageWriter<AppExit>,
@@ -132,8 +133,9 @@ fn capture(
     if job.settled == last {
         if timing() {
             println!(
-                "{:.2} ms a frame",
-                (time.elapsed_secs() - *since) / (last - 200) as f32 * 1000.
+                "{:.2} ms a frame, {} meshes with a level of detail",
+                (time.elapsed_secs() - *since) / (last - 200) as f32 * 1000.,
+                levels.iter().count()
             );
         }
         commands

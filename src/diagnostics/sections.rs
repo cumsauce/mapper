@@ -203,6 +203,7 @@ mod tests {
                 uvs: vec![],
                 material: None,
                 uvs_in_meters: Default::default(),
+                detail: Default::default(),
             },
         );
         project.entities.insert(patch.id.clone(), patch);

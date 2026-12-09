@@ -743,6 +743,7 @@
             ]
           },
           "solid": true,
+          "far": {"from_m": 200, "error_m": 0.5, "smallest_m": 2},
           "example": {
             "footprint": [
               [
@@ -1573,6 +1574,7 @@
             ]
           },
           "solid": true,
+          "far": {"from_m": 250, "error_m": 0.6, "smallest_m": 1.5},
           "example": {
             "from": "node-a",
             "to": "node-b",
@@ -1628,6 +1630,7 @@
             }
           },
           "solid": true,
+          "far": {"from_m": 250, "error_m": 0.6, "smallest_m": 1.5},
           "example": {
             "control": "signals"
           }

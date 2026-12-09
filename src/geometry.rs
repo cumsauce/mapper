@@ -17,6 +17,8 @@ pub struct EvaluatedMesh {
     pub material: Option<String>,
     /// The UVs count meters, to be divided by the material's own tile size.
     pub natural_tile: bool,
+    /// The level of detail of the patch it came from.
+    pub detail: crate::Detail,
 }
 /// A box brush's material and how it lies on each face.
 #[derive(Clone, Copy)]
@@ -85,6 +87,7 @@ impl EvaluatedMesh {
             indices: vec![],
             material: material.clone(),
             natural_tile: false,
+            detail: crate::Detail::All,
         }
     }
     /// Joins another part of the same object, for measuring its shape.
@@ -156,6 +159,15 @@ pub(crate) fn validate_transform(t: &Transform) -> Result<(), GeometryError> {
 /// Evaluates all renderable surfaces. Linked assets, lights, markers and explicit
 /// colliders remain authored metadata; mesh triangles can also be used as collision.
 pub fn evaluate(project: &Project) -> Result<EvaluatedScene, GeometryError> {
+    evaluate_levels(project, false)
+}
+
+/// [`evaluate`], with `far` also the patches only drawn in the distance
+/// ([`crate::Detail::Far`]), which only export wants.
+pub(crate) fn evaluate_levels(
+    project: &Project,
+    far: bool,
+) -> Result<EvaluatedScene, GeometryError> {
     project
         .validate()
         .map_err(|e| GeometryError(e.to_string()))?;
@@ -203,10 +215,15 @@ pub fn evaluate(project: &Project) -> Result<EvaluatedScene, GeometryError> {
                 uvs,
                 material,
                 uvs_in_meters,
+                detail,
             } => {
+                if *detail == crate::Detail::Far && !far {
+                    continue;
+                }
                 validate_transform(&e.transform)?;
                 let mut mesh = EvaluatedMesh::new(e, material);
                 mesh.natural_tile = uvs.is_empty() || *uvs_in_meters;
+                mesh.detail = *detail;
                 for tri in indices.chunks_exact(3) {
                     let i = [tri[0] as usize, tri[1] as usize, tri[2] as usize];
                     let p = i.map(|j| transformed(vertices[j], &e.transform));
@@ -276,7 +293,8 @@ pub fn evaluate(project: &Project) -> Result<EvaluatedScene, GeometryError> {
 /// Names generated meshes after the entity that was authored, and joins
 /// those sharing a material so a block of copies draws as few meshes.
 fn gather(scene: &mut EvaluatedScene, authored: &Project) {
-    let mut joined: BTreeMap<(String, Option<String>, bool), EvaluatedMesh> = BTreeMap::new();
+    let mut joined: BTreeMap<(String, Option<String>, bool, crate::Detail), EvaluatedMesh> =
+        BTreeMap::new();
     let mut kept = Vec::new();
     for mut mesh in std::mem::take(&mut scene.meshes) {
         if authored.entities.contains_key(&mesh.entity_id) {
@@ -288,6 +306,7 @@ fn gather(scene: &mut EvaluatedScene, authored: &Project) {
             mesh.entity_id.clone(),
             mesh.material.clone(),
             mesh.natural_tile,
+            mesh.detail,
         );
         match joined.get_mut(&key) {
             Some(into) => into.append(mesh),
@@ -591,6 +610,7 @@ mod tests {
                 uvs: vec![[0., 0.], [1., 0.], [0., 1.]],
                 material: None,
                 uvs_in_meters: Default::default(),
+                detail: Default::default(),
             },
         );
         e.transform.scale = [-1., 2., 1.];
@@ -614,6 +634,7 @@ mod tests {
                         uvs: vec![[0., 0.], [1., 0.], [0., 1.]],
                         material: None,
                         uvs_in_meters: Default::default(),
+                        detail: Default::default(),
                     },
                 ),
             },

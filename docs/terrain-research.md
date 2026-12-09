@@ -4,8 +4,8 @@ Notes from reading, to decide how terrain should grow. Nothing here is built.
 
 **Today.** A `terrain` entity is one height per sample on a grid. It draws as a
 mesh, exports a `.heights` file for the game, and cannot hold caves, overhangs
-or tunnels. Tunnels are cut as brushes, and the heights file has no hole where
-one passes (an open limit in [STATUS](../STATUS.md)).
+or tunnels. A terrain's `holes` open whole cells where a tunnel comes
+through, in the mesh and as flags in the `.heights` file.
 
 ## Options
 
@@ -45,9 +45,9 @@ literature search service was rate limited.)
 1. Keep the heightfield as the base, and treat **raymarching as an editor
    preview only**. Games need meshes and colliders, which a marcher does not
    give.
-2. First step: **holes** in the grid (a mask or a second, lower surface) so a
-   tunnel or cave passes through the ground in both the mesh and `.heights`.
-   It fixes a known gap and is the smallest piece of a multi-layer field.
+2. First step, done: **holes** in the grid (a mask of open cells), so a
+   tunnel passes through the ground in both the mesh and `.heights`. A second,
+   lower surface would be the next piece of a multi-layer field.
 3. Only if arbitrary overhangs are wanted: a chunked volume meshed with dual
    contouring, with carving expressed as the same brush cuts maps already use.
    Plan for chunk re-meshing on each edit and for collision rebuilds.

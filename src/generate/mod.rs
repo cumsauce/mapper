@@ -240,6 +240,11 @@ pub fn solid(kind: &str) -> bool {
     kind_doc(kind).is_some_and(|doc| doc.solid)
 }
 
+/// The distant level of detail `kind` declares (`far`), if any.
+pub fn far(kind: &str) -> Option<crate::plugin::Far> {
+    kind_doc(kind).and_then(|doc| doc.far)
+}
+
 /// The files generators ask export to write: shipped ones, then installed.
 pub fn exports() -> Vec<crate::plugin::ExportDecl> {
     let installed = INSTALLED.read().unwrap();
@@ -348,6 +353,8 @@ thread_local! {
     pub(crate) static RUNS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
+#[cfg(test)]
+mod city_export_tests;
 #[cfg(test)]
 mod city_tests;
 #[cfg(test)]

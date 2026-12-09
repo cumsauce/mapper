@@ -15,9 +15,13 @@ use bevy::{
 mod gltf;
 #[path = "layered.rs"]
 mod layered;
+#[path = "lod.rs"]
+mod lod;
 pub use layered::{LayeredMaterial, LayeredSurface};
+pub use lod::{FADE, Lod};
 
-/// Registers the terrain material and applies it to exported Mapper scenes.
+/// Registers the terrain material and applies it to exported Mapper scenes,
+/// and switches their cells between near and far levels by distance.
 pub struct MapperTerrainPlugin;
 
 impl Plugin for MapperTerrainPlugin {
@@ -31,6 +35,10 @@ impl Plugin for MapperTerrainPlugin {
         .add_systems(
             Update,
             (gltf::find, gltf::apply, gltf::find_surfaces, gltf::apply_surfaces).chain(),
+        )
+        .add_systems(
+            PostUpdate,
+            lod::apply.before(bevy::camera::visibility::VisibilitySystems::CheckVisibility),
         );
     }
 }

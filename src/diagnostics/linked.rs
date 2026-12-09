@@ -116,6 +116,7 @@ fn load(
         indices: vec![],
         material: None,
         natural_tile: false,
+        detail: crate::Detail::All,
     };
     let mut seen = HashSet::new();
     let mut nodes: Vec<_> = scene.nodes().map(|node| (node, instance)).collect();

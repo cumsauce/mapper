@@ -232,7 +232,9 @@ parking at the edge by `seed`.
   heights above the water becomes a bridge. A draped road follows the bed.
 - A road more than 6 m under a terrain is a tunnel. Run `road_conform` to open
   the mouths. Lining, lights and headwalls are generated. The exported
-  `.heights` file has no holes, so a game colliding with it must cut them.
+  `.heights` file flags the cells the mouths open, so a game can leave them
+  out of its ground collider (format in [the MCP
+  reference](mcp.md#levels-of-detail-collision-and-heights-in-a-game)).
 
 ## Stunt pieces
 
@@ -249,6 +251,9 @@ get collision. Whether a car makes the loop depends on the game's physics.
 Export writes the generated geometry, plus `NAME.lanes.json`: lane center lines,
 `next` links, each crossing path's `turn`, `beside` for turn lanes and ramp
 lanes (which a game merges into or out of), and `signals` with the two phases of
-road IDs at each signalled node. Signal timing is the game's. Roads and
+road IDs at each signalled node. Signal timing is the game's. Buildings have
+a far level of detail from 200 m (each tier's walls, one pane a bay, lit where
+the near level is lit, and the roof; nothing inside), and roads and road nodes
+from 250 m (simplified within 0.6 m); `far` in `plugin.json` sets these. Roads and
 buildings and stunts are written to the collision file without authored
 colliders; brushes and prefabs still need colliders.

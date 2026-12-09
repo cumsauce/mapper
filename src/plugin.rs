@@ -148,6 +148,25 @@ pub struct KindDoc {
     /// builds to the collision mesh.
     #[serde(default)]
     pub solid: bool,
+    /// A simpler level export draws from this far away (see [`Far`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub far: Option<Far>,
+}
+
+/// The distant level of detail of what a kind builds. Export draws it past
+/// `from_m` meters from the middle of what one entity builds: the patches its
+/// generator emitted with detail `far`, and the rest but `near` ones,
+/// simplified.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Far {
+    /// Distance, in meters, from which the simpler level is drawn.
+    pub from_m: f32,
+    /// How far, in meters, a corner may move from the surface it was on.
+    pub error_m: f32,
+    /// Pieces whose bounding box is smaller across than this are left out.
+    #[serde(default)]
+    pub smallest_m: f32,
 }
 
 /// Whether `script` is a `.luau` file inside `folder`.
@@ -211,6 +230,17 @@ pub fn read(folder: &Path) -> Result<Manifest, String> {
         for (kind, doc) in &generator.kind_docs {
             if !(doc.schema.is_null() || doc.schema.is_object()) {
                 return Err(format!("kind `{kind}`: schema is an object"));
+            }
+            if let Some(far) = doc.far {
+                let ok = |v: f32| v.is_finite() && v >= 0.;
+                if !(ok(far.from_m) && ok(far.error_m) && ok(far.smallest_m))
+                    || far.from_m == 0.
+                    || far.error_m == 0.
+                {
+                    return Err(format!(
+                        "kind `{kind}`: far needs positive from_m and error_m"
+                    ));
+                }
             }
         }
     }

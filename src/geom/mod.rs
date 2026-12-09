@@ -18,6 +18,7 @@ use mlua::{Lua, Table, Value};
 pub(crate) mod curve;
 pub(crate) mod faces;
 pub(crate) mod grid;
+pub(crate) mod simplify;
 pub(crate) mod stone;
 pub(crate) mod terrain;
 

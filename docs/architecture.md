@@ -34,11 +34,11 @@ IDs `owner#part`, are rebuilt on demand and are never saved.
 | `src/generate/` | The generator runtime: `lower` (`lower.rs`), the Luau API (`api.rs`), the `draw` mesh builder, the cache, and kind checks and defaults (`check.rs`) |
 | `src/instance.rs` | Prefab instances: placing copies of a group, pivots, `owner` |
 | `src/procedural.rs` | Procedural surface materials (`surface:{json}`, formerly `road:`, a recipe over tiling materials) |
-| `src/geom/` | Generic natives every script and generator gets: `geo` (rings, paths, faces), `curve` (alignments), `terrain` (level, carve, route), `grid` (flood), and for generators `stone` (chipped stone courses) |
+| `src/geom/` | Generic natives every script and generator gets: `geo` (rings, paths, faces), `curve` (alignments), `terrain` (level, carve, route), `grid` (flood), and for generators `stone` (chipped stone courses); `simplify` (welding, quadric edge collapse) for export |
 | `builtin/city/` | The built-in `city` plugin: kind schemas (`plugin.json`), `validate.luau`, Luau generators for roads, buildings, interiors, grounds and stunts, and the ops that author them (`ops/`) |
 | `src/mcp.rs` | MCP tools and `describe_op` text |
 | `src/diagnostics/` | Headless senses: views, audit, probes |
-| `src/export.rs` | BSN, glTF, collision, lanes, heightfields |
+| `src/export.rs`, `src/export/` | BSN and the package (`export.rs`); `glb` (drawn geometry), `levels` (cells, near and far levels), `collision`, `heights`; `budget_tests` measure `examples/hilly-city` (ignored, run by hand) |
 | `src/desktop.rs`, `src/desktop/` | The editor window. `desktop.rs` holds the app setup, `View` and shared types; by job: `layout` (the window, rebuilt per change; the sidebar is kept unless what it shows changed), `chrome` (widgets, menus), `outline` (sidebar), `inspector`, `world` (World tab), `actions` (buttons, shortcuts), `camera`, `scene` (3D scene from the map), `brush` (drawing and dragging), `selection`, `materials`, `cuts`, `runs`, `settings`, `dialog`; `plugin_ui.rs` draws plugin tools from view state only, `plugins.rs` is the map's side (entity sections, bound fields, running tools) |
 | `crates/mapper_terrain/` | The Bevy plugin games use, and its shaders |
 | `../modeler/crates/` | Shared UI, rasterizer and walkability |

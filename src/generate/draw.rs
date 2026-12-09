@@ -159,23 +159,34 @@ impl Drawing {
         }
     }
 
-    /// The parts as mesh patches owned by `owner`.
-    pub fn entities(self, owner: &Entity) -> impl Iterator<Item = Entity> {
-        self.0.into_iter().enumerate().map(|(n, (material, part))| {
-            let mut entity = Entity::new(
-                format!("{}#{n}", owner.id),
-                owner.name.clone(),
-                EntityKind::MeshPatch {
-                    vertices: part.vertices,
-                    indices: part.indices,
-                    uvs: part.uvs,
-                    material: Some(material),
-                    uvs_in_meters: true,
-                },
-            );
-            entity.group = owner.group.clone();
-            entity
-        })
+    /// The parts as mesh patches owned by `owner`, at the level of detail
+    /// `detail`: `owner#n`, or `owner#far-n` for the far level, so both
+    /// levels of one owner can be emitted.
+    pub fn entities(self, owner: &Entity, detail: crate::Detail) -> impl Iterator<Item = Entity> {
+        let prefix = if detail == crate::Detail::Far {
+            "far-"
+        } else {
+            ""
+        };
+        self.0
+            .into_iter()
+            .enumerate()
+            .map(move |(n, (material, part))| {
+                let mut entity = Entity::new(
+                    format!("{}#{prefix}{n}", owner.id),
+                    owner.name.clone(),
+                    EntityKind::MeshPatch {
+                        vertices: part.vertices,
+                        indices: part.indices,
+                        uvs: part.uvs,
+                        material: Some(material),
+                        uvs_in_meters: true,
+                        detail,
+                    },
+                );
+                entity.group = owner.group.clone();
+                entity
+            })
     }
 }
 

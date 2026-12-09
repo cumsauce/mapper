@@ -116,7 +116,7 @@ names and field types for an entity's `components` object.
 | `kind.type` | Fields and interpretation |
 | --- | --- |
 | `brush` | `operation` is `add` or `subtract`, `size` is XYZ. A subtract brush cuts every additive brush it overlaps unless `targets` lists the additive brush IDs to cut. The origin is the box center. Additive boxes can rotate. Legacy cuts work on axis-aligned brushes. |
-| `mesh_patch` | Local XYZ `vertices`, triangle `indices`, optional per-vertex `uvs`, and optional `material`. |
+| `mesh_patch` | Local XYZ `vertices`, triangle `indices`, optional per-vertex `uvs`, and optional `material`. Optional `detail`: `all` (the usual), `near` or `far`, the level of detail it is exported at (see [Levels of detail](#levels-of-detail-collision-and-heights-in-a-game)); `far` patches are only drawn by export. |
 | `terrain` | `width`, `depth`, positive `spacing`, and `width × depth` row-major `heights`. X varies fastest. Samples start at local X = Z = 0. |
 | `linked_prop` | Project-relative `asset` for glTF or GLB, and optional project-relative Modeler `source`. Linked models contribute visual geometry. Author a collider separately when movement should be blocked. |
 | `light` | `light_type` (`point` by default, `spot`, `directional`, or `rect`), RGB `color`, `intensity`, and `range`. All but point shine along local -Z. Intensity is lumens, or lux for directional, which ignores range. Lit viewport mode previews authored lights. |
@@ -265,6 +265,49 @@ textures load; without the plugin a road shows its surface material with no
 markings or weathering. The shader (`road.wesl`) and the headless viewer
 (`surface.rs`) compute the same surface. `cargo run -p mapper_terrain --example snapshot -- x.mapper.glb
 out.png` draws an export without opening a window.
+
+## Levels of detail, collision and heights in a game
+
+Export writes `NAME.mapper.glb` (what is drawn), `NAME.collision`, and a
+`NAME.terrain-N.heights` per terrain; `NAME.map.json` names them.
+
+- **Levels of detail.** A generator kind may declare `far` in its
+  `kind_docs`: `{"from_m": 200, "error_m": 0.5, "smallest_m": 2}` (the city
+  plugin does for buildings, and for roads and road nodes from 250 m). What
+  each entity of such a kind builds becomes two glTF nodes placed at its
+  middle, with `extras.mapper_lod` `{"level": "near", "until_m": 200}` and
+  `{"level": "far", "from_m": 200}`. The near node is everything but the
+  patches its generator emitted with detail `far`. The far node is those
+  patches plus the rest but `near` ones, simplified until no corner moves more
+  than `error_m` meters, leaving out pieces smaller across than `smallest_m`.
+  Other generated geometry is joined by material in 96 m square cells and
+  drawn at every distance. `MapperTerrainPlugin` gives each level's meshes a
+  Bevy `VisibilityRange` (`mapper_terrain::Lod`) that cross-fades within 5% of
+  the switching distance, measured from the node's origin. A game that does
+  not use it must do the same, or it draws both levels.
+- **What is drawn.** Generated meshes lose the corners that removing moves
+  less than 2 mm (flat runs of triangles); seams between materials and
+  triangles with their own UVs stay. Corners that agree in position, normal
+  (to 1/1024) and UV share a vertex, and a primitive with up to 65,536
+  vertices has 16-bit indices.
+- **Collision** (`MCL1`, little-endian): `u32` vertex count, `u32` index
+  count, `f32` XYZ vertices, `u32` triangle indices. What solid kinds build is
+  welded and simplified per entity until the surface moves at most 3 cm, so the
+  bevels and joints of stones and trims go and kerbs and steps stay. `far`
+  patches never collide. Authored colliders follow as they are.
+- **Heights** (`MHT1`, little-endian):
+
+  | Bytes | What |
+  | --- | --- |
+  | 4 | `MHT1` |
+  | 4 + 4 | `width`, `depth`: samples along X and Z (`u32`) |
+  | 5 × 4 | origin X, origin Z, spacing, lowest and highest height (`f32`, world meters) |
+  | 2 a sample | heights row by row, X fastest, `u16` from lowest (0) to highest (65535) |
+  | 1 a sample | flags: bit 0 set means the cell whose lowest corner is this sample is open (a terrain `holes` cell, such as a tunnel mouth); the last row and column are 0 |
+
+  Files written before holes were marked carry all-zero flags, so a reader of
+  this layout reads them unchanged, and a reader that stops after the heights
+  reads new files as before.
 
 ## World settings
 

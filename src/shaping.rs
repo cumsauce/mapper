@@ -923,6 +923,7 @@ fn run(project: &mut Project, op: &ShapeOp, touched: &mut BTreeSet<String>) -> R
                 uvs,
                 material,
                 uvs_in_meters: natural,
+                detail: Default::default(),
             };
             touched.insert(id.clone());
         }

@@ -70,9 +70,33 @@ climbing, lamp brightness and large-map frame rate in play.
 - Interiors: rectangles only, none with setbacks; handrails and furniture are
   opt-in placeholders (furniture is picked by room size, not room kind); separate
   step boxes (0.17 m).
-- Export: the `.heights` file has no tunnel holes; no levels of detail; a
-  4x4-block city is a 60 MB glb with 32 MB of collision (about 8 ms a frame at
-  2560x1440 on an M3 Pro, headless).
+- Export is lighter and has levels of detail (2026-12-09; [format and
+  levels](docs/mcp.md#levels-of-detail-collision-and-heights-in-a-game)).
+  Collision is welded and simplified within 3 cm per entity; drawn meshes lose
+  flat-run corners (2 mm) and share vertices; kinds may declare `far` (city:
+  buildings from 200 m, a stand-in of tiers, panes and roof the generator
+  emits with detail `far`; roads and road nodes from 250 m, simplified), one
+  pair of nodes an entity with `mapper_lod` extras that `MapperTerrainPlugin`
+  turns into `VisibilityRange`s; `.heights` flags terrain `holes` cells (one
+  byte a sample, which old files already had as zeros). Mesh patches have
+  `detail` and `d:emit` a fourth argument. `src/export.rs` split into
+  `src/export/`; generic `src/geom/simplify.rs`. `examples/hilly-city` (4x4
+  blocks) measured with the same release-binary MCP export: glb 77.8 MB to
+  56.8 MB (near 36.8 MB, far 7.5 MB, terrain and the rest 8.5 MB), collision
+  38.5 MB to 7.55 MB, 376 hole cells flagged; snapshot renders against the old
+  export differ in 0.00 to 0.31% of pixels close up and 2.4% at 640 m. Frame
+  time (snapshot example, 2560x1440, M3 Pro) was not measurable: other
+  processes held 4+ cores, and before and after alternated between 11 and
+  26 ms. Open: retime on a quiet machine (`SNAPSHOT_TIME=1`); a 4x4 city has
+  ~500 glb nodes and ~3,800 primitives now (was 1 and 1,388), which may cost
+  CPU per frame; road kerbs (stone courses, ~60% of the near level) have no
+  stand-in of their own (road Luau); repeated pieces are not instanced (only
+  17% of triangles repeat by translation, at ~59k nodes); terrain normals are
+  flat, so its vertices are barely shared (8.5 MB). Evidence: `cargo test
+  --release --lib` (137), `--test docs`, `--test mcp_contract`,
+  `stdio_smoke.py`, `cargo test -p mapper_terrain`; `export::budget_tests`
+  (ignored) measure the city. Not run: `scripts/install-macos.sh`, the editor
+  window.
 - Water is a flat color. Blocks fill flat from street heights.
 - Interchanges: a sidewalk meeting a sidewalk-less ramp now tapers away round
   the curb (the paving wedges are gone, checked in a GPU render). Two-lane

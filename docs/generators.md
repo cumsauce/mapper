@@ -14,7 +14,7 @@ they call for heavy loops is generic and lives in `src/geom/`.
   `generators: [{script, kinds, per_entity, kind_docs, validate, exports}]`. Its
   entities are stored as `{"type": "<id>", ...fields}`, the JSON the typed
   city kinds used, so old maps keep loading.
-- `kind_docs.<kind>` is `{about, schema, example, solid}`. `about`, `schema`
+- `kind_docs.<kind>` is `{about, schema, example, solid, far}`. `about`, `schema`
   and `example` are what `describe_op` says about the kind (its
   `entity_kinds` list includes the built-in plugins' kinds). `schema` is a
   JSON Schema object for the fields, in the subset `src/plugin/schema.rs`
@@ -24,7 +24,12 @@ they call for heavy loops is generic and lives in `src/geom/`.
   written (edits, loads, collaboration, `map.put`) is checked against it; when
   an entity is read, every field it leaves out takes its `default`, all the way
   down, so stored data is complete. `solid: true` puts what the kind builds in
-  the exported collision mesh.
+  the exported collision mesh. `far: {from_m, error_m, smallest_m}` gives it a
+  distant level of detail in export, drawn from `from_m` meters: the patches
+  the generator emits with detail `far` (`d:emit(id, name, group, "far")`)
+  and the rest but `near` patches, simplified within `error_m` and without
+  pieces smaller than `smallest_m` (see [the MCP
+  reference](mcp.md#levels-of-detail-collision-and-heights-in-a-game)).
 - `exports` is `[{file, data: [names]}]`: export writes `<map>.<file>` as a
   JSON object of those `ctx.out.data` results (a missing one is `[]`), unless
   the first is empty.
@@ -59,7 +64,7 @@ tables or arrays; the host copies, never aliases.
 | Area | Calls |
 | --- | --- |
 | Input | `ctx.entities(kind)`, `ctx.get(id)`, `ctx.args`, `ctx.seed(id)` |
-| Mesh | `draw.new()`, `d:triangle`, `d:quad`, `d:textured`, `d:floor(ring, y)`, `d:wall`, `d:weather(seed, amount, grain, clean)`, `d:emit(owner)` |
+| Mesh | `draw.new()`, `d:triangle`, `d:quad`, `d:textured`, `d:floor(ring, y)`, `d:wall`, `d:weather(seed, amount, grain, clean)`, `d:emit(owner, name, group, detail)` (`detail` `all`, `near` or `far`) |
 | Geometry | `geo.triangulate(ring)`, `geo.area(ring)`, `geo.offset(line, d)`, `geo.fillet(a, corner, b, r)`, `geo.curve(points, radius, spiral)` (sampled axis), `geo.sweep(profile, path)` |
 | Place | `out.model{...}`, `out.light{...}`, `out.prefab{...}` |
 | Paint | `paint.sheet(material, recipe)` returning a generated material name |
