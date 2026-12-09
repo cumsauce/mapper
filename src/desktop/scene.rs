@@ -366,62 +366,16 @@ pub(super) fn rebuild_scene(
                 intensity,
                 range,
             } if !entity.hidden && lighting.authored => {
-                let color = Color::srgb(color[0], color[1], color[2]);
-                let (intensity, range) = (*intensity, *range);
-                let mut light = commands.spawn((MapDraw(Some(drawn)), LightDraw, transform));
-                match light_type {
-                    LightType::Point => light.insert(PointLight {
-                        color,
-                        intensity,
-                        range,
-                        shadow_maps_enabled: true,
-                        ..default()
-                    }),
-                    LightType::Spot => light.insert(SpotLight {
-                        color,
-                        intensity,
-                        range,
-                        shadow_maps_enabled: true,
-                        ..default()
-                    }),
-                    LightType::Directional => light.insert((
-                        DirectionalLight {
-                            color,
-                            illuminance: intensity,
-                            shadow_maps_enabled: true,
-                            ..default()
-                        },
-                        match project
-                            .world
-                            .atmosphere
-                            .as_ref()
-                            .and_then(|a| a.sun.as_ref())
-                        {
-                            Some(path) => SunDisk {
-                                angular_size: path.size_deg.to_radians(),
-                                ..SunDisk::EARTH
-                            },
-                            None => match project.world.atmosphere.as_ref().map(|air| air.planet) {
-                                Some(Planet::Mars) => SunDisk::MARS,
-                                Some(Planet::Venus) => SunDisk {
-                                    angular_size: 0.0129,
-                                    ..SunDisk::EARTH
-                                },
-                                Some(Planet::Titan) => SunDisk {
-                                    angular_size: 0.00098,
-                                    ..SunDisk::EARTH
-                                },
-                                _ => SunDisk::EARTH,
-                            },
-                        },
-                    )),
-                    LightType::Rect => light.insert(RectLight {
-                        color,
-                        intensity,
-                        range,
-                        ..default()
-                    }),
-                };
+                spawn_light(
+                    &mut commands,
+                    drawn,
+                    transform,
+                    *light_type,
+                    *color,
+                    *intensity,
+                    *range,
+                    project,
+                );
             }
             _ => {}
         }
@@ -763,4 +717,73 @@ pub(super) fn draw_guides(
             }
         }
     }
+}
+
+/// An authored light: point, spot, sun (with its disk) or rect.
+#[allow(clippy::too_many_arguments)]
+fn spawn_light(
+    commands: &mut Commands,
+    drawn: String,
+    transform: Transform,
+    light_type: LightType,
+    color: [f32; 3],
+    intensity: f32,
+    range: f32,
+    project: &mapper::Project,
+) {
+    let color = Color::srgb(color[0], color[1], color[2]);
+    let mut light = commands.spawn((MapDraw(Some(drawn)), LightDraw, transform));
+    match light_type {
+        LightType::Point => light.insert(PointLight {
+            color,
+            intensity,
+            range,
+            shadow_maps_enabled: true,
+            ..default()
+        }),
+        LightType::Spot => light.insert(SpotLight {
+            color,
+            intensity,
+            range,
+            shadow_maps_enabled: true,
+            ..default()
+        }),
+        LightType::Directional => light.insert((
+            DirectionalLight {
+                color,
+                illuminance: intensity,
+                shadow_maps_enabled: true,
+                ..default()
+            },
+            match project
+                .world
+                .atmosphere
+                .as_ref()
+                .and_then(|a| a.sun.as_ref())
+            {
+                Some(path) => SunDisk {
+                    angular_size: path.size_deg.to_radians(),
+                    ..SunDisk::EARTH
+                },
+                None => match project.world.atmosphere.as_ref().map(|air| air.planet) {
+                    Some(Planet::Mars) => SunDisk::MARS,
+                    Some(Planet::Venus) => SunDisk {
+                        angular_size: 0.0129,
+                        ..SunDisk::EARTH
+                    },
+                    Some(Planet::Titan) => SunDisk {
+                        angular_size: 0.00098,
+                        ..SunDisk::EARTH
+                    },
+                    _ => SunDisk::EARTH,
+                },
+            },
+        )),
+        LightType::Rect => light.insert(RectLight {
+            color,
+            intensity,
+            range,
+            ..default()
+        }),
+    };
 }

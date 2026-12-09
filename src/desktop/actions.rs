@@ -143,11 +143,7 @@ pub(super) fn run_action(
     match action {
         Action::Settings(_) => {}
         Action::CutTarget(solid) => {
-            let cut = view
-                .selected
-                .as_ref()
-                .and_then(|id| workspace.editor.project.entities.get(id))
-                .cloned();
+            let cut = selected_entity(view, &workspace);
             if let Some(cut) = cut {
                 cuts::toggle(&mut workspace, &cut, solid)?;
             }
@@ -248,10 +244,7 @@ pub(super) fn run_action(
             let entity = if *draft {
                 view.pending_entity.clone()
             } else {
-                view.selected
-                    .as_ref()
-                    .and_then(|id| workspace.editor.project.entities.get(id))
-                    .cloned()
+                selected_entity(view, &workspace)
             };
             if let Some(mut entity) = entity {
                 if let Some(fields) = entity
@@ -351,12 +344,7 @@ pub(super) fn run_action(
                 .clone()
                 .filter(|entity| !entity.components.is_empty());
             let is_draft = draft.is_some();
-            let Some(mut entity) = draft.or_else(|| {
-                view.selected
-                    .as_ref()
-                    .and_then(|id| workspace.editor.project.entities.get(id))
-                    .cloned()
-            }) else {
+            let Some(mut entity) = draft.or_else(|| selected_entity(view, &workspace)) else {
                 return Ok(());
             };
             let Some(kind) = pick_model(&workspace, network)? else {
@@ -407,45 +395,7 @@ pub(super) fn run_action(
                 arm_entity(view, &workspace)?;
             }
         }
-        Action::SetBrushOperation(next) => {
-            if let Some(mut entity) = view
-                .selected
-                .as_ref()
-                .and_then(|id| workspace.editor.project.entities.get(id))
-                .cloned()
-            {
-                if let EntityKind::Brush {
-                    operation, targets, ..
-                } = &mut entity.kind
-                {
-                    if operation == next {
-                        return Ok(());
-                    }
-                    *operation = *next;
-                    targets.clear();
-                    // Follow the operation with the name, unless it was renamed.
-                    if entity.name == "Brush" || entity.name == "Cut" {
-                        entity.name = match next {
-                            BrushOperation::Add => "Brush",
-                            BrushOperation::Subtract => "Cut",
-                        }
-                        .into();
-                    }
-                    if *next == BrushOperation::Subtract {
-                        // Becoming a cut makes it a child of the brush around it.
-                        let center = Vec3::from_array(entity.transform.translation);
-                        let mut others = workspace.editor.project.clone();
-                        others.entities.remove(&entity.id);
-                        adopt(&mut entity, &others, center);
-                    }
-                    workspace.edit(
-                        "You".into(),
-                        format!("Changed {} operation", entity.name),
-                        vec![Command::Put { entity }],
-                    )?;
-                }
-            }
-        }
+        Action::SetBrushOperation(next) => set_brush_operation(*next, view, &mut workspace)?,
         Action::SetFace(face) => {
             view.face = *face;
             view.menu = None;
@@ -550,12 +500,7 @@ pub(super) fn run_action(
             }
         }
         Action::Adjust(property, axis, delta) => {
-            if let Some(mut entity) = view
-                .selected
-                .as_ref()
-                .and_then(|id| workspace.editor.project.entities.get(id))
-                .cloned()
-            {
+            if let Some(mut entity) = selected_entity(view, &workspace) {
                 let before = entity.clone();
                 adjust(&mut entity, *property, *axis, *delta);
                 let description = format!("Edited {}", entity.name);
@@ -566,50 +511,104 @@ pub(super) fn run_action(
                 workspace.edit("You".into(), description, commands)?;
             }
         }
-        Action::EditInModeler | Action::LinkSource => {
-            let Some(mut entity) = view
-                .selected
-                .as_ref()
-                .and_then(|id| workspace.editor.project.entities.get(id))
-                .cloned()
-            else {
+        Action::EditInModeler | Action::LinkSource => modeler_source(action, view, &mut workspace)?,
+    }
+    Ok(())
+}
+
+/// The selected entity, as it is in the map.
+fn selected_entity(view: &View, workspace: &mapper::workspace::Workspace) -> Option<MapEntity> {
+    view.selected
+        .as_ref()
+        .and_then(|id| workspace.editor.project.entities.get(id))
+        .cloned()
+}
+
+/// Switches the selected brush between add and cut, renaming a default name
+/// and, for a cut, parenting it to the brush around it.
+fn set_brush_operation(
+    next: BrushOperation,
+    view: &View,
+    workspace: &mut mapper::workspace::Workspace,
+) -> Result<(), String> {
+    let next = &next;
+    if let Some(mut entity) = selected_entity(view, &workspace) {
+        if let EntityKind::Brush {
+            operation, targets, ..
+        } = &mut entity.kind
+        {
+            if operation == next {
                 return Ok(());
-            };
-            let EntityKind::LinkedProp { asset, source } = &mut entity.kind else {
-                return Ok(());
-            };
-            let root = workspace
-                .root()?
-                .canonicalize()
-                .map_err(|e| e.to_string())?;
-            if matches!(action, Action::LinkSource) {
-                let Some(path) = rfd::FileDialog::new()
-                    .set_directory(&root)
-                    .add_filter("Modeler source", &["json"])
-                    .pick_file()
-                else {
-                    return Ok(());
-                };
-                let path = path.canonicalize().map_err(|e| e.to_string())?;
-                *source = Some(
-                    path.strip_prefix(&root)
-                        .map_err(|_| "Choose a Modeler source inside the project folder.")?
-                        .to_owned(),
-                );
-                workspace.edit(
-                    "You".into(),
-                    "Linked Modeler source".into(),
-                    vec![Command::Put { entity }],
-                )?;
-            } else if let Some(source) = source {
-                if view.bridge.is_some() {
-                    return Err("A linked Modeler edit is already open.".into());
-                }
-                let bridge = Bridge::open(&root, source, asset)?;
-                view.bridge = Some((root, Mutex::new(bridge)));
-                view.status = "Opened linked source in Modeler".into();
             }
+            *operation = *next;
+            targets.clear();
+            // Follow the operation with the name, unless it was renamed.
+            if entity.name == "Brush" || entity.name == "Cut" {
+                entity.name = match next {
+                    BrushOperation::Add => "Brush",
+                    BrushOperation::Subtract => "Cut",
+                }
+                .into();
+            }
+            if *next == BrushOperation::Subtract {
+                // Becoming a cut makes it a child of the brush around it.
+                let center = Vec3::from_array(entity.transform.translation);
+                let mut others = workspace.editor.project.clone();
+                others.entities.remove(&entity.id);
+                adopt(&mut entity, &others, center);
+            }
+            workspace.edit(
+                "You".into(),
+                format!("Changed {} operation", entity.name),
+                vec![Command::Put { entity }],
+            )?;
         }
+    }
+    Ok(())
+}
+
+/// Links a Modeler source to the selected model, or opens the linked one.
+fn modeler_source(
+    action: &Action,
+    view: &mut View,
+    workspace: &mut mapper::workspace::Workspace,
+) -> Result<(), String> {
+    let Some(mut entity) = selected_entity(view, &workspace) else {
+        return Ok(());
+    };
+    let EntityKind::LinkedProp { asset, source } = &mut entity.kind else {
+        return Ok(());
+    };
+    let root = workspace
+        .root()?
+        .canonicalize()
+        .map_err(|e| e.to_string())?;
+    if matches!(action, Action::LinkSource) {
+        let Some(path) = rfd::FileDialog::new()
+            .set_directory(&root)
+            .add_filter("Modeler source", &["json"])
+            .pick_file()
+        else {
+            return Ok(());
+        };
+        let path = path.canonicalize().map_err(|e| e.to_string())?;
+        *source = Some(
+            path.strip_prefix(&root)
+                .map_err(|_| "Choose a Modeler source inside the project folder.")?
+                .to_owned(),
+        );
+        workspace.edit(
+            "You".into(),
+            "Linked Modeler source".into(),
+            vec![Command::Put { entity }],
+        )?;
+    } else if let Some(source) = source {
+        if view.bridge.is_some() {
+            return Err("A linked Modeler edit is already open.".into());
+        }
+        let bridge = Bridge::open(&root, source, asset)?;
+        view.bridge = Some((root, Mutex::new(bridge)));
+        view.status = "Opened linked source in Modeler".into();
     }
     Ok(())
 }

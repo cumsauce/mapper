@@ -316,175 +316,18 @@ pub(super) fn place_drag(
         return;
     }
     if view.tool == ObjectTool::Brush {
-        let snapping = view.snap;
-        let existing = view.brush.clone();
-        if let Some(mut draft) = existing {
-            for (key, ch) in [
-                (KeyCode::Digit0, '0'),
-                (KeyCode::Digit1, '1'),
-                (KeyCode::Digit2, '2'),
-                (KeyCode::Digit3, '3'),
-                (KeyCode::Digit4, '4'),
-                (KeyCode::Digit5, '5'),
-                (KeyCode::Digit6, '6'),
-                (KeyCode::Digit7, '7'),
-                (KeyCode::Digit8, '8'),
-                (KeyCode::Digit9, '9'),
-                (KeyCode::Period, '.'),
-                (KeyCode::Minus, '-'),
-                (KeyCode::NumpadSubtract, '-'),
-                (KeyCode::Comma, ','),
-                (KeyCode::Numpad0, '0'),
-                (KeyCode::Numpad1, '1'),
-                (KeyCode::Numpad2, '2'),
-                (KeyCode::Numpad3, '3'),
-                (KeyCode::Numpad4, '4'),
-                (KeyCode::Numpad5, '5'),
-                (KeyCode::Numpad6, '6'),
-                (KeyCode::Numpad7, '7'),
-                (KeyCode::Numpad8, '8'),
-                (KeyCode::Numpad9, '9'),
-                (KeyCode::NumpadDecimal, '.'),
-            ] {
-                if keys.just_pressed(key) {
-                    draft.numeric.push(ch);
-                    view.ui_generation = None;
-                }
-            }
-            if keys.just_pressed(KeyCode::KeyC) {
-                draft.flip = !draft.flip;
-            }
-            if keys.just_pressed(KeyCode::Backspace) {
-                draft.numeric.pop();
-                view.ui_generation = None;
-            }
-            if let Some(anchor) = draft.extrusion_anchor {
-                let center = (draft.start + draft.end) * 0.5;
-                let projected_normal = camera
-                    .world_to_viewport(transform, center)
-                    .and_then(|start| {
-                        camera
-                            .world_to_viewport(transform, center + draft.normal)
-                            .map(|end| end - start)
-                    })
-                    .unwrap_or_default();
-                draft.height = extrusion_height(cursor - anchor, projected_normal, snapping);
-            } else {
-                if let Some(distance) =
-                    ray.intersect_plane(draft.start, InfinitePlane3d::new(draft.normal))
-                {
-                    let delta = ray.get_point(distance) - draft.start;
-                    let mut u = delta.dot(draft.u);
-                    let mut v = delta.dot(draft.v);
-                    if snapping {
-                        u = (u * 2.).round() * 0.5;
-                        v = (v * 2.).round() * 0.5;
-                    }
-                    draft.end = draft.start + draft.u * u + draft.v * v;
-                }
-            }
-            if mouse.just_pressed(MouseButton::Left)
-                || keys.just_pressed(KeyCode::Enter)
-                || keys.just_pressed(KeyCode::NumpadEnter)
-            {
-                if draft.extrusion_anchor.is_none() {
-                    match draft.lock_footprint(cursor) {
-                        Ok(()) => {
-                            draft.height = 1.;
-                            view.status.clear();
-                        }
-                        Err(error) => view.status = error.into(),
-                    }
-                    view.ui_generation = None;
-                } else {
-                    if !draft.numeric.is_empty() {
-                        let height = draft.numeric.trim().parse::<f32>().ok();
-                        let Some(height) = height.filter(|h| h.is_finite() && *h != 0.) else {
-                            view.status = "Enter a height; negative goes into the surface".into();
-                            view.brush = Some(draft);
-                            view.ui_generation = None;
-                            return;
-                        };
-                        draft.height = height;
-                    }
-                    let (center, rotation, size) = draft.solid();
-                    let cut = draft.cuts();
-                    view.status.clear();
-                    let (rx, ry, rz) = rotation.to_euler(EulerRot::XYZ);
-                    if let Ok(mut workspace) = session.0.lock() {
-                        let kind = AddKind::Brush;
-                        if let Ok(mut entity) = new_object(kind) {
-                            entity.transform.translation = center.to_array();
-                            entity.transform.rotation = [rx, ry, rz];
-                            if let EntityKind::Brush {
-                                size: dimensions,
-                                operation,
-                                ..
-                            } = &mut entity.kind
-                            {
-                                *dimensions = size.to_array();
-                                if cut {
-                                    *operation = BrushOperation::Subtract;
-                                    entity.name = "Cut".into();
-                                }
-                            }
-                            if cut {
-                                adopt(&mut entity, &workspace.editor.project, center);
-                            }
-                            view.selected = Some(entity.id.clone());
-                            if let Err(error) = workspace.edit(
-                                "You".into(),
-                                "Drew brush".into(),
-                                vec![Command::Put { entity }],
-                            ) {
-                                view.status = error;
-                            }
-                        }
-                    }
-                    view.brush = None;
-                    view.ui_generation = None;
-                    return;
-                }
-            }
-            view.brush = Some(draft);
-        } else if mouse.just_pressed(MouseButton::Left) {
-            let hits = cast.cast_ray(ray, &ray_settings);
-            let surface = hits
-                .first()
-                .map(|(_, hit)| (hit.point, hit.normal))
-                .or_else(|| {
-                    ray.intersect_plane(Vec3::ZERO, InfinitePlane3d::new(Vec3::Y))
-                        .map(|d| (ray.get_point(d), Vec3::Y))
-                });
-            if let Some((point, normal)) = surface {
-                let Some((normal, u, v)) = brush_basis(normal) else {
-                    return;
-                };
-                // Snap within the picked plane without moving the face anchor off it.
-                let point = if snapping {
-                    let pu = point.dot(u);
-                    let pv = point.dot(v);
-                    point + u * ((pu * 2.).round() * 0.5 - pu) + v * ((pv * 2.).round() * 0.5 - pv)
-                } else {
-                    point
-                };
-                let on_solid = session.0.lock().is_ok_and(|workspace| {
-                    inside_solid(&workspace.editor.project, point - normal * 0.01)
-                });
-                view.brush = Some(BrushDraft {
-                    on_solid,
-                    flip: false,
-                    start: point,
-                    end: point,
-                    normal,
-                    u,
-                    v,
-                    height: 0.,
-                    extrusion_anchor: None,
-                    numeric: String::new(),
-                });
-            }
-        }
+        brush_tool(
+            &mut view,
+            &session,
+            &mouse,
+            &keys,
+            &mut cast,
+            &ray_settings,
+            ray,
+            cursor,
+            camera,
+            transform,
+        );
         return;
     }
     if view.tool != ObjectTool::Transform {
@@ -667,5 +510,190 @@ pub(super) fn place_drag(
     }
     if view.menu.take().is_some() {
         view.ui_generation = None;
+    }
+}
+
+/// The Brush tool: type a size, drag out a box, adjust it, confirm.
+#[allow(clippy::too_many_arguments)]
+fn brush_tool(
+    view: &mut View,
+    session: &Session,
+    mouse: &ButtonInput<MouseButton>,
+    keys: &ButtonInput<KeyCode>,
+    cast: &mut MeshRayCast,
+    ray_settings: &MeshRayCastSettings,
+    ray: Ray3d,
+    cursor: Vec2,
+    camera: &Camera,
+    transform: &GlobalTransform,
+) {
+    let snapping = view.snap;
+    let existing = view.brush.clone();
+    if let Some(mut draft) = existing {
+        for (key, ch) in [
+            (KeyCode::Digit0, '0'),
+            (KeyCode::Digit1, '1'),
+            (KeyCode::Digit2, '2'),
+            (KeyCode::Digit3, '3'),
+            (KeyCode::Digit4, '4'),
+            (KeyCode::Digit5, '5'),
+            (KeyCode::Digit6, '6'),
+            (KeyCode::Digit7, '7'),
+            (KeyCode::Digit8, '8'),
+            (KeyCode::Digit9, '9'),
+            (KeyCode::Period, '.'),
+            (KeyCode::Minus, '-'),
+            (KeyCode::NumpadSubtract, '-'),
+            (KeyCode::Comma, ','),
+            (KeyCode::Numpad0, '0'),
+            (KeyCode::Numpad1, '1'),
+            (KeyCode::Numpad2, '2'),
+            (KeyCode::Numpad3, '3'),
+            (KeyCode::Numpad4, '4'),
+            (KeyCode::Numpad5, '5'),
+            (KeyCode::Numpad6, '6'),
+            (KeyCode::Numpad7, '7'),
+            (KeyCode::Numpad8, '8'),
+            (KeyCode::Numpad9, '9'),
+            (KeyCode::NumpadDecimal, '.'),
+        ] {
+            if keys.just_pressed(key) {
+                draft.numeric.push(ch);
+                view.ui_generation = None;
+            }
+        }
+        if keys.just_pressed(KeyCode::KeyC) {
+            draft.flip = !draft.flip;
+        }
+        if keys.just_pressed(KeyCode::Backspace) {
+            draft.numeric.pop();
+            view.ui_generation = None;
+        }
+        if let Some(anchor) = draft.extrusion_anchor {
+            let center = (draft.start + draft.end) * 0.5;
+            let projected_normal = camera
+                .world_to_viewport(transform, center)
+                .and_then(|start| {
+                    camera
+                        .world_to_viewport(transform, center + draft.normal)
+                        .map(|end| end - start)
+                })
+                .unwrap_or_default();
+            draft.height = extrusion_height(cursor - anchor, projected_normal, snapping);
+        } else {
+            if let Some(distance) =
+                ray.intersect_plane(draft.start, InfinitePlane3d::new(draft.normal))
+            {
+                let delta = ray.get_point(distance) - draft.start;
+                let mut u = delta.dot(draft.u);
+                let mut v = delta.dot(draft.v);
+                if snapping {
+                    u = (u * 2.).round() * 0.5;
+                    v = (v * 2.).round() * 0.5;
+                }
+                draft.end = draft.start + draft.u * u + draft.v * v;
+            }
+        }
+        if mouse.just_pressed(MouseButton::Left)
+            || keys.just_pressed(KeyCode::Enter)
+            || keys.just_pressed(KeyCode::NumpadEnter)
+        {
+            if draft.extrusion_anchor.is_none() {
+                match draft.lock_footprint(cursor) {
+                    Ok(()) => {
+                        draft.height = 1.;
+                        view.status.clear();
+                    }
+                    Err(error) => view.status = error.into(),
+                }
+                view.ui_generation = None;
+            } else {
+                if !draft.numeric.is_empty() {
+                    let height = draft.numeric.trim().parse::<f32>().ok();
+                    let Some(height) = height.filter(|h| h.is_finite() && *h != 0.) else {
+                        view.status = "Enter a height; negative goes into the surface".into();
+                        view.brush = Some(draft);
+                        view.ui_generation = None;
+                        return;
+                    };
+                    draft.height = height;
+                }
+                let (center, rotation, size) = draft.solid();
+                let cut = draft.cuts();
+                view.status.clear();
+                let (rx, ry, rz) = rotation.to_euler(EulerRot::XYZ);
+                if let Ok(mut workspace) = session.0.lock() {
+                    let kind = AddKind::Brush;
+                    if let Ok(mut entity) = new_object(kind) {
+                        entity.transform.translation = center.to_array();
+                        entity.transform.rotation = [rx, ry, rz];
+                        if let EntityKind::Brush {
+                            size: dimensions,
+                            operation,
+                            ..
+                        } = &mut entity.kind
+                        {
+                            *dimensions = size.to_array();
+                            if cut {
+                                *operation = BrushOperation::Subtract;
+                                entity.name = "Cut".into();
+                            }
+                        }
+                        if cut {
+                            adopt(&mut entity, &workspace.editor.project, center);
+                        }
+                        view.selected = Some(entity.id.clone());
+                        if let Err(error) = workspace.edit(
+                            "You".into(),
+                            "Drew brush".into(),
+                            vec![Command::Put { entity }],
+                        ) {
+                            view.status = error;
+                        }
+                    }
+                }
+                view.brush = None;
+                view.ui_generation = None;
+                return;
+            }
+        }
+        view.brush = Some(draft);
+    } else if mouse.just_pressed(MouseButton::Left) {
+        let hits = cast.cast_ray(ray, &ray_settings);
+        let surface = hits
+            .first()
+            .map(|(_, hit)| (hit.point, hit.normal))
+            .or_else(|| {
+                ray.intersect_plane(Vec3::ZERO, InfinitePlane3d::new(Vec3::Y))
+                    .map(|d| (ray.get_point(d), Vec3::Y))
+            });
+        if let Some((point, normal)) = surface {
+            let Some((normal, u, v)) = brush_basis(normal) else {
+                return;
+            };
+            // Snap within the picked plane without moving the face anchor off it.
+            let point = if snapping {
+                let pu = point.dot(u);
+                let pv = point.dot(v);
+                point + u * ((pu * 2.).round() * 0.5 - pu) + v * ((pv * 2.).round() * 0.5 - pv)
+            } else {
+                point
+            };
+            let on_solid = session.0.lock().is_ok_and(|workspace| {
+                inside_solid(&workspace.editor.project, point - normal * 0.01)
+            });
+            view.brush = Some(BrushDraft {
+                on_solid,
+                flip: false,
+                start: point,
+                end: point,
+                normal,
+                u,
+                v,
+                height: 0.,
+                extrusion_anchor: None,
+                numeric: String::new(),
+            });
+        }
     }
 }
