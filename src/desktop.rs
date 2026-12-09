@@ -1084,6 +1084,8 @@ fn attach_shared_assets(
 fn rebuild_ui(
     mut commands: Commands,
     existing: Query<Entity, With<EditorUi>>,
+    sidebars: Query<Entity, With<Sidebar>>,
+    mut sidebar_key: Local<Option<SidebarKey>>,
     session: Res<Session>,
     theme: Res<Theme>,
     icon: Option<Res<MapperIcon>>,
@@ -1103,6 +1105,17 @@ fn rebuild_ui(
         view.plugin_mode = None;
         view.plugin_active = None;
         view.tool = ObjectTool::Transform;
+    }
+    // Keep the sidebar when nothing it shows changed; it is the costly part.
+    let key = SidebarKey::of(&view, workspace.generation);
+    let kept_sidebar = sidebars
+        .single()
+        .ok()
+        // The Assets tab lists files on disk, which change behind our back.
+        .filter(|_| key.tab != SidebarTab::Assets && sidebar_key.as_ref() == Some(&key));
+    *sidebar_key = Some(key);
+    if let Some(sidebar) = kept_sidebar {
+        commands.entity(sidebar).remove::<ChildOf>();
     }
     for entity in &existing {
         commands.entity(entity).despawn();
@@ -1260,126 +1273,13 @@ fn rebuild_ui(
                 ..default()
             })
             .with_children(|workbench| {
-                workbench
-                    .spawn((
-                        Node {
-                            position_type: PositionType::Absolute,
-                            left: px(12),
-                            top: px(12),
-                            bottom: px(12),
-                            width: px(OUTLINE),
-                            border_radius: BorderRadius::all(px(ds::OVERLAY_RADIUS)),
-                            flex_shrink: 0.,
-                            padding: UiRect::all(px(10)),
-                            row_gap: px(theme.gap),
-                            overflow: Overflow::scroll_y(),
-                            ..column()
-                        },
-                        BackgroundColor(ds::OVERLAY),
-                        ds::overlay_shadow(),
-                        Sidebar,
-                        // Rows take their own drops; this one is the space
-                        // around them, which ungroups.
-                        OutlineDrop(None),
-                        ScrollPosition(Vec2::new(0., view.sidebar_scroll)),
-                    ))
-                    .observe(drop_on_outline)
-                    .with_children(|outline| {
-                        outline
-                            .spawn(Node {
-                                column_gap: px(theme.gap),
-                                ..default()
-                            })
-                            .with_children(|row| {
-                                for (label, tab) in [
-                                    ("Scene", SidebarTab::Scene),
-                                    ("Assets", SidebarTab::Assets),
-                                    ("World", SidebarTab::World),
-                                ] {
-                                    let action = Action::Tab(tab);
-                                    button(row, &theme, label, action, view.tab == tab);
-                                }
-                            });
-                        if view.tab == SidebarTab::World {
-                            let sunlit = has_sun(project);
-                            world_panel(outline, &theme, &view, &project.world, sunlit);
-                            plugins::buttons(
-                                outline,
-                                &theme,
-                                &view,
-                                mapper::plugin::Place::World,
-                                None,
-                            );
-                        }
-                        if view.tab == SidebarTab::Assets {
-                            text(outline, "Search project assets · Enter", 12., theme.dim);
-                            outline.spawn((
-                                AssetSearch,
-                                ds::text_field(),
-                                EditableText::new(&view.asset_search),
-                                TextFont {
-                                    font_size: FontSize::Px(13.),
-                                    ..default()
-                                },
-                                TextColor(theme.fg),
-                                Node {
-                                    min_height: px(theme.row),
-                                    width: percent(100),
-                                    padding: UiRect::all(px(5)),
-                                    ..default()
-                                },
-                                BackgroundColor(theme.field),
-                            ));
-                            if let Ok(root) = workspace.root() {
-                                for asset in project_assets(root, &view.asset_search) {
-                                    button(
-                                        outline,
-                                        &theme,
-                                        asset.to_string_lossy(),
-                                        Action::PlaceAsset(asset.clone()),
-                                        false,
-                                    );
-                                }
-                            }
-                            button(outline, &theme, "Import linked asset…", Action::Add, false);
-                        }
-                        if view.tab == SidebarTab::Scene {
-                            let mut groups: Vec<&str> = project
-                                .entities
-                                .values()
-                                .filter_map(|entity| entity.group.as_deref())
-                                .collect();
-                            groups.sort_unstable();
-                            groups.dedup();
-                            let chosen = selection::chosen(&view);
-                            for group in groups {
-                                let all = selection::members(project, group)
-                                    .iter()
-                                    .all(|id| chosen.contains(id));
-                                if !outline_heading(outline, &view, group, all) {
-                                    continue;
-                                }
-                                for object in project
-                                    .entities
-                                    .values()
-                                    .filter(|entity| entity.group.as_deref() == Some(group))
-                                    .filter(|entity| !nested(project, entity))
-                                {
-                                    outline_branch(outline, project, object, &view, 1);
-                                }
-                            }
-                            for object in project
-                                .entities
-                                .values()
-                                .filter(|entity| entity.group.is_none())
-                                .filter(|entity| !nested(project, entity))
-                                // Plugin runs are records, not objects.
-                                .filter(|e| !matches!(e.kind, EntityKind::PluginRun { .. }))
-                            {
-                                outline_branch(outline, project, object, &view, 0);
-                            }
-                        }
-                    });
+                match kept_sidebar {
+                    Some(sidebar) => {
+                        let at = workbench.target_entity();
+                        workbench.commands().entity(sidebar).insert(ChildOf(at));
+                    }
+                    None => spawn_sidebar(workbench, &theme, &view, project, workspace.root().ok()),
+                }
                 workbench
                     .spawn((
                         Node {
@@ -2047,6 +1947,169 @@ fn shading_icon(shading: Shading) -> ds::Icon {
         Shading::Fullbright => ds::Icon::Contrast,
         Shading::Wireframe => ds::Icon::Edge,
     }
+}
+
+/// What the sidebar shows: it is rebuilt only when this changes, so menus,
+/// tools and selection leave its rows (one per object) alone.
+#[derive(Clone, PartialEq)]
+struct SidebarKey {
+    generation: u64,
+    tab: SidebarTab,
+    collapsed: std::collections::BTreeSet<String>,
+    asset_search: String,
+    locating: bool,
+    menu: Option<DesktopMenu>,
+    plugins: Vec<(String, usize)>,
+    plugin_args:
+        std::collections::BTreeMap<(String, String), serde_json::Map<String, serde_json::Value>>,
+}
+
+impl SidebarKey {
+    fn of(view: &View, generation: u64) -> Self {
+        let world = view.tab == SidebarTab::World;
+        Self {
+            generation,
+            tab: view.tab,
+            collapsed: view.collapsed.clone(),
+            asset_search: view.asset_search.clone(),
+            locating: world && view.locating,
+            menu: view.menu.filter(|_| world),
+            plugins: view
+                .plugin_tools
+                .iter()
+                .map(|e| (e.plugin.clone(), e.tools.len()))
+                .collect(),
+            plugin_args: if world {
+                view.plugin_args.clone()
+            } else {
+                Default::default()
+            },
+        }
+    }
+}
+
+/// The sidebar: the Scene, Assets and World tabs.
+fn spawn_sidebar(
+    parent: &mut ChildSpawnerCommands,
+    theme: &Theme,
+    view: &View,
+    project: &mapper::Project,
+    root: Option<&Path>,
+) {
+    parent
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                left: px(12),
+                top: px(12),
+                bottom: px(12),
+                width: px(OUTLINE),
+                border_radius: BorderRadius::all(px(ds::OVERLAY_RADIUS)),
+                flex_shrink: 0.,
+                padding: UiRect::all(px(10)),
+                row_gap: px(theme.gap),
+                overflow: Overflow::scroll_y(),
+                ..column()
+            },
+            BackgroundColor(ds::OVERLAY),
+            ds::overlay_shadow(),
+            Sidebar,
+            // Rows take their own drops; this one is the space
+            // around them, which ungroups.
+            OutlineDrop(None),
+            ScrollPosition(Vec2::new(0., view.sidebar_scroll)),
+        ))
+        .observe(drop_on_outline)
+        .with_children(|outline| {
+            outline
+                .spawn(Node {
+                    column_gap: px(theme.gap),
+                    ..default()
+                })
+                .with_children(|row| {
+                    for (label, tab) in [
+                        ("Scene", SidebarTab::Scene),
+                        ("Assets", SidebarTab::Assets),
+                        ("World", SidebarTab::World),
+                    ] {
+                        let action = Action::Tab(tab);
+                        button(row, &theme, label, action, view.tab == tab);
+                    }
+                });
+            if view.tab == SidebarTab::World {
+                let sunlit = has_sun(project);
+                world_panel(outline, &theme, &view, &project.world, sunlit);
+                plugins::buttons(outline, &theme, &view, mapper::plugin::Place::World, None);
+            }
+            if view.tab == SidebarTab::Assets {
+                text(outline, "Search project assets · Enter", 12., theme.dim);
+                outline.spawn((
+                    AssetSearch,
+                    ds::text_field(),
+                    EditableText::new(&view.asset_search),
+                    TextFont {
+                        font_size: FontSize::Px(13.),
+                        ..default()
+                    },
+                    TextColor(theme.fg),
+                    Node {
+                        min_height: px(theme.row),
+                        width: percent(100),
+                        padding: UiRect::all(px(5)),
+                        ..default()
+                    },
+                    BackgroundColor(theme.field),
+                ));
+                if let Some(root) = root {
+                    for asset in project_assets(root, &view.asset_search) {
+                        button(
+                            outline,
+                            &theme,
+                            asset.to_string_lossy(),
+                            Action::PlaceAsset(asset.clone()),
+                            false,
+                        );
+                    }
+                }
+                button(outline, &theme, "Import linked asset…", Action::Add, false);
+            }
+            if view.tab == SidebarTab::Scene {
+                let mut groups: Vec<&str> = project
+                    .entities
+                    .values()
+                    .filter_map(|entity| entity.group.as_deref())
+                    .collect();
+                groups.sort_unstable();
+                groups.dedup();
+                let chosen = selection::chosen(&view);
+                for group in groups {
+                    let all = selection::members(project, group)
+                        .iter()
+                        .all(|id| chosen.contains(id));
+                    if !outline_heading(outline, &view, group, all) {
+                        continue;
+                    }
+                    for object in project
+                        .entities
+                        .values()
+                        .filter(|entity| entity.group.as_deref() == Some(group))
+                        .filter(|entity| !nested(project, entity))
+                    {
+                        outline_branch(outline, project, object, &view, 1);
+                    }
+                }
+                for object in project
+                    .entities
+                    .values()
+                    .filter(|entity| entity.group.is_none())
+                    .filter(|entity| !nested(project, entity))
+                    // Plugin runs are records, not objects.
+                    .filter(|e| !matches!(e.kind, EntityKind::PluginRun { .. }))
+                {
+                    outline_branch(outline, project, object, &view, 0);
+                }
+            }
+        });
 }
 
 /// The sidebar panel, which scrolls under the mouse wheel.
@@ -6203,10 +6266,68 @@ mod tests {
         assert_eq!(inspectors.single(world).ok(), Some(inspector));
         assert!(world.get::<ds::Ui>(row).is_some_and(|ui| ui.on));
 
+        // Opening a menu rebuilds the chrome but keeps the outline's rows.
         let mut view = app.world_mut().resource_mut::<View>();
         view.menu = Some(DesktopMenu::File);
         view.ui_generation = None;
         app.update();
+        let world = app.world_mut();
+        assert_ne!(roots.single(world).ok(), Some(root));
+        assert_eq!(rows.single(world).ok(), Some(row));
+        let mut sidebars = world.query_filtered::<&ChildOf, With<Sidebar>>();
+        assert!(
+            sidebars.single(world).is_ok(),
+            "the kept sidebar is placed again"
+        );
+
+        // An edit changes what the outline shows, so its rows are new.
+        if let Ok(mut workspace) = app.world().resource::<Session>().0.lock() {
+            let mut renamed = workspace.editor.project.entities["marker"].clone();
+            renamed.name = "Renamed".into();
+            assert!(
+                workspace
+                    .edit(
+                        "test".into(),
+                        "rename".into(),
+                        vec![Command::Put { entity: renamed }]
+                    )
+                    .is_ok()
+            );
+        }
+        app.update();
+        let world = app.world_mut();
+        assert!(rows.single(world).is_ok_and(|now| now != row));
+    }
+
+    #[test]
+    #[ignore = "timing probe"]
+    fn time_rebuilds_on_hilly_city() {
+        let mut workspace = mapper::workspace::Workspace::new(None).expect("workspace");
+        workspace
+            .open(
+                std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                    .join("examples/hilly-city/hilly-city.map"),
+            )
+            .expect("open");
+        let objects = workspace.editor.project.entities.len();
+        let mut app = App::new();
+        app.insert_resource(Session(std::sync::Arc::new(Mutex::new(workspace))))
+            .insert_resource(View::default())
+            .insert_resource(Theme::shared())
+            .add_systems(Update, (rebuild_ui, refresh_selection).chain());
+        let t = std::time::Instant::now();
+        app.update();
+        let first = t.elapsed();
+        let mut times = vec![];
+        for menu in [DesktopMenu::File, DesktopMenu::View, DesktopMenu::File] {
+            let mut view = app.world_mut().resource_mut::<View>();
+            view.menu = Some(menu);
+            view.ui_generation = None;
+            let t = std::time::Instant::now();
+            app.update();
+            times.push(t.elapsed());
+        }
+        eprintln!("PROBE {objects} objects: first {first:?}, menu rebuilds {times:?}");
     }
 
     #[test]

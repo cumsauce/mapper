@@ -8,8 +8,8 @@ use mapper::shaping::{self, ShapeOp};
 /// One enabled plugin: its tools and where it places them.
 #[derive(Clone)]
 pub struct Entry {
-    plugin: String,
-    tools: Vec<plugin::Tool>,
+    pub(super) plugin: String,
+    pub(super) tools: Vec<plugin::Tool>,
     at: plugin::Contributes,
 }
 
