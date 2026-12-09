@@ -48,12 +48,11 @@ end
 
 local POLE = "#3a3e42"
 
--- A street prop: the map's model, or its placeholder.
+-- A street prop: the map's model, or the built-in one.
 function M.stand(ctx, d, owner, props, kind, id, base, facing)
 	if M.model(ctx, owner, props, kind, id, base, facing, 1) then
 		return
 	end
-	ctx.out.stand_in(kind)
 	local function up(h)
 		return { base[1], base[2] + h, base[3] }
 	end

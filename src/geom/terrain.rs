@@ -10,6 +10,8 @@
 //! - `terrain.level(terrain, spec)`: see [`Level`].
 //! - `terrain.carve(terrain, points, width, depth)`: a channel along points
 //!   whose heights are the surface of what flows in it.
+//! - `terrain.under(terrain, surfaces, drop)`: sinks a terrain below flat
+//!   surfaces, see [`under`].
 use crate::generate::draw::*;
 use crate::script::{State, give, read};
 use crate::{EntityKind, Project};
@@ -460,6 +462,111 @@ pub(crate) fn carve(
     Ok(())
 }
 
+
+/// Sinks a terrain below surfaces drawn over it, so none shows through. Each
+/// surface is a ring of three or more `[x, y, z]` points, fanned into
+/// triangles from its first point. Terrain samples inside a surface follow it
+/// `drop` meters beneath, and the samples round any point of it (looked at
+/// every meter) are never above that. Returns how many samples it moved.
+pub(crate) fn under(
+    project: &mut Project,
+    terrain: &str,
+    surfaces: &[Vec<V3>],
+    drop: f32,
+) -> Result<usize, String> {
+    let entity = project
+        .entities
+        .get_mut(terrain)
+        .ok_or_else(|| format!("no entity `{terrain}`"))?;
+    let t = entity.transform.clone();
+    let EntityKind::Terrain {
+        width,
+        depth,
+        spacing,
+        heights,
+        ..
+    } = &mut entity.kind
+    else {
+        return Err(format!("`{terrain}` is not a terrain"));
+    };
+    if t.rotation != [0.; 3] {
+        return Err("rotated terrain cannot be sunk".into());
+    }
+    let (w, d) = (*width as usize, *depth as usize);
+    let step = [*spacing * t.scale[0], *spacing * t.scale[2]];
+    let mut follow = vec![f32::MAX; w * d];
+    let mut ceiling = vec![f32::MAX; w * d];
+    let weights = |p: V2, a: V3, b: V3, c: V3| {
+        let det = (b[2] - c[2]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[2] - c[2]);
+        if det.abs() < 1e-9 {
+            return None;
+        }
+        let u = ((b[2] - c[2]) * (p[0] - c[0]) + (c[0] - b[0]) * (p[1] - c[2])) / det;
+        let v = ((c[2] - a[2]) * (p[0] - c[0]) + (a[0] - c[0]) * (p[1] - c[2])) / det;
+        let w = 1. - u - v;
+        (u >= -1e-4 && v >= -1e-4 && w >= -1e-4).then(|| u * a[1] + v * b[1] + w * c[1])
+    };
+    for ring in surfaces {
+        for i in 1..ring.len().saturating_sub(1) {
+            let (a, b, c) = (ring[0], ring[i], ring[i + 1]);
+            let low = [a[0].min(b[0]).min(c[0]), a[2].min(b[2]).min(c[2])];
+            let high = [a[0].max(b[0]).max(c[0]), a[2].max(b[2]).max(c[2])];
+            // Terrain samples inside follow the surface.
+            let first = |v: f32, o: f32, s: f32| ((v - o) / s).floor().max(0.) as usize;
+            let (x0, x1) = (first(low[0], t.translation[0], step[0]), first(high[0], t.translation[0], step[0]) + 1);
+            let (z0, z1) = (first(low[1], t.translation[2], step[1]), first(high[1], t.translation[2], step[1]) + 1);
+            for k in z0..=z1.min(d.saturating_sub(1)) {
+                for n in x0..=x1.min(w.saturating_sub(1)) {
+                    let p = [
+                        t.translation[0] + n as f32 * step[0],
+                        t.translation[2] + k as f32 * step[1],
+                    ];
+                    if let Some(y) = weights(p, a, b, c) {
+                        let at = &mut follow[k * w + n];
+                        *at = at.min(y - drop);
+                    }
+                }
+            }
+            // And no sample next to any point of it stands above it.
+            let (nx, nz) = (((high[0] - low[0]).ceil() as usize).max(1), ((high[1] - low[1]).ceil() as usize).max(1));
+            for j in 0..=nz {
+                for m in 0..=nx {
+                    let p = [
+                        low[0] + (high[0] - low[0]) * m as f32 / nx as f32,
+                        low[1] + (high[1] - low[1]) * j as f32 / nz as f32,
+                    ];
+                    let Some(y) = weights(p, a, b, c) else { continue };
+                    let fx = (p[0] - t.translation[0]) / step[0];
+                    let fz = (p[1] - t.translation[2]) / step[1];
+                    for k in [fz.floor(), fz.ceil()] {
+                        for n in [fx.floor(), fx.ceil()] {
+                            if n >= 0. && k >= 0. && (n as usize) < w && (k as usize) < d {
+                                let at = &mut ceiling[k as usize * w + n as usize];
+                                *at = at.min(y - drop);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let mut moved = 0;
+    for ((height, follow), ceiling) in heights.iter_mut().zip(follow).zip(ceiling) {
+        let mut target = if follow < f32::MAX { follow } else { f32::MAX };
+        target = target.min(ceiling);
+        if target == f32::MAX {
+            continue;
+        }
+        let local = (target - t.translation[1]) / t.scale[1];
+        // Samples only follow a surface down or where one was set to follow.
+        if (local - *height).abs() > 1e-4 && (follow < f32::MAX || local < *height) {
+            *height = local;
+            moved += 1;
+        }
+    }
+    Ok(moved)
+}
+
 pub(crate) fn install<'scope, 'env, 'p>(
     lua: &Lua,
     scope: &'scope Scope<'scope, 'env>,
@@ -514,6 +621,16 @@ pub(crate) fn install<'scope, 'env, 'p>(
             carve(project, &id, &points, width, depth).map_err(fail)?;
             touched.insert(id);
             Ok(())
+        })?,
+    )?;
+    terrain.set(
+        "under",
+        scope.create_function(|_, (id, surfaces, drop): (String, Vec<Vec<V3>>, Option<f32>)| {
+            let mut state = state.borrow_mut();
+            let (project, touched) = &mut *state;
+            let moved = under(project, &id, &surfaces, drop.unwrap_or(0.35)).map_err(fail)?;
+            touched.insert(id);
+            Ok(moved)
         })?,
     )?;
     let _ = give::<()>;

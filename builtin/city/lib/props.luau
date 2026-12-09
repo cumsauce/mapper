@@ -11,18 +11,16 @@
 --                                  --   (barrier: length of one piece)
 --
 --   local p = props.Placer.new(ctx, drawing)
---     ctx      the generator ctx (sinks: ctx.out.entity / place / stand_in)
---     drawing  a draw.new() object the placeholders are drawn into; the caller
+--     ctx      the generator ctx (sinks: ctx.out.entity / place)
+--     drawing  a draw.new() object the built-in models are drawn into; the caller
 --              emits it (d:emit(owner.id, ...)). If nil the Placer makes its
 --              own, readable as p.drawing.
---     p.used   set {[kind] = true} of kinds that fell back to a placeholder
---              (each is also reported once through ctx.out.stand_in)
 --
 --   p:model(owner, profile, kind, id, base, facing, tall) -> boolean
 --       stand the profile's model for `kind` at base (V3), +Z toward facing (V2),
 --       `tall` scaling height. false when the profile has none.
 --   p:block(color, base, facing, size)      box on base; size {across, up, toward facing}
---   p:stand(owner, profile, kind, id, base, facing)   model or placeholder
+--   p:stand(owner, profile, kind, id, base, facing)   the profile's model, else the built-in one
 --   p:light(owner, lumens, id, base, facing)          point light off a lamp
 --   p:wires(a, b)                           two sagging wires between pole tops (V3, V3)
 --   p:barrier(owner, profile, id, ends, facing)       ends = {a, b} (V3 each)
@@ -121,20 +119,7 @@ function Placer.new(ctx, drawing)
 	return setmetatable({
 		ctx = ctx,
 		drawing = drawing or draw.new(),
-		used = {},
 	}, Placer)
-end
-
-local function note(self, kind)
-	if not self.used[kind] then
-		self.used[kind] = true
-		self.ctx.out.stand_in(kind)
-		self.ctx.out.warn(
-			"placeholder models: give each a model in road `profile.props.<kind>` (or ground `props`) as "
-				.. '{"prefab": group} or {"asset": path}, or {"off": true}; signals and stop signs use '
-				.. "`profile.signal_prefab` and `sign_prefab`"
-		)
-	end
 end
 
 function Placer:model(owner, profile, kind, id, base, facing, tall)
@@ -190,7 +175,6 @@ function Placer:stand(owner, profile, kind, id, base, facing)
 	if self:model(owner, profile, kind, id, base, facing, 1) then
 		return
 	end
-	note(self, kind)
 	local function up(h)
 		return { base[1], base[2] + h, base[3] }
 	end
@@ -340,7 +324,6 @@ function Placer:barrier(owner, profile, id, ends, facing)
 	if self:model(owner, profile, "barrier", id, middle, facing, 1) then
 		return
 	end
-	note(self, "barrier")
 	local side = scale(unit(facing), 0.12)
 	local function at_end(p, w, h)
 		return { p[1] + side[1] * w, p[2] + h, p[3] + side[2] * w }
@@ -369,14 +352,12 @@ function Placer:pier(owner, profile, id, under, floor, along, across)
 	if M.spacing(profile, "pier_column") ~= nil
 		and not self:model(owner, profile, "pier_column", id .. "c", foot, along, tall)
 	then
-		note(self, "pier_column")
 		self:block(CONCRETE, foot, along, { across * 0.45, tall, 1.1 })
 	end
 	local seat = { under[1], cap, under[3] }
 	if M.spacing(profile, "pier_cap") ~= nil
 		and not self:model(owner, profile, "pier_cap", id .. "h", seat, along, 1)
 	then
-		note(self, "pier_cap")
 		self:block(CONCRETE, seat, along, { across, 0.8, 1.4 })
 	end
 end

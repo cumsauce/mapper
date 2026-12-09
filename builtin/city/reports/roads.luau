@@ -7,6 +7,40 @@ local ax = require("road/axis")
 local util = require("road/util")
 local net = require("ops/net")
 
+-- A road crossing another this far apart in height or more passes over it
+-- without meeting (`net.CLEAR`); under `LOW` it is too low for a bridge, so
+-- it is more likely an intersection whose roads were left at different heights.
+local LOW = 5.5
+
+-- Warnings for roads that cross without meeting at a height gap under `LOW`.
+local function low_crossings()
+	local found, paths = {}, net.paths()
+	for i = 1, #paths do
+		for j = i + 1, #paths do
+			local a, b = paths[i], paths[j]
+			local gap = nil
+			for p = 1, #a.points - 1 do
+				for q = 1, #b.points - 1 do
+					local t, u = net.crossing(net.flat(a.points[p]), net.flat(a.points[p + 1]), net.flat(b.points[q]), net.flat(b.points[q + 1]))
+					if t then
+						local mine = a.points[p][2] + (a.points[p + 1][2] - a.points[p][2]) * t
+						local theirs = b.points[q][2] + (b.points[q + 1][2] - b.points[q][2]) * u
+						gap = math.abs(mine - theirs)
+					end
+				end
+			end
+			if gap and gap >= net.CLEAR and gap < LOW then
+				found[#found + 1] = string.format(
+					"`%s` and `%s` cross %.1f m apart in height, so they pass over each other without meeting; "
+						.. "give both the same height where they cross for an intersection, or at least %.1f m apart for a bridge",
+					a.id, b.id, gap, LOW
+				)
+			end
+		end
+	end
+	return found
+end
+
 return function()
 	local ctx = require("ops/mapctx")()
 	local roadnet = network.new(ctx)
@@ -39,6 +73,15 @@ return function()
 		intersections = util.array(intersections),
 		blocks = util.array(blocks),
 		lane_count = if lanes then #lanes else 0,
-		warnings = util.array(generated.warnings()),
+		warnings = util.array((function()
+			local all = {}
+			for _, text in generated.warnings() do
+				all[#all + 1] = text
+			end
+			for _, text in low_crossings() do
+				all[#all + 1] = text
+			end
+			return all
+		end)()),
 	}
 end

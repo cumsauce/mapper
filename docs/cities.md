@@ -29,6 +29,9 @@ look, edit or override those scripts; the authored data stays the same.
 4. Buildings, by `city_fill` or one at a time.
 5. `plugin_report` (`roads`) for warnings, `view_map` to look, `audit_map` before export.
 
+Or in one call: [`city_grid`](#a-whole-town-at-once) does steps 2 to 4 over a
+terrain, and `road_grid` steps 2 and 3.
+
 ## Reusable blocks
 
 Build a master once, off to the side, and `group` it. Then
@@ -100,8 +103,10 @@ cuts stay inside the copy.
   `utility_pole` with wires along dirt roads. Only when listed: `parked_car`,
   `cone`, `roadwork` (and `bus_stop`). `along: [from, to]` limits a listed kind
   to a stretch of the road.
-- Kinds without a model are drawn as plain placeholders and listed in
-  `plugin_report` `roads` warnings; replace them before shipping a map.
+- Every kind has a built-in low-poly model (lamps, trees, benches, signs,
+  exit sign, crash cushion, parked cars and the rest), so nothing needs a
+  prefab. `profile.props.<kind>` swaps one for your own, or `{"off": true}`
+  removes it.
 - `profile.round_back_corners` rounds the back of sidewalks at corners.
 - `road` with `drape: true` follows the ground however steep. Add
   `max_grade` (rise over run, such as 0.08) to cut crests and fill dips.
@@ -131,15 +136,18 @@ lane count and the **blocks** the roads enclose. A block's `corners` are world
 **Intersections.** `{"op":"road_junction","at":[0,0],"control":"signals"}` sets
 the nearest `road_node` (or give `node`) to `none`, `signals`, `stop` or
 `roundabout` (`island_radius`, default 8). Signals and stop signs are generated
-as simple placeholder geometry. `profile.turn_lane` is a turn lane's length
+as built-in models (`signal_prefab` and `sign_prefab` replace them). `profile.turn_lane` is a turn lane's length
 before each intersection: left turns from a median of 2.5 m or more, else right
 turns from parking. Boulevards have 30 m by default.
 
 **Interchanges and ramps.** Cross a highway with a road at least 3 m higher or
-lower, then `{"op":"road_interchange","id":"ic","highway":"hw-1","cross":
+lower (5.5 m or more for a bridge: a crossing between 3 and 5.5 m is reported,
+as it is usually an intersection whose roads were left at different heights),
+then `{"op":"road_interchange","id":"ic","highway":"hw-1","cross":
 "over-1","reach":150,"spread":40}` adds the four ramps of a diamond. Both IDs
-are single road segments that actually cross. Lengthen `reach` if the ramps are
-too steep. One ramp is a `road` entity with `merge` (`at`, `exit`, `lane`,
+are single road segments that actually cross. `reach` and `spread` default to what fits: ramps long enough for a 6% grade
+(at least 150 m, as far as the highway runs) meeting the cross road up to 40 m
+out, and the op says how much cross road it needs when there is too little. One ramp is a `road` entity with `merge` (`at`, `exit`, `lane`,
 `taper`), starting at a `road_node` and ending alongside the road at `at`.
 
 **Routing over terrain.** `{"op":"road_route","id":"pass","terrain":"ground",
@@ -192,10 +200,22 @@ fits any footprint. Setbacks and interiors do not yet combine.
   fully enclosed by roads) with lots, buildings and open ground. Districts are
   `downtown`, `midtown`, `houses`, `industrial`, `park` and `parking`. Choose
   blocks with `near: [x, z]` or `within: [x0, z0, x1, z1]`; `seed` varies the
-  result and `lit` (0 to 1) lights windows. It writes ordinary `building` and
+  result and `lit` (0 to 1) lights windows. With a terrain on the map (or `terrain` named) it sinks the terrain at least 0.35 m under every ground it writes, and each building stands on the lowest ground under it, so on a slope the uphill side is buried and nothing hovers; `level: false` leaves the terrain alone. It writes ordinary `building` and
   `ground` entities in group `id`; running it again with that `id` replaces
   them, hand edits included.
-- Blocks are filled flat from street heights. On steep ground, check the view.
+- Blocks are filled from street heights; a lot's ground follows them and each building rests on the lowest point under it. On very steep ground, check the view.
+
+### A whole town at once
+
+`road_grid` lays streets in a grid whose crossing heights follow a terrain
+(smoothed over a block, then eased so no street is steeper than `max_grade`):
+`{"op":"road_grid","id":"town","terrain":"land","lines":[5,5],"spacing":90,
+"main_x":[0],"main_z":[0],"junction":"signals","roundabouts":[[0,0]]}`.
+The heights are set at the crossings, not draped, so every crossing is a level
+intersection (draped roads that cross at different heights pass over each other
+and make no network). `city_grid` takes the same arguments and then fills every
+block: towers in the middle, midtown round them, and houses, industry, parks and
+parking at the edge by `seed`.
 
 ## Rivers and tunnels
 
@@ -216,8 +236,7 @@ get collision. Whether a car makes the loop depends on the game's physics.
 
 ## Check and export
 
-`plugin_report` `roads` warnings (including placeholder models in use) must be read
-before shipping. Headless views show no point lights.
+`plugin_report` `roads` warnings must be read before shipping. Headless views show no point lights.
 
 Export writes the generated geometry, plus `NAME.lanes.json`: lane center lines,
 `next` links, each crossing path's `turn`, `beside` for turn lanes and ramp

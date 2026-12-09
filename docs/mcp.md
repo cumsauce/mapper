@@ -37,6 +37,14 @@ A failed command leaves the batch unapplied. Set `suggest: true` to propose
 the whole batch for review. The host can require suggestions for an attached
 agent. Read pending proposals with `list_proposals`.
 
+A saved `.map` keeps the map's whole edit history, so it grows with use. Long
+lists of numbers (a terrain's heights) are stored in chunks of 512, so an edit
+writes and keeps only the chunks it touches: a sculpt costs kilobytes, not a
+copy of the terrain. Files saved before that are read as before and chunked on
+their next edit. `save_map` with `compact: true` folds the history into one
+change (keeping the last 50 edits for undo) and then saves; older heads are
+gone, so inspect again, and do not use it on a map others have open.
+
 `map_history` undoes or redoes your own latest change: edits, shaping and world
 settings alike. A new edit ends the redo stack, and an edit that changes nothing
 is not a step. If someone else has since changed what a step touched, the call
@@ -201,7 +209,8 @@ timeout inspect before sending them again.
 | `rename_group` | `from`, `to` |
 
 Plugins add more ops; the built-in `city` plugin's (`road`, `road_junction`,
-`road_interchange`, `road_route`, `road_conform`, `city_fill`, `river`,
+`road_interchange`, `road_route`, `road_conform`, `road_grid`, `city_fill`,
+`city_grid`, `river`,
 `building_interior`, `weathering`) are in [the city guide](cities.md).
 `describe_op {}` lists them under `plugin_ops`, and `describe_op` with one's
 name gives its arguments' schema.

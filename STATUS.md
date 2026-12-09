@@ -46,7 +46,8 @@ climbing, lamp brightness and large-map frame rate in play.
 - No editor UI for any of it. **Wanted later:** drawing
   and editing roads by hand, designed in the HTML first
   (`../modeler/design/mapper/index.html`).
-- Props are placeholders until real models are made in Modeler.
+- Props are built-in low-poly models, not warned about; replace them with
+  real ones from Modeler through `profile.props`.
 - Interiors: rectangles only, none with setbacks; handrails and furniture are
   opt-in placeholders (furniture is picked by room size, not room kind); separate
   step boxes (0.17 m).
@@ -82,6 +83,7 @@ climbing, lamp brightness and large-map frame rate in play.
   arguments to city ops fail when applied (`op N: ...`) rather than when the
   request is read. Not run: the full `cargo test --features desktop`.
   Open: the typed kinds out of core (`docs/generators.md` step 5).
+- City plugin no longer needs build scripts (2026-12-09): `city_fill` sinks terrain (`terrain.under`) and seats buildings, `road_grid` and `city_grid` build graded grids and whole towns, `road_interchange` fits itself, `plugin_report` warns about 3 to 5.5 m crossings, built-in props are the defaults. Evidence: `cargo test` (116 lib, 30, 1, 1), three smokes on a release build, one `city_grid` op builds the hilly vignette (60 roads, 16 blocks, 7.1% steepest, no warnings), installed. The running window keeps the old plugin until reopened.
 - Rust is road-free (2026-12-09): `src/roads` and `src/native.rs` are gone. Generic natives live in `src/geom/` (`geo`, `curve`, `terrain`, `grid`, `stone`); `conform`, `route`, blocks and the `roads` report are Luau over the shared `road/network`. f32 emulation is dropped from the Luau, stale Rust comments removed, `dress`, `cross` and `net` split, and Luau unit tests run from `tests/luau/`. Evidence: `cargo test` (111 lib, 30, 1, 1), the three smokes on a release build, installed app. Kerb native measured: cold 2.1 s with it, 4.1 s without, so it stays as `stone.course`.
 - Core no longer names roads in tools, export or presets (2026-12-09):
   `plugin_report` replaces
@@ -136,3 +138,13 @@ climbing, lamp brightness and large-map frame rate in play.
 
 Re-check the current workspace, active map, and registered MCP tools before
 resuming. Record the next verified outcome and any specific blockers here.
+
+## Map file size (history)
+
+- Cause of a 31 MB `.map`: each terrain edit rewrote the whole heights list as
+  one field, and Automerge kept every copy. Lists over 512 numbers are now
+  stored in 512-number chunks (floats as their shortest `f32` text), so an edit
+  keeps only the chunks it touched. Old files read fine and convert on edit.
+- `save_map { compact: true }` squashes history, keeping 50 edits for undo.
+- Tests in `src/collab.rs` cover growth per edit, old-format reads and squashing.
+  Not yet measured on a long real session; not installed.

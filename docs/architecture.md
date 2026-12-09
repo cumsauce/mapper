@@ -52,8 +52,9 @@ IDs `owner#part`, are rebuilt on demand and are never saved.
   non-empty names; generated ones use their ID.
 - **Export merges** generated meshes by material and 96 m cell. Authored meshes
   stay separate. Games share one road material per look.
-- **Placeholders are reported.** A stand-in model adds its kind to the
-  `placeholder models in use` warning of `lower` (and `plugin_report` (`roads`)).
+- **Stand-ins are reported when a plugin says so.** `ctx.out.stand_in(kind)`
+  adds the kind to the `placeholder models in use` warning of `lower`. The city
+  plugin does not use it: its drawn props are its default models.
 - **Generation is deterministic.** Seed from IDs or a given seed, never time.
 - **Old maps keep loading.** New fields take `#[serde(default)]`, or a
   `default` in a plugin kind's schema (filled in when an entity is read).
@@ -92,7 +93,7 @@ the network with the same `road/network` module, over the live map through
 
 **A road prop:** the kind in the `props` `propertyNames` of the road schema
 (`builtin/city/plugin.json`, for validation), its default spacing and
-placeholder in `builtin/city/lib/props.luau`, and the guide's list.
+built-in model in `builtin/city/lib/props.luau`, and the guide's list.
 
 **A style or layout:** write a [plugin](plugins.md) first. Add Rust
 only for a primitive a script cannot express.

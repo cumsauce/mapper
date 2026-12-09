@@ -56,13 +56,54 @@ local function ramp_of(profile)
 	return ramp
 end
 
+-- How far a road runs on from `from` the way `toward` points.
+local function room(points, from, toward)
+	if net.along(points, from, toward, 0.5) == nil then
+		return 0
+	end
+	local low, high = 0.5, 4000
+	for _ = 1, 30 do
+		local middle = (low + high) / 2
+		if net.along(points, from, toward, middle) then
+			low = middle
+		else
+			high = middle
+		end
+	end
+	return low
+end
+
+-- Ramps this steep or less, and the least a ramp junction needs between it
+-- and the next intersection on the cross road.
+local RAMP_GRADE = 0.06
+local JUNCTION = 22
+
 local function diamond(args)
-	local reach, spread = args.reach or 150, args.spread or 40
 	local main, other = get(args.highway), get(args.cross)
-	local center, d = meeting(main.points, other.points)
+	local center, d, _, mine, theirs = meeting(main.points, other.points)
 	local half = presets.width(main.profile) / 2
 	local ramp = ramp_of(main.profile)
 	local points = {}
+	-- Unless given, the ramps are as long as they need to be for a gentle
+	-- grade, and meet the cross road as far out as it leaves room for.
+	local reach, spread = args.reach, args.spread
+	if reach == nil then
+		local along = math.min(room(main.points, center, d), room(main.points, center, v.scale(d, -1)))
+		reach = math.min(math.max(150, math.abs(mine - theirs) / RAMP_GRADE), along - 10)
+		if reach < 60 then
+			net.fail(`\`{args.highway}\` runs only {string.format("%.0f", along)} m past the crossing; the ramps need 70 m`)
+		end
+	end
+	if spread == nil then
+		local side = math.min(room(other.points, center, v.right(d)), room(other.points, center, v.scale(v.right(d), -1)))
+		spread = math.min(40, side - JUNCTION)
+		if spread < JUNCTION then
+			net.fail(
+				`\`{args.cross}\` runs only {string.format("%.0f", side)} m past the highway on one side; `
+					.. `an interchange needs {2 * JUNCTION} m each way, so extend it or give a shorter \`spread\``
+			)
+		end
+	end
 	for _, side in { 1, -1 } do
 		local out = v.scale(v.right(d), side)
 		local p = net.along(other.points, center, out, spread)

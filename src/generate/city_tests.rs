@@ -572,13 +572,8 @@ fn raised_roads_get_barriers_and_piers_clear_of_roads_below() {
         {"op": "road", "id": "high", "preset": "highway", "points": [[0, 8, -100], [0, 8, 100]]},
     ]));
     let (lowered, warnings) = lower(&editor.project);
-    let used = warnings
-        .iter()
-        .find(|w| w.starts_with("placeholder"))
-        .unwrap();
-    for kind in ["barrier", "pier_column", "pier_cap", "lamp"] {
-        assert!(used.contains(kind), "{used}");
-    }
+    // The built-in barrier, piers and lamps are defaults, not stand-ins.
+    assert!(warnings.is_empty(), "{warnings:?}");
     // Concrete reaching near the ground from the high road stays off the low one.
     let scene = evaluate(&editor.project).unwrap();
     assert!(lowered.entities.keys().any(|id| id.starts_with("high-1#")));
@@ -621,13 +616,7 @@ fn roads_light_drop_their_curbs_and_take_listed_props() {
         {"op": "road", "id": "d", "preset": "dirt", "points": [[-90, 0, 200], [90, 0, 200]]},
     ]));
     let (lowered, warnings) = lower(&editor.project);
-    let used = warnings
-        .iter()
-        .find(|w| w.starts_with("placeholder"))
-        .unwrap();
-    for kind in ["parked_car", "cone", "utility_pole"] {
-        assert!(used.contains(kind), "{used}");
-    }
+    assert!(warnings.is_empty(), "{warnings:?}");
     let lights = lowered
         .entities
         .values()
@@ -721,7 +710,7 @@ fn districts_fill_blocks_and_refill_replaces_them() {
         );
         let (lowered, warnings) = lower(&editor.project);
         assert!(
-            warnings.iter().all(|w| w.starts_with("placeholder")),
+            warnings.is_empty(),
             "{district}: {warnings:?}"
         );
         crate::geometry::evaluate(&lowered).unwrap();
@@ -748,7 +737,7 @@ fn a_deep_road_tunnels_and_a_river_is_cut_and_bridged() {
     assert!(heights.iter().any(|h| *h > 20.));
     let (lowered, warnings) = lower(&editor.project);
     assert!(
-        warnings.iter().all(|w| w.starts_with("placeholder")),
+        warnings.is_empty(),
         "{warnings:?}"
     );
     assert!(lowered.entities.values().any(|e| matches!(
@@ -964,3 +953,209 @@ fn plugin_kinds_are_checked_and_filled_in() {
     assert!(data["piece"]["shift"].is_null());
 }
 
+
+/// A 240 m hilly terrain and four sloping roads round one block.
+fn hill_block() -> Editor {
+    let y = |x: f64, z: f64| 0.04 * x + 0.02 * z;
+    let line = |id: &str, from: [f64; 2], to: [f64; 2]| {
+        json!({"op": "road", "id": id, "points": [
+            [from[0], y(from[0], from[1]), from[1]], [to[0], y(to[0], to[1]), to[1]]]})
+    };
+    roads(json!([
+        {"op": "terrain_create", "id": "land", "center": [0, 0, 0], "size": [240, 240], "spacing": 4},
+        {"op": "terrain_noise", "id": "land", "amount": 9, "feature": 70, "seed": 3},
+        line("n", [-100., -50.], [100., -50.]),
+        line("s", [-100., 50.], [100., 50.]),
+        line("w", [-50., -100.], [-50., 100.]),
+        line("e", [50., -100.], [50., 100.]),
+        {"op": "road_conform", "terrain": "land"},
+    ]))
+}
+
+#[test]
+fn city_fill_sinks_the_terrain_and_seats_buildings_on_the_lowest_ground() {
+    let mut editor = hill_block();
+    shape(
+        &mut editor,
+        json!([{"op": "city_fill", "id": "m", "district": "houses", "seed": 4}]),
+    );
+    let checked = luau(
+        &editor.project,
+        r#"
+        local function surface(o, x, z)
+            local a = o[1]
+            for i = 2, #o - 1 do
+                local b, c = o[i], o[i + 1]
+                local det = (b[3] - c[3]) * (a[1] - c[1]) + (c[1] - b[1]) * (a[3] - c[3])
+                local u = ((b[3] - c[3]) * (x - c[1]) + (c[1] - b[1]) * (z - c[3])) / det
+                local w = ((c[3] - a[3]) * (x - c[1]) + (a[1] - c[1]) * (z - c[3])) / det
+                local t = 1 - u - w
+                if u >= -1e-4 and w >= -1e-4 and t >= -1e-4 then return u * a[2] + w * b[2] + t * c[2] end
+            end
+        end
+        local worst, floating, buildings, grounds = -1e9, -1e9, 0, 0
+        local block = map.get("m-1").kind.outline
+        for _, e in map.list("ground") do
+            grounds += 1
+            for _, p in e.kind.outline do
+                worst = math.max(worst, terrain.ground(p[1], p[3]) - surface(e.kind.outline, p[1], p[3]))
+            end
+        end
+        for _, e in map.list("building") do
+            buildings += 1
+            for _, p in e.kind.footprint do
+                local at = surface(block, p[1], p[2])
+                if at then floating = math.max(floating, e.transform.translation[2] - at) end
+            end
+        end
+        return { worst = worst, floating = floating, buildings = buildings, grounds = grounds }
+        "#,
+    );
+    assert!(checked["buildings"].as_u64().unwrap() > 3, "{checked}");
+    // Terrain sits at least 0.3 m under every ground, and no building hovers.
+    assert!(checked["worst"].as_f64().unwrap() < -0.3, "{checked}");
+    assert!(checked["floating"].as_f64().unwrap() < 0.05, "{checked}");
+    // Without sinking, the same hills poke through the ground.
+    let mut raw = hill_block();
+    shape(
+        &mut raw,
+        json!([{"op": "city_fill", "id": "m", "district": "houses", "seed": 4, "level": false}]),
+    );
+    let poke = luau(
+        &raw.project,
+        r#"
+        local worst = -1e9
+        for _, e in map.list("ground") do
+            for _, p in e.kind.outline do worst = math.max(worst, terrain.ground(p[1], p[3]) - p[2]) end
+        end
+        return worst
+        "#,
+    );
+    assert!(poke.as_f64().unwrap() > 0.3, "{poke}");
+}
+
+/// The `roads` report the way `plugin_report` runs it.
+fn roads_report(project: &Project) -> Value {
+    let report = builtin_reports().iter().find(|r| r.decl.id == "roads").unwrap();
+    crate::script::run_report(project, &report.source, &report.modules, &json!({})).unwrap()
+}
+
+fn warnings_of(report: &Value) -> Vec<String> {
+    report["warnings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|w| w.as_str().unwrap().to_string())
+        .collect()
+}
+
+#[test]
+fn a_low_crossing_is_reported_but_bridges_and_junctions_are_not() {
+    let crossing = |gap: f64| {
+        roads(json!([
+            road("a", json!([[-80, 0, 0], [80, 0, 0]])),
+            road("b", json!([[0, gap, -80], [0, gap, 80]])),
+        ]))
+    };
+    let low = warnings_of(&roads_report(&crossing(4.).project));
+    assert!(low.iter().any(|w| w.contains("pass over each other")), "{low:?}");
+    for gap in [0., 9.] {
+        let other = warnings_of(&roads_report(&crossing(gap).project));
+        assert!(!other.iter().any(|w| w.contains("pass over each other")), "{gap}: {other:?}");
+    }
+}
+
+#[test]
+fn a_road_grid_follows_the_hills_and_makes_one_network() {
+    let mut editor = Editor::new(Project::new("grid")).unwrap();
+    shape(
+        &mut editor,
+        json!([
+            {"op": "terrain_create", "id": "land", "center": [0, 0, 0], "size": [520, 520], "spacing": 4},
+            {"op": "terrain_noise", "id": "land", "amount": 18, "feature": 150, "seed": 11},
+            {"op": "road_grid", "id": "g", "lines": [4, 4], "spacing": 90, "terrain": "land",
+             "max_grade": 0.08, "main_x": [-45], "junction": "signals"},
+        ]),
+    );
+    let report = roads_report(&editor.project);
+    // Three blocks each way, every crossing an intersection, and nothing
+    // steeper than asked.
+    assert_eq!(report["blocks"].as_array().unwrap().len(), 9, "{report}");
+    let steepest = report["roads"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["max_grade_percent"].as_f64().unwrap())
+        .fold(0., f64::max);
+    assert!(steepest <= 8.0, "{steepest}% on {report}");
+    let controlled = luau(
+        &editor.project,
+        r#"local n = 0 for _, e in map.list("road_node") do if e.kind.control == "signals" then n += 1 end end return n"#,
+    );
+    let controlled = controlled.as_u64().unwrap();
+    assert_eq!(controlled, 4, "interior crossings only");
+    assert!(warnings_of(&report).is_empty(), "{:?}", warnings_of(&report));
+}
+
+#[test]
+fn a_diamond_interchange_fits_its_roads_without_being_told() {
+    let editor = roads(json!([
+        {"op": "road", "id": "hw", "preset": "highway", "points": [[-300, 8, 0], [300, 8, 0]]},
+        {"op": "road", "id": "over", "points": [[0, 0, -70], [0, 0, 70]]},
+        {"op": "road_interchange", "id": "ic", "highway": "hw-1", "cross": "over-1"},
+    ]));
+    let report = roads_report(&editor.project);
+    assert_eq!(warnings_of(&report), Vec::<String>::new(), "{report}");
+    let ramps = luau(
+        &editor.project,
+        r#"local n = 0 for _, e in map.list("road") do if e.id:find("^ic") then n += 1 end end return n"#,
+    );
+    assert_eq!(ramps.as_u64().unwrap(), 4);
+    // Too little cross road is refused, with what to do about it.
+    let short = roads(json!([
+        {"op": "road", "id": "hw", "preset": "highway", "points": [[-300, 8, 0], [300, 8, 0]]},
+        {"op": "road", "id": "over", "points": [[0, 0, -30], [0, 0, 30]]},
+    ]));
+    let commands = shaping::apply(
+        &short.project,
+        &serde_json::from_value::<Vec<shaping::ShapeOp>>(json!([
+            {"op": "road_interchange", "id": "ic", "highway": "hw-1", "cross": "over-1"}
+        ]))
+        .unwrap(),
+    );
+    assert!(commands.unwrap_err().to_string().contains("extend it"));
+}
+
+#[test]
+fn a_city_grid_builds_a_whole_hilly_town_in_one_op() {
+    let mut editor = Editor::new(Project::new("town")).unwrap();
+    shape(
+        &mut editor,
+        json!([
+            {"op": "terrain_create", "id": "land", "center": [0, 0, 0], "size": [440, 440], "spacing": 4},
+            {"op": "terrain_noise", "id": "land", "amount": 16, "feature": 140, "seed": 5},
+            {"op": "city_grid", "id": "town", "terrain": "land", "lines": [4, 4], "spacing": 80,
+             "max_grade": 0.08, "main_x": [-40], "junction": "signals", "seed": 2, "lit": 0.4},
+        ]),
+    );
+    let report = roads_report(&editor.project);
+    assert_eq!(report["blocks"].as_array().unwrap().len(), 9);
+    assert!(warnings_of(&report).is_empty(), "{:?}", warnings_of(&report));
+    let built = luau(
+        &editor.project,
+        r#"
+        local groups, buildings = {}, 0
+        for _, e in map.list("building") do buildings += 1 groups[e.group] = true end
+        local n = 0 for _ in groups do n += 1 end
+        local worst = -1e9
+        for _, e in map.list("ground") do
+            for _, p in e.kind.outline do worst = math.max(worst, terrain.ground(p[1], p[3]) - p[2]) end
+        end
+        return { buildings = buildings, groups = n, worst = worst }
+        "#,
+    );
+    assert!(built["buildings"].as_u64().unwrap() > 40, "{built}");
+    assert!(built["groups"].as_u64().unwrap() >= 5, "{built}");
+    // Not one ground has the terrain showing through it.
+    assert!(built["worst"].as_f64().unwrap() < 0., "{built}");
+}

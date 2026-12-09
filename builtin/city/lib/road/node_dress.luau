@@ -189,7 +189,6 @@ function M.controls(net, ctx, node, drawing)
 			})
 			continue
 		end
-		ctx.out.stand_in(if stop then "stop_sign" else "signal")
 		if stop then
 			block(foot, { 0.08, 2.1, 0.08 }, y, POLE)
 			block(foot, { 0.75, 0.75, 0.05 }, y + 2.1, "#b3261e")

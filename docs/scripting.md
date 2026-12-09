@@ -35,6 +35,7 @@ folder; the map must be saved).
 | `terrain.route(terrain, from, to, max_grade, water, favored)` | A gentle way over a terrain; ground near `favored` `[x, z]` points is cheaper. |
 | `terrain.level(terrain, spec)` | Level a terrain under capsules `{a, b, half}` and tunnel under corridors; see `src/geom/terrain.rs`. |
 | `terrain.carve(terrain, points, width, depth)` | Cut a channel along points whose heights are the surface. |
+| `terrain.under(terrain, surfaces, drop)` | Sink a terrain under surfaces (rings of `[x, y, z]` points) so none shows through: samples inside follow `drop` (default 0.35 m) beneath, and none next to a surface stands above it. Returns how many it moved. |
 | `stone.course(d, material, rails, weather, seed)` | Generators only: a course of chipped stones along rails, drawn into the mesh builder `d`. |
 | `grid.flood(spec)` | Where a body can walk on a plan; see `src/geom/grid.rs`. |
 | `args` | The op's `args`. |

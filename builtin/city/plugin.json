@@ -1745,14 +1745,14 @@
               "number",
               "null"
             ],
-            "description": "Meters along the highway from the crossing to each ramp's merge."
+            "description": "Meters along the highway from the crossing to each ramp's merge. Default: long enough for a ramp grade of 6%, at least 150 and as far as the highway allows."
           },
           "spread": {
             "type": [
               "number",
               "null"
             ],
-            "description": "Meters along the cross road to where the ramps meet it."
+            "description": "Meters along the cross road to where the ramps meet it. Default: 40, less where the cross road is short."
           }
         },
         "required": [
@@ -1846,7 +1846,7 @@
     {
       "id": "city_fill",
       "script": "ops/city_fill.luau",
-      "about": "Fill the blocks between roads with lots, buildings and open ground. Running it again with the same `id` replaces what it made.",
+      "about": "Fill the blocks between roads with lots, buildings and open ground. Running it again with the same `id` replaces what it made. Unless `level` is false it sinks the terrain under what it made, and each building stands on the lowest ground under it.",
       "params_schema": {
         "type": "object",
         "properties": {
@@ -1895,6 +1895,20 @@
           "lit": {
             "type": "number",
             "description": "Share of windows lit, for a night map."
+          },
+          "terrain": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The terrain to sink under the lots. Default: the only terrain on the map."
+          },
+          "level": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Sink the terrain under what is made (default true)."
           }
         },
         "required": [
@@ -1982,6 +1996,409 @@
         "required": [
           "amount"
         ]
+      }
+    },
+    {
+      "id": "road_grid",
+      "script": "ops/road_grid.luau",
+      "about": "Lay a grid of streets over the ground: lines north-south and east-west, crossing at level intersections whose heights follow the terrain (smoothed over a block and eased to `max_grade`) and stick out `overhang` meters past the outer lines. With a `terrain` it then levels it under the roads. Heights are not draped, so the roads stay one network.",
+      "params_schema": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Roads are `id-x<coordinate>` (north-south) and `id-z<coordinate>` (east-west)."
+          },
+          "center": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "World `[x, z]` of the middle of the grid. Default `[0, 0]`."
+          },
+          "lines": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "integer",
+              "minimum": 2
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "How many lines run north-south and east-west. Default `[5, 5]`."
+          },
+          "spacing": {
+            "description": "Meters between lines: one number or `[x, z]`. Default 90.",
+            "oneOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 2,
+                "maxItems": 2
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "xs": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "number"
+            },
+            "description": "Exact x of each north-south line, instead of `center`, `lines` and `spacing`."
+          },
+          "zs": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "number"
+            },
+            "description": "Exact z of each east-west line."
+          },
+          "overhang": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Meters the lines run past the outer ones. Default 40."
+          },
+          "terrain": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A terrain to follow and to level under the roads."
+          },
+          "height": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Street height with no terrain. Default 0."
+          },
+          "max_grade": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Steepest grade, rise over run. Default 0.07."
+          },
+          "preset": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Road preset of the streets. Default `street`."
+          },
+          "main_preset": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Preset of the `main_x` and `main_z` lines. Default `avenue`."
+          },
+          "main_x": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "number"
+            },
+            "description": "x of north-south lines to make main roads."
+          },
+          "main_z": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "number"
+            },
+            "description": "z of east-west lines to make main roads."
+          },
+          "profile": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Road profile fields to change on every road."
+          },
+          "junction": {
+            "enum": [
+              "none",
+              "signals",
+              "stop",
+              null
+            ],
+            "description": "How crossings inside the outer lines are governed. Default `none`."
+          },
+          "roundabouts": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "description": "Inside crossings (`[x, z]`) made roundabouts."
+          },
+          "island_radius": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "conform": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Level the terrain under the roads (default true with a `terrain`)."
+          },
+          "margin": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "How far the levelling eases back. Default 6."
+          }
+        }
+      }
+    },
+    {
+      "id": "city_grid",
+      "script": "ops/city_grid.luau",
+      "about": "A whole town in one call: a graded street grid like `road_grid` with the terrain levelled under it, then every block filled like `city_fill` (towers in the middle, then midtown, then houses, industry, parks and parking at the edge). Running it again with the same `id` replaces the buildings and grounds, not the roads.",
+      "params_schema": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Roads are `id-x<coordinate>` and `id-z<coordinate>`; blocks are filled into groups `id-b<n>`."
+          },
+          "center": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "World `[x, z]` of the middle of the grid. Default `[0, 0]`."
+          },
+          "lines": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "integer",
+              "minimum": 2
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "How many lines run north-south and east-west. Default `[5, 5]`."
+          },
+          "spacing": {
+            "description": "Meters between lines: one number or `[x, z]`. Default 90.",
+            "oneOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 2,
+                "maxItems": 2
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "xs": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "number"
+            },
+            "description": "Exact x of each north-south line, instead of `center`, `lines` and `spacing`."
+          },
+          "zs": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "number"
+            },
+            "description": "Exact z of each east-west line."
+          },
+          "overhang": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Meters the lines run past the outer ones. Default 40."
+          },
+          "terrain": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A terrain to follow and to level under the roads."
+          },
+          "height": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Street height with no terrain. Default 0."
+          },
+          "max_grade": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Steepest grade, rise over run. Default 0.07."
+          },
+          "preset": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Road preset of the streets. Default `street`."
+          },
+          "main_preset": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Preset of the `main_x` and `main_z` lines. Default `avenue`."
+          },
+          "main_x": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "number"
+            },
+            "description": "x of north-south lines to make main roads."
+          },
+          "main_z": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "number"
+            },
+            "description": "z of east-west lines to make main roads."
+          },
+          "profile": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Road profile fields to change on every road."
+          },
+          "junction": {
+            "enum": [
+              "none",
+              "signals",
+              "stop",
+              null
+            ],
+            "description": "How crossings inside the outer lines are governed. Default `none`."
+          },
+          "roundabouts": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "description": "Inside crossings (`[x, z]`) made roundabouts."
+          },
+          "island_radius": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "conform": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Level the terrain under the roads (default true with a `terrain`)."
+          },
+          "margin": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "How far the levelling eases back. Default 6."
+          },
+          "seed": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "lit": {
+            "type": "number",
+            "description": "Share of windows lit, for a night map."
+          },
+          "level": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Sink the terrain under what is built (default true)."
+          }
+        }
       }
     }
   ]
