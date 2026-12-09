@@ -188,6 +188,21 @@ impl Workspace {
         Ok(())
     }
 
+    /// Fold the map's history into one change, keeping the newest `keep`
+    /// operations for undo. Heads from before it are no longer known.
+    pub fn compact(&mut self, keep: usize) -> Result<()> {
+        if self.remote.is_some() {
+            return Err("Shared maps are compacted by the host.".into());
+        }
+        if !self.pending.is_empty() {
+            return Err("Resolve the proposals before compacting.".into());
+        }
+        self.collab = self.collab.squashed(Uuid::new_v4(), keep)?;
+        self.saved_heads = Vec::new();
+        self.generation += 1;
+        Ok(())
+    }
+
     pub fn save(&mut self, path: Option<PathBuf>) -> Result<()> {
         if self.remote.is_some() {
             return Err("Shared maps are saved by the host.".into());

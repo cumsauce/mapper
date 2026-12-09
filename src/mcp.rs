@@ -517,6 +517,12 @@ struct SaveMap {
     doc: u64,
     /// Destination file. Omit to save to the current file.
     path: Option<PathBuf>,
+    /// Fold the map's edit history into one change before saving, keeping the
+    /// last 50 edits for undo. The file shrinks, but older versions and any
+    /// heads you hold are gone: inspect again afterwards. Not for a map other
+    /// people have open.
+    #[serde(default)]
+    compact: bool,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -1100,6 +1106,9 @@ impl Server {
     fn save_map(&self, Parameters(args): Parameters<SaveMap>) -> Result<CallToolResult, ErrorData> {
         let mut session = self.session()?;
         session.authorize(args.doc).map_err(problem)?;
+        if args.compact {
+            session.compact(50).map_err(problem)?;
+        }
         session.save(args.path).map_err(problem)?;
         Ok(CallToolResult::structured(json!({"path": session.path})))
     }

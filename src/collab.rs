@@ -76,14 +76,15 @@ impl CollabDocument {
         self.check_heads(&heads)?;
         self.project_at(&heads)
     }
-    fn project_at(&self, heads: &[ChangeHash]) -> Result<Project> {
-        let mut root = Value::Object(Map::new());
-        let mut paths = self
+    /// The fields as stored at `heads`: each leaf by path, a long list of
+    /// numbers as its numbered chunks (or, in older files, whole).
+    fn raw_fields(&self, heads: &[ChangeHash]) -> Result<BTreeMap<String, Value>> {
+        let mut raw = BTreeMap::new();
+        let paths = self
             .doc
             .keys_at(ROOT, heads)
             .filter_map(|k| k.strip_prefix("f:").map(str::to_owned))
             .collect::<Vec<_>>();
-        paths.sort_by_key(|p| (p.matches('/').count(), p.clone()));
         for path in paths {
             let all = self
                 .doc
@@ -94,13 +95,13 @@ impl CollabDocument {
             }
             if let Some((v, _)) = all.first() {
                 let data = v.to_str().ok_or("invalid collaboration field")?;
-                put_json(
-                    &mut root,
-                    &path,
-                    serde_json::from_str(data).map_err(|e| e.to_string())?,
-                )?;
+                raw.insert(path, serde_json::from_str(data).map_err(|e| e.to_string())?);
             }
         }
+        Ok(raw)
+    }
+    fn project_at(&self, heads: &[ChangeHash]) -> Result<Project> {
+        let root = assemble(self.raw_fields(heads)?)?;
         let mut project = decode_project(root)?;
         let mut hashes = heads.iter().map(ToString::to_string).collect::<Vec<_>>();
         hashes.sort();
@@ -126,7 +127,7 @@ impl CollabDocument {
                 entity.revision = 0;
             }
         }
-        let a = fields(&before)?;
+        let a = self.raw_fields(&parse_heads(&base)?)?;
         let b = fields(&after)?;
         let keys: BTreeSet<_> = a.keys().chain(b.keys()).cloned().collect();
         let edits = keys
@@ -152,8 +153,8 @@ impl CollabDocument {
         after: Project,
     ) -> Result<Transaction> {
         after.validate().map_err(|e| e.to_string())?;
-        let before = self.project_at_heads(&base)?;
-        let a = fields(&before)?;
+        self.project_at_heads(&base)?;
+        let a = self.raw_fields(&parse_heads(&base)?)?;
         let b = fields(&after)?;
         let keys: BTreeSet<_> = a.keys().chain(b.keys()).cloned().collect();
         let edits = keys
@@ -194,8 +195,8 @@ impl CollabDocument {
         let heads = parse_heads(&tx.base)?;
         self.check_heads(&heads)?;
         self.project_at(&heads)?;
-        let current = self.project()?;
-        let current_fields = fields(&current)?;
+        let now = self.doc.get_heads();
+        let current_fields = self.raw_fields(&now)?;
         let mut keys = BTreeSet::new();
         for edit in &tx.edits {
             if !edit.path.starts_with('/') || !keys.insert(&edit.path) {
@@ -221,12 +222,7 @@ impl CollabDocument {
                 candidate.remove(&edit.path);
             }
         }
-        let mut projection = Value::Object(Map::new());
-        let mut order = candidate.iter().collect::<Vec<_>>();
-        order.sort_by_key(|(p, _)| (p.matches('/').count(), *p));
-        for (p, v) in order {
-            put_json(&mut projection, p, v.clone())?;
-        }
+        let projection = assemble(candidate)?;
         decode_project(projection)?;
         let before = tx
             .edits
@@ -338,7 +334,8 @@ impl CollabDocument {
         let Some(record) = record else {
             return Ok(false);
         };
-        let current = fields(&self.project()?)?;
+        let now = self.doc.get_heads();
+        let current = self.raw_fields(&now)?;
         let changed = record
             .transaction
             .edits
@@ -406,6 +403,60 @@ impl CollabDocument {
         next.project()?;
         self.doc = next.doc;
         Ok(())
+    }
+    /// This map with its history folded into a single change: the fields as
+    /// they stand and the newest `keep` operations (so undo and a retried
+    /// request still work). Everything older is dropped, and with it every
+    /// head anyone could still hold, so whoever else has the map open must
+    /// reopen it. A map that was opened from an older file is rewritten in the
+    /// current format too.
+    pub fn squashed(&mut self, actor: Uuid, keep: usize) -> Result<Self> {
+        let project = self.project()?;
+        let mut records = Vec::new();
+        for key in self.doc.keys(ROOT).filter(|k| k.starts_with("o:")) {
+            if let Some((v, _)) = self.doc.get(ROOT, &key).map_err(|e| e.to_string())? {
+                let record: Record =
+                    serde_json::from_str(v.to_str().ok_or("invalid operation")?)
+                        .map_err(|e| e.to_string())?;
+                records.push((key, record));
+            }
+        }
+        records.sort_by_key(|(_, r)| (r.order, r.transaction.id));
+        let records = records.split_off(records.len().saturating_sub(keep));
+        let kept: BTreeSet<Uuid> = records.iter().map(|(_, r)| r.transaction.id).collect();
+        let mut doc = AutoCommit::new();
+        doc.set_actor(ActorId::from(actor.as_bytes().to_vec()));
+        for (path, value) in fields(&project)? {
+            doc.put(
+                ROOT,
+                format!("f:{path}"),
+                serde_json::to_string(&value).map_err(|e| e.to_string())?,
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        for (n, (key, mut record)) in records.into_iter().enumerate() {
+            // Numbered afresh, and no longer pointing at what was dropped.
+            record.order = n as u64;
+            record.undo_of = record.undo_of.filter(|id| kept.contains(id));
+            doc.put(
+                ROOT,
+                key,
+                serde_json::to_string(&record).map_err(|e| e.to_string())?,
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        for key in self
+            .doc
+            .keys(ROOT)
+            .filter(|k| !k.starts_with("f:") && !k.starts_with("o:"))
+        {
+            if let Some((value, _)) = self.doc.get(ROOT, &key).map_err(|e| e.to_string())? {
+                let text = value.to_str().ok_or("invalid metadata")?.to_owned();
+                doc.put(ROOT, key, text).map_err(|e| e.to_string())?;
+            }
+        }
+        doc.commit();
+        Ok(Self { doc })
     }
     pub fn merge(&mut self, bytes: &[u8]) -> Result<()> {
         let mut other = AutoCommit::load(bytes).map_err(|e| e.to_string())?;
@@ -484,9 +535,90 @@ fn fields(project: &Project) -> Result<BTreeMap<String, Value>> {
             }
         }
     }
+    let mut flat = BTreeMap::new();
+    flatten("", &value, &mut flat);
     let mut out = BTreeMap::new();
-    flatten("", &value, &mut out);
+    for (path, value) in flat {
+        match &value {
+            Value::Array(list) if list.len() > CHUNK && list.iter().all(Value::is_number) => {
+                for (i, part) in list.chunks(CHUNK).enumerate() {
+                    out.insert(
+                        format!("{path}~c{i}"),
+                        Value::Array(part.iter().map(short).collect()),
+                    );
+                }
+            }
+            _ => {
+                out.insert(path, value);
+            }
+        }
+    }
     Ok(out)
+}
+
+/// Lists of more than this many numbers (a terrain's heights, a mesh's
+/// indices) are stored in chunks of this many, each its own field, so an edit
+/// to a few of them writes, and keeps in history, only the chunks it touches.
+/// A chunk's path is the list's own with `~c` and its number: no key can
+/// contain `~c`, since `~` is always escaped.
+const CHUNK: usize = 512;
+
+/// A number as its shortest text if it is one `f32` makes (the game's heights
+/// and positions are), so it is not stored as `0.3499999940395355`.
+fn short(number: &Value) -> Value {
+    let Some(x) = number.as_f64().filter(|_| !number.is_i64() && !number.is_u64()) else {
+        return number.clone();
+    };
+    let single = x as f32;
+    if f64::from(single) == x && single.is_finite() {
+        if let Some(n) = format!("{single}")
+            .parse::<f64>()
+            .ok()
+            .and_then(serde_json::Number::from_f64)
+        {
+            return Value::Number(n);
+        }
+    }
+    number.clone()
+}
+
+/// A chunk's list path and number, from its field path.
+fn split_chunk(path: &str) -> Option<(&str, usize)> {
+    let (list, n) = path.rsplit_once("~c")?;
+    Some((list, n.parse().ok()?))
+}
+
+/// The project's JSON from its fields: chunks joined back into their lists.
+fn assemble(raw: BTreeMap<String, Value>) -> Result<Value> {
+    let mut plain = BTreeMap::new();
+    let mut chunks: BTreeMap<String, BTreeMap<usize, Vec<Value>>> = BTreeMap::new();
+    for (path, value) in raw {
+        if let Some((list, n)) = split_chunk(&path) {
+            let part = value
+                .as_array()
+                .cloned()
+                .ok_or_else(|| format!("chunk {path} is not a list"))?;
+            chunks.entry(list.to_owned()).or_default().insert(n, part);
+        } else {
+            plain.insert(path, value);
+        }
+    }
+    for (list, parts) in chunks {
+        if plain.contains_key(&list) {
+            return Err(format!("conflicting field {list}"));
+        }
+        if parts.keys().copied().ne(0..parts.len()) {
+            return Err(format!("{list} is missing a chunk"));
+        }
+        plain.insert(list, Value::Array(parts.into_values().flatten().collect()));
+    }
+    let mut order = plain.into_iter().collect::<Vec<_>>();
+    order.sort_by_key(|(p, _)| (p.matches('/').count(), p.clone()));
+    let mut root = Value::Object(Map::new());
+    for (path, value) in order {
+        put_json(&mut root, &path, value)?;
+    }
+    Ok(root)
 }
 fn flatten(path: &str, value: &Value, out: &mut BTreeMap<String, Value>) {
     if let Value::Object(map) = value {
@@ -624,5 +756,113 @@ mod tests {
             after.entities["one"].revision
         );
         assert_eq!(after, owner.project().unwrap());
+    }
+
+    /// A terrain of `n` x `n` samples, rising to the east.
+    fn with_terrain(n: usize) -> Project {
+        let mut p = initial();
+        let heights: Vec<f32> = (0..n * n).map(|i| (i % n) as f32 * 0.3 + (i / n) as f32 * 0.07).collect();
+        let kind = EntityKind::from_value(serde_json::json!({
+            "type": "terrain", "width": n, "depth": n, "spacing": 4.0, "heights": heights,
+        }))
+        .unwrap();
+        let e = Entity::new("land", "land", kind);
+        p.entities.insert(e.id.clone(), e);
+        p
+    }
+
+    fn raise(d: &mut CollabDocument, actor: Uuid, row: usize, by: f32) -> Transaction {
+        let base = d.heads();
+        let mut land = d.project().unwrap().entities["land"].clone();
+        let EntityKind::Terrain { heights, width, .. } = &mut land.kind else {
+            unreachable!()
+        };
+        for i in 0..8 {
+            heights[row * *width as usize + i] += by;
+        }
+        let tx = d
+            .commands(actor, Uuid::new_v4(), base, vec![Command::Put { entity: land }])
+            .unwrap();
+        d.apply(tx.clone()).unwrap();
+        tx
+    }
+
+    #[test]
+    fn a_terrain_edit_writes_and_keeps_only_the_chunks_it_touches() {
+        let actor = Uuid::new_v4();
+        let mut d = CollabDocument::new(&with_terrain(141), actor).unwrap();
+        let first = d.save().len();
+        assert!(first > 20_000, "{first}");
+        let mut grown = Vec::new();
+        for n in 0..10 {
+            let before = d.save().len();
+            let tx = raise(&mut d, actor, 20 + n, 0.5);
+            // Eight neighbouring samples sit in one or two chunks.
+            assert!(tx.edits.len() <= 2, "{} edits", tx.edits.len());
+            grown.push(d.save().len().saturating_sub(before));
+        }
+        // A whole-array copy would grow the file by its own size each time.
+        assert!(grown.iter().all(|g| *g < first / 4), "{first}: {grown:?}");
+        let mut reopened = CollabDocument::load(&d.save()).unwrap();
+        assert_eq!(reopened.project().unwrap(), d.project().unwrap());
+    }
+
+    #[test]
+    fn a_whole_list_from_an_older_file_is_read_and_then_chunked() {
+        let actor = Uuid::new_v4();
+        let project = with_terrain(40);
+        let mut current = CollabDocument::new(&project, actor).unwrap();
+        // The old layout: the list as one field.
+        let mut old = AutoCommit::new();
+        for (path, value) in fields(&project).unwrap() {
+            if split_chunk(&path).is_none() {
+                old.put(ROOT, format!("f:{path}"), serde_json::to_string(&value).unwrap()).unwrap();
+            }
+        }
+        let list = serde_json::to_value(match &project.entities["land"].kind {
+            EntityKind::Terrain { heights, .. } => heights.clone(),
+            _ => unreachable!(),
+        })
+        .unwrap();
+        old.put(ROOT, "f:/entities/land/kind/heights", serde_json::to_string(&list).unwrap()).unwrap();
+        old.commit();
+        let mut legacy = CollabDocument { doc: old };
+        assert_eq!(
+            legacy.project().unwrap().entities,
+            current.project().unwrap().entities
+        );
+        let tx = raise(&mut legacy, actor, 3, 1.0);
+        // The old field goes, and the chunks come in.
+        assert!(tx.edits.iter().any(|e| e.value.is_none()), "{:?}", tx.edits.len());
+        let mut reopened = CollabDocument::load(&legacy.save()).unwrap();
+        assert_eq!(reopened.project().unwrap(), legacy.project().unwrap());
+        raise(&mut legacy, actor, 4, 1.0);
+    }
+
+    #[test]
+    fn squashing_keeps_the_map_and_recent_undo_but_drops_the_history() {
+        let actor = Uuid::new_v4();
+        let mut d = CollabDocument::new(&with_terrain(141), actor).unwrap();
+        for n in 0..40 {
+            raise(&mut d, actor, n, 0.5);
+        }
+        let project = d.project().unwrap();
+        let long = d.save().len();
+        let mut squashed = d.squashed(Uuid::new_v4(), 5).unwrap();
+        assert_eq!(squashed.project().unwrap().entities, project.entities);
+        let short = squashed.save().len();
+        assert!(short * 4 < long * 3, "{short} of {long}");
+        // The last edits can still be undone, and the older ones are gone.
+        let user = squashed.metadata("o:").unwrap().len();
+        assert_eq!(user, 5);
+        let me = Uuid::new_v4();
+        let mut back = CollabDocument::load(&squashed.save()).unwrap();
+        for _ in 0..5 {
+            // Edits by another actor are not this one's to undo, so use the
+            // actor that made them.
+            let _ = me;
+            assert!(back.undo(actor, Uuid::new_v4()).unwrap());
+        }
+        assert!(!back.undo(actor, Uuid::new_v4()).unwrap());
     }
 }
