@@ -1527,6 +1527,22 @@
                     "maximum": 500,
                     "description": "Length over which that lane narrows away."
                   },
+                  "sign": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "What the exit signs before this ramp read. Default: the road it leads to, by name (else its ID without the segment number)."
+                  },
+                  "leave_lane": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "maximum": 1000,
+                    "description": "For a ramp between two roads: length of the lane alongside the road it leaves. Default `lane`; 0 where another ramp's lane already runs up to it (a weave)."
+                  },
                   "leaves": {
                     "type": [
                       "array",
@@ -1648,6 +1664,13 @@
               "minItems": 3,
               "maxItems": 3
             }
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What its segments are called, on exit signs among other places. Default `Road`."
           },
           "preset": {
             "type": [
@@ -1816,7 +1839,7 @@
     {
       "id": "road_interchange",
       "script": "ops/road_interchange.luau",
-      "about": "An interchange where `cross` passes over or under `highway`.",
+      "about": "An interchange where `cross` passes over or under `highway`. A cloverleaf's loops each join by a lane that runs on to the next loop's exit (one weaving lane). Exit signs read the road each exit leads to: name it with `road`'s `name`, or set a ramp's `merge.sign`.",
       "params_schema": {
         "type": "object",
         "properties": {

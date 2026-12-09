@@ -82,9 +82,17 @@ cuts stay inside the copy.
   joins two highways with eight ramps and needs a few hundred meters of each
   past the crossing (`loop_radius`, default 45). A ramp between two roads has
   `merge.leaves`, a point beside the road it leaves, and its lane reports
-  `leaves` and `beside`.
+  `leaves` and `beside`; `merge.leave_lane` sets that end's lane length
+  (default `lane`). A cloverleaf loop's lane runs on past the crossing to the
+  next loop's exit, so the two share one weaving lane and that exit adds none.
 - A host's sidewalk stops where a ramp comes in and runs round its slip lane.
 - Roundabouts circulate as many lanes (up to three) as their widest approach.
+  Each approach lane keeps to its own circle (the left lane the inner one)
+  from a curve in to a curve out at its exit.
+- Exit signs name where the exit goes: the ramp's `merge.sign`, else the road
+  it leads to by name (`road` takes `name`), else that road's ID without the
+  segment number (`hw-2` reads HW). They are lettered in a stroke font, sized
+  to the name (cut at 20 characters).
 - Roads dress themselves: lamps and speed signs, and on wide enough sidewalks
   hydrants, bins, trees and benches (`profile.dressing: false` leaves these
   out). Edges 1 m or more above the ground get barriers, and decks 3 m up get

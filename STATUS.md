@@ -75,11 +75,24 @@ climbing, lamp brightness and large-map frame rate in play.
   2560x1440 on an M3 Pro, headless).
 - Water is a flat color. Blocks fill flat from street heights.
 - Interchanges: a sidewalk meeting a sidewalk-less ramp now tapers away round
-  the curb (the paving wedges are gone, checked in a GPU render). Roundabout
-  lanes drift out to the outer circle before an exit. A cloverleaf loop's lane
-  runs one loop radius alongside the road, so it meets the next ramp's exit;
-  the render looks right but no test measures the weave. Exit signs read EXIT
-  (pixel font, no destinations).
+  the curb (the paving wedges are gone, checked in a GPU render). Two-lane
+  roundabouts let an inner-circle exit cut across the outer circle at the
+  exit, as real ones do, with no spiral markings to show it. Sign lettering
+  has only `A-Z 0-9 - . /`; other characters leave a space.
+- Interchange rough edges fixed (2026-12-09): roundabout lanes keep their own
+  circle from a curve in to a curve out (`lanes.circulate`); a cloverleaf
+  loop's lane now runs the whole weave to the next loop's exit (it was 45 m
+  plus a 20 m taper of a 118 m weave, so the lane pinched to 0.59 of its width
+  mid-weave), with `merge.leave_lane: 0` on that exit; exit signs name their
+  destination (`merge.sign`, else the road's `name`, else its ID) in a stroke
+  font, now reading the right way round (the pixel EXIT was mirrored).
+  Evidence: `cargo test --release --lib` (129 pass; the cache timing test
+  failed once at load 42 and passes alone), the Luau suite (`font.luau` new),
+  new tests for the roundabout circles, the weave (length, one full-width lane,
+  equal offsets, no lane crossings) and sign destinations; `view_map` renders
+  of a roundabout (with its exported lanes plotted), a cloverleaf weave and
+  both interchanges' signs. Not installed: the shared checkout held other
+  sessions' unfinished work.
 - Generators are the only lowering (2026-12-09): roads, buildings, interiors,
   grounds and stunts are built by the Luau generators in `builtin/city`; the
   Rust lowering (building, interior, lot, stunt, props, font, road cross/kerb/

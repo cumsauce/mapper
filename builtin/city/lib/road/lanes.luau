@@ -44,6 +44,90 @@ local function pocket(profile)
 	return nil
 end
 
+-- A cubic from `p` heading `dp` to `q` heading `dq` (all {x, y, z}),
+-- without its first point.
+local function hermite(p, dp, q, dq, n)
+	local function flat(v)
+		local l = math.sqrt(v[1] * v[1] + v[3] * v[3])
+		if l < 1e-6 then
+			return { 0, 0, 0 }
+		end
+		return { v[1] / l, 0, v[3] / l }
+	end
+	local reach = math.sqrt((q[1] - p[1]) ^ 2 + (q[3] - p[3]) ^ 2) * 0.4
+	local a, b = flat(dp), flat(dq)
+	local c1 = { p[1] + a[1] * reach, p[2], p[3] + a[3] * reach }
+	local c2 = { q[1] - b[1] * reach, q[2], q[3] - b[3] * reach }
+	local out = {}
+	for k = 1, n do
+		local t = k / n
+		local u = 1 - t
+		local v = {}
+		for i = 1, 3 do
+			v[i] = u * u * u * p[i] + 3 * u * u * t * c1[i] + 3 * u * t * t * c2[i] + t * t * t * q[i]
+		end
+		table.insert(out, v)
+	end
+	return out
+end
+
+-- A lane's way round a roundabout from `p` (heading `din`) to `q` (heading
+-- `dout`): a curve onto its own circle, which it keeps until its exit, and a
+-- curve off it. Traffic goes round clockwise seen from above (+z down), the
+-- lane of `rank` on circle `rank` counted from the island.
+function M.circulate(node, rank, p, din, q, dout)
+	local k = math.min(rank, node.circles - 1)
+	local lane = (node.ring - node.island) / node.circles
+	local radius = node.island + (k + 0.5) * lane
+	local c = node.p
+	local function angle(v)
+		return math.atan2(v[3] - c[2], v[1] - c[1])
+	end
+	local function on(ang)
+		return { c[1] + math.cos(ang) * radius, node.y, c[2] + math.sin(ang) * radius }
+	end
+	local function along(ang)
+		-- Clockwise: the angle falls.
+		return { math.sin(ang), 0, -math.cos(ang) }
+	end
+	local function lead(v)
+		local d = math.sqrt((v[1] - c[1]) ^ 2 + (v[3] - c[2]) ^ 2)
+		-- Room to turn on: more the further the lane has to come in.
+		return util.clamp(1.2 * (d - radius) / radius, 0.25, 1.1)
+	end
+	local ap, aq = angle(p), angle(q)
+	local gap = util.rem(ap - aq, TAU)
+	if gap < 0.3 then
+		gap += TAU
+	end
+	local enter, leave = lead(p), lead(q)
+	-- A short way round shares what room there is.
+	local most = gap * 0.8
+	if enter + leave > most then
+		local f = most / (enter + leave)
+		enter, leave = enter * f, leave * f
+	end
+	local from, to = ap - enter, aq + leave
+	local sweep = util.rem(from - to, TAU)
+	if sweep > gap then
+		sweep = 0
+	end
+	local points = { p }
+	local start = on(from)
+	for _, v in hermite(p, din, start, along(from), 8) do
+		table.insert(points, v)
+	end
+	local steps = math.max(math.ceil(sweep / 0.15), 1)
+	for s = 1, steps do
+		table.insert(points, on(from - sweep * s / steps))
+	end
+	local finish = from - sweep
+	for _, v in hermite(on(finish), along(finish), q, dout, 8) do
+		table.insert(points, v)
+	end
+	return points
+end
+
 -- Lanes are built 1-based (`lanes[i]`, `next` holding 1-based indices) and
 -- turned zero-based on the way out.
 function M.lanes(net)
@@ -223,26 +307,7 @@ function M.lanes(net)
 				local q = lanes[b].points[1]
 				local points
 				if node.control == "roundabout" and node.ring > 0 then
-					local k = math.min(a.rank, node.circles - 1)
-					local lane = (node.ring - node.island) / node.circles
-					local inner = node.island + (k + 0.5) * lane
-					local outer_r = node.island + (node.circles - 0.5) * lane
-					local function angle(v)
-						return math.atan2(v[3] - node.p[2], v[1] - node.p[1])
-					end
-					local start = angle(p) - 0.25
-					local sweep = util.rem(start - (angle(q) + 0.25), TAU)
-					local steps = math.max(math.ceil(sweep / 0.3), 1)
-					points = { p }
-					for k2 = 0, steps do
-						local t = k2 / steps
-						local drift = util.clamp((t - 0.4) / 0.6, 0, 1)
-						local radius = inner + (outer_r - inner) * drift * drift * (3 - 2 * drift)
-						local ang = start - sweep * t
-						local c = add(node.p, scale({ math.cos(ang), math.sin(ang) }, radius))
-						table.insert(points, { c[1], node.y, c[2] })
-					end
-					table.insert(points, q)
+					points = M.circulate(node, a.rank, p, din, q, heading(lanes[b].points, 1))
 				else
 					points = {}
 					local c = { node.p[1], node.y, node.p[2] }

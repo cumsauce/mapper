@@ -324,7 +324,7 @@ function M.draw(road)
 			end
 			map.put({
 				id = M.unused(road.id),
-				name = "Road",
+				name = road.name or "Road",
 				kind = {
 					type = "road",
 					from = ids[n],

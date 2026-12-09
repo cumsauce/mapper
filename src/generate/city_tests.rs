@@ -41,6 +41,8 @@ struct Slip {
     s: f32,
     side: f32,
     way: f32,
+    lane: f32,
+    taper: f32,
     exit: bool,
 }
 
@@ -269,7 +271,7 @@ fn a_roundabout_turns_traffic_one_way() {
 }
 
 #[test]
-fn a_wide_roundabout_lets_lanes_drift_out_to_exit() {
+fn a_wide_roundabout_keeps_each_lane_on_its_circle_until_its_exit() {
     let editor = roads(json!([
         {"op": "road", "id": "a", "preset": "avenue", "points": [[-90, 0, 0], [90, 0, 0]]},
         {"op": "road", "id": "b", "preset": "avenue", "points": [[0, 0, -90], [0, 0, 90]]},
@@ -277,24 +279,36 @@ fn a_wide_roundabout_lets_lanes_drift_out_to_exit() {
     ]));
     let lanes = lanes(&editor.project);
     let radius = |p: &[f32; 3]| (p[0] * p[0] + p[2] * p[2]).sqrt();
-    let mut drifted = 0;
-    for lane in lanes
-        .iter()
-        .filter(|l| l.turn.is_some() && l.points.len() > 6 && radius(&l.points[0]) < 30.)
-    {
-        let ring = &lane.points[1..lane.points.len() - 1];
-        // Never moves inward, and a long way round ends on the outer circle.
-        assert!(
-            ring.windows(2)
-                .all(|w| radius(&w[1]) >= radius(&w[0]) - 1e-3),
-            "{:?}",
-            lane.points
-        );
-        if radius(ring.last().unwrap()) > radius(&ring[0]) + 0.5 {
-            drifted += 1;
+    let heading = |a: &[f32; 3], b: &[f32; 3]| (b[2] - a[2]).atan2(b[0] - a[0]);
+    let mut circles = std::collections::BTreeSet::new();
+    let mut checked = 0;
+    for lane in lanes.iter().filter(|l| l.turn.is_some() && radius(&l.points[0]) < 30.) {
+        let r: Vec<f32> = lane.points.iter().map(radius).collect();
+        // The circle: the longest run of points at one radius.
+        let (mut best, mut at, mut run) = (0, 0, 0);
+        for i in 1..r.len() {
+            run = if (r[i] - r[i - 1]).abs() < 1e-3 { run + 1 } else { 0 };
+            if run > best {
+                (best, at) = (run, i);
+            }
         }
+        let (first, last) = (at - best, at);
+        assert!(best >= 2, "no circle: {r:?}");
+        circles.insert((r[first] * 10.).round() as i32);
+        // Straight in to the circle, nowhere else at that radius, then out.
+        assert!(r[..=first].windows(2).all(|w| w[1] <= w[0] + 1e-3), "in: {r:?}");
+        assert!(r[last..].windows(2).all(|w| w[1] >= w[0] - 1e-3), "out: {r:?}");
+        // A smooth way: no corner sharper than 25 degrees between steps.
+        for w in lane.points.windows(3) {
+            let turn = (heading(&w[1], &w[2]) - heading(&w[0], &w[1]) + std::f32::consts::PI)
+                .rem_euclid(std::f32::consts::TAU)
+                - std::f32::consts::PI;
+            assert!(turn.abs() < 0.44, "corner of {turn} in {:?}", lane.points);
+        }
+        checked += 1;
     }
-    assert!(drifted > 0, "no lane changed circle");
+    assert!(checked >= 12, "{checked}");
+    assert!(circles.len() >= 2, "one circle: {circles:?}");
 }
 
 #[test]
@@ -358,6 +372,58 @@ fn a_diamond_interchange_has_four_ramps() {
             .any(|l| l.on.starts_with('x') && l.beside.is_some())
     );
     assert!(evaluate(&editor.project).is_ok());
+}
+
+/// What each exit ramp's signs read, by ramp ID.
+fn destinations(project: &Project) -> std::collections::BTreeMap<String, String> {
+    serde_json::from_value(luau(
+        project,
+        r#"
+        local network = require("road/network")
+        local dress = require("road/dress")
+        local net = network.new(require("ops/mapctx")())
+        local out = {}
+        for _, road in net.roads do
+            if road.branch or (road.slip and road.slip.exit) then
+                out[road.id] = dress.destination(net, road)
+            end
+        end
+        return out
+        "#,
+    ))
+    .unwrap()
+}
+
+#[test]
+fn exit_signs_name_where_the_exit_goes() {
+    let mut editor = roads(json!([
+        {"op": "road", "id": "hw", "preset": "highway", "points": [[-300, 0, 0], [300, 0, 0]]},
+        {"op": "road", "id": "over", "name": "Mill Lane", "points": [[0, 7, -150], [0, 7, 150]]},
+        {"op": "road_interchange", "id": "x", "highway": "hw-1", "cross": "over-1"},
+    ]));
+    let named = destinations(&editor.project);
+    assert_eq!(named.len(), 2, "{named:?}");
+    assert!(named.values().all(|d| d == "Mill Lane"), "{named:?}");
+    assert!(evaluate(&editor.project).is_ok());
+    // A ramp may say what it likes.
+    let ramp = named.keys().next().unwrap().clone();
+    let mut entity = editor.project.entities[&ramp].clone();
+    let EntityKind::Custom { data, .. } = &mut entity.kind else {
+        panic!("{ramp} is not a plugin kind");
+    };
+    data.get_mut("merge").unwrap()["sign"] = json!("Town Centre");
+    editor.apply(vec![Command::Put { entity }]).unwrap();
+    assert_eq!(destinations(&editor.project)[&ramp], "Town Centre");
+    // Unnamed highways read their IDs.
+    let editor = roads(json!([
+        {"op": "road", "id": "a", "preset": "highway", "points": [[-450, 0, 0], [450, 0, 0]]},
+        {"op": "road", "id": "b", "preset": "highway", "points": [[0, 7, -450], [0, 7, 450]]},
+        {"op": "road_interchange", "id": "x", "kind": "cloverleaf", "highway": "a-1", "cross": "b-1"},
+    ]));
+    let named = destinations(&editor.project);
+    assert_eq!(named.len(), 8);
+    assert_eq!(named.values().filter(|d| *d == "a").count(), 4, "{named:?}");
+    assert_eq!(named.values().filter(|d| *d == "b").count(), 4, "{named:?}");
 }
 
 #[test]
@@ -503,6 +569,88 @@ fn a_cloverleaf_joins_two_highways() {
         8
     );
     assert!(evaluate(&editor.project).is_ok());
+}
+
+/// Whether segments `a`-`b` and `c`-`d` cross in plan.
+fn crosses(a: [f32; 3], b: [f32; 3], c: [f32; 3], d: [f32; 3]) -> bool {
+    let side = |p: [f32; 3], q: [f32; 3], r: [f32; 3]| {
+        (q[0] - p[0]) * (r[2] - p[2]) - (q[2] - p[2]) * (r[0] - p[0])
+    };
+    side(a, b, c) * side(a, b, d) < 0. && side(c, d, a) * side(c, d, b) < 0.
+}
+
+#[test]
+fn a_cloverleaf_loop_weaves_into_the_next_loops_exit() {
+    let editor = roads(json!([
+        {"op": "road", "id": "a", "preset": "highway", "points": [[-450, 0, 0], [450, 0, 0]]},
+        {"op": "road", "id": "b", "preset": "highway", "points": [[0, 7, -450], [0, 7, 450]]},
+        {"op": "road_interchange", "id": "x", "kind": "cloverleaf", "highway": "a-1", "cross": "b-1"},
+    ]));
+    let net = network(&editor.project);
+    let lanes = lanes(&editor.project);
+    let lane_of = |id: &str| lanes.iter().find(|l| l.on == id).unwrap();
+    let ramps: Vec<_> = net.roads.iter().filter(|r| r.branch.is_some()).collect();
+    let offset = |host: usize, s: f32, p: [f32; 3]| {
+        let x = sample(&editor.project, host, s);
+        (p[0] - x.p[0]) * -x.d[1] + (p[2] - x.p[1]) * x.d[0]
+    };
+    let mut weaves = 0;
+    for joins in &ramps {
+        let m = joins.slip.unwrap();
+        // The next exit downstream on the same side of the same road.
+        let Some(leaves) = ramps
+            .iter()
+            .filter(|r| {
+                let b = r.branch.unwrap();
+                b.host == m.host && b.side == m.side && (b.s - m.s) * m.side > 0.
+            })
+            .min_by(|a, b| {
+                let d = |r: &&&Way| (r.branch.unwrap().s - m.s).abs();
+                d(a).total_cmp(&d(b))
+            })
+        else {
+            continue;
+        };
+        let b = leaves.branch.unwrap();
+        let length = (b.s - m.s).abs();
+        // Clear of the crossing road, and long enough to change lanes in.
+        assert!(length > 100., "{}: weave of {length} m", joins.id);
+        // One lane all the way: never narrower than a full lane, and the two
+        // ramps' lanes overlap for no more than a taper.
+        let width = |u: f32, lane: f32, taper: f32| 1. - ((u - lane) / taper).clamp(0., 1.);
+        let mut overlap = 0.;
+        for k in 0..=200 {
+            let u = length * k as f32 / 200.;
+            let (a, c) = (width(u, m.lane, m.taper), width(length - u, b.lane, b.taper));
+            assert!(a.max(c) > 0.999, "{}: lane narrows to {} at {u} m", joins.id, a.max(c));
+            if a > 1e-3 && c > 1e-3 {
+                overlap += length / 200.;
+            }
+        }
+        assert!(overlap <= 2., "{}: lanes overlap for {overlap} m", joins.id);
+        // The loop's lane ends and the exit's starts the same way out.
+        let into = lane_of(&joins.id);
+        let out = lane_of(&leaves.id);
+        let (end, start) = (*into.points.last().unwrap(), out.points[0]);
+        let (o1, o2) = (offset(m.host, m.s, end), offset(b.host, b.s, start));
+        assert!((o1 - o2).abs() < 0.05, "{}: offsets {o1} and {o2}", joins.id);
+        assert!(o1 * m.side > 12., "{}: {o1} m out", joins.id);
+        // Neither ramp's lane crosses the other's, or the road's at its height.
+        let host = &net.roads[m.host - 1];
+        let near = |u: &[[f32; 3]], v: &[[f32; 3]]| (u[0][1] - v[0][1]).abs() < 1.;
+        for (name, ramp) in [(&joins.id, into), (&leaves.id, out)] {
+            for u in ramp.points.windows(2) {
+                let mut others = lanes.iter().filter(|l| l.on == host.id).chain([into, out]);
+                assert!(
+                    !others.any(|l| !std::ptr::eq(l, ramp)
+                        && l.points.windows(2).any(|v| near(u, v) && crosses(u[0], u[1], v[0], v[1]))),
+                    "{name}'s lane crosses another"
+                );
+            }
+        }
+        weaves += 1;
+    }
+    assert_eq!(weaves, 4);
 }
 
 #[test]

@@ -20,7 +20,9 @@
 --       stand the profile's model for `kind` at base (V3), +Z toward facing (V2),
 --       `tall` scaling height. false when the profile has none.
 --   p:block(color, base, facing, size)      box on base; size {across, up, toward facing}
---   p:stand(owner, profile, kind, id, base, facing)   the profile's model, else the built-in one
+--   p:stand(owner, profile, kind, id, base, facing, text?)
+--       the profile's model, else the built-in one; an exit_sign reads `text`
+--   p:lettering(color, text, base, facing, height)    stroke letters on a face
 --   p:light(owner, lumens, id, base, facing)          point light off a lamp
 --   p:wires(a, b)                           two sagging wires between pole tops (V3, V3)
 --   p:barrier(owner, profile, id, ends, facing)       ends = {a, b} (V3 each)
@@ -30,6 +32,14 @@ local vec = require("vec")
 local font = require("font")
 
 local add, sub, scale, unit, right = vec.add, vec.sub, vec.scale, vec.unit, vec.right
+
+local function vec3add(a, b)
+	return { a[1] + b[1], a[2] + b[2], a[3] + b[3] }
+end
+
+local function vec3sub(a, b)
+	return { a[1] - b[1], a[2] - b[2], a[3] - b[3] }
+end
 
 local M = {}
 
@@ -168,10 +178,61 @@ function Placer:block(color, base, facing, size)
 	self.drawing:floor(color, ring, base[2] + size[2])
 end
 
+-- `text` in strokes `0.13 * height` wide, its capitals `height` high, centered
+-- across `facing` on `base` (V3, the baseline) and facing it.
+function Placer:lettering(color, text, base, facing, height)
+	local wide, strokes = font.strokes(text)
+	-- The reader looks along -facing, so their right is left of `facing`.
+	local across = scale(right(facing), -1)
+	local pen = height * 0.13
+	local toward = { facing[1], 0, facing[2] }
+	local function at(x, y)
+		local u = (x - wide / 2) * height
+		return { base[1] + across[1] * u, base[2] + y * height, base[3] + across[2] * u }
+	end
+	for _, line in strokes do
+		for i = 1, #line - 1 do
+			local a, b = at(line[i][1], line[i][2]), at(line[i + 1][1], line[i + 1][2])
+			local d = { b[1] - a[1], b[2] - a[2], b[3] - a[3] }
+			local l = math.sqrt(d[1] * d[1] + d[2] * d[2] + d[3] * d[3])
+			if l > 1e-5 then
+				-- Each piece runs on half a pen past its ends to close the joins.
+				local s = pen / 2 / l
+				local e = { d[1] * s, d[2] * s, d[3] * s }
+				-- Sideways within the face: the face normal crossed with the stroke.
+				local n = {
+					toward[2] * e[3] - toward[3] * e[2],
+					toward[3] * e[1] - toward[1] * e[3],
+					toward[1] * e[2] - toward[2] * e[1],
+				}
+				local p, q = vec3sub(a, e), vec3add(b, e)
+				self.drawing:quad(color, { vec3sub(p, n), vec3sub(q, n), vec3add(q, n), vec3add(p, n) }, toward)
+			end
+		end
+	end
+end
+
+-- A rectangular outline `pen` wide, `wide` by `high`, its bottom edge
+-- centered on `base`, facing `facing`.
+function Placer:frame(color, base, facing, wide, high, inset, pen)
+	local across = right(facing)
+	local toward = { facing[1], 0, facing[2] }
+	local function at(x, y)
+		return { base[1] + across[1] * x, base[2] + y, base[3] + across[2] * x }
+	end
+	local x0, x1 = -wide / 2, wide / 2
+	local y0, y1 = inset, inset + high
+	for _, r in { { x0, y0, x1, y0 + pen }, { x0, y1 - pen, x1, y1 }, { x0, y0, x0 + pen, y1 }, { x1 - pen, y0, x1, y1 } } do
+		self.drawing:quad(color, { at(r[1], r[2]), at(r[3], r[2]), at(r[3], r[4]), at(r[1], r[4]) }, toward)
+	end
+end
+
 local POLE = "#3a3e42"
+local SIGN_GREEN = "#1f6b45"
+local SIGN_WHITE = "#e8e8e2"
 local PARKED = { "#8f2f2a", "#2c4f7c", "#c9c9c4", "#2b2e31" }
 
-function Placer:stand(owner, profile, kind, id, base, facing)
+function Placer:stand(owner, profile, kind, id, base, facing, text)
 	if self:model(owner, profile, kind, id, base, facing, 1) then
 		return
 	end
@@ -205,28 +266,21 @@ function Placer:stand(owner, profile, kind, id, base, facing)
 		self:block(POLE, base, facing, { 0.08, 2.1, 0.08 })
 		self:block("#e8e8e2", up(2.1), facing, { 0.6, 0.75, 0.05 })
 	elseif kind == "exit_sign" then
-		for _, side in ipairs({ -1.2, 1.2 }) do
-			self:block(POLE, beside(side), facing, { 0.12, 3.2, 0.12 })
+		-- A green board with the destination over EXIT, sized to the words.
+		local destination = font.fit(string.upper(text or "EXIT"), 20)
+		local big, small = 0.42, 0.26
+		local wide = math.max(font.strokes(destination) * big, font.strokes("EXIT") * small) + 0.8
+		wide = math.max(wide, 2.4)
+		local high = 0.3 + big + 0.24 + small + 0.3
+		local bottom = 3
+		for _, side in ipairs({ -1, 1 }) do
+			self:block(POLE, beside(side * (wide / 2 - 0.5)), facing, { 0.12, bottom + 0.2, 0.12 })
 		end
-		self:block("#1f6b45", up(3), facing, { 3.4, 1.6, 0.08 })
-		-- The word EXIT in pixel blocks, centred on the board.
-		local columns, rows = font.runs("EXIT")
-		local pixel = 0.14
-		local left = -columns * pixel / 2
-		local across = right(facing)
-		for row, runs in ipairs(rows) do
-			for _, run in ipairs(runs) do
-				local start, length = run[1], run[2]
-				local x = left + (start + length / 2) * pixel
-				local at = {
-					base[1] + across[1] * x + facing[1] * 0.05,
-					base[2] + 3.0 + 1.25 - (row - 1) * pixel,
-					base[3] + across[2] * x + facing[2] * 0.05,
-				}
-				self:block("#e8e8e2", at, facing, { length * pixel, pixel, 0.02 })
-			end
-		end
-		self:block("#e8e8e2", ahead(0.05, 3.2), facing, { 2.6, 0.12, 0.02 })
+		self:block(SIGN_GREEN, up(bottom), facing, { wide, high, 0.08 })
+		local face = 0.05
+		self:frame(SIGN_WHITE, ahead(face, bottom), facing, wide - 0.16, high - 0.16, 0.08, 0.05)
+		self:lettering(SIGN_WHITE, destination, ahead(face, bottom + high - 0.3 - big), facing, big)
+		self:lettering(SIGN_WHITE, "EXIT", ahead(face, bottom + 0.3), facing, small)
 	elseif kind == "crash_cushion" then
 		for k = 0, 3 do
 			self:block("#d8a51c", ahead(k * 0.55, 0), facing, { 0.9, 0.85, 0.45 })

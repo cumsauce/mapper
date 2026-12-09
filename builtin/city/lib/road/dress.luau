@@ -5,6 +5,7 @@
 --   dress.tunnel(net, index, placer) -> {{a, b}...}  stretches under the ground
 --   dress.dress(net, ctx, index, openings, placer)
 --   dress.exits(net, index, placer)
+--   dress.destination(net, ramp) -> what an exit ramp's signs read
 --   dress.furnish(ctx, road, openings)
 --   dress.ground(p) -> height or nil              terrain.ground for a V2
 local vec = require("vec")
@@ -359,6 +360,49 @@ function M.dress(net, ctx, index, openings, placer)
 	end
 end
 
+-- What a road is called on a sign: its name, else its ID without the
+-- segment number (`hw-2` reads HW).
+local function called(road)
+	local name = road.entity.name
+	if type(name) == "string" and name ~= "" and name ~= "Road" and name ~= "Ramp" then
+		return name
+	end
+	return (string.gsub(road.id, "%-%d+$", ""))
+end
+
+-- Where an exit ramp leads, for its signs: the ramp's `merge.sign`, else the
+-- road a ramp between roads joins, else the other road at the intersection
+-- the ramp ends at, else EXIT.
+function M.destination(net, ramp)
+	local merge = ramp.entity.kind.merge
+	if merge and type(merge.sign) == "string" and merge.sign ~= "" then
+		return merge.sign
+	end
+	if ramp.branch and ramp.slip then
+		return called(net.roads[ramp.slip.host])
+	end
+	local node = net.nodes[ramp.from]
+	local found = {}
+	for _, leg in if node then node.legs else {} do
+		local road = net.roads[leg.road]
+		if road ~= ramp and not road.slip and not found[road.id] then
+			found[road.id] = called(road)
+		end
+	end
+	local names, seen = {}, {}
+	for _, name in found do
+		if not seen[name] then
+			seen[name] = true
+			table.insert(names, name)
+		end
+	end
+	table.sort(names)
+	if #names > 0 then
+		return table.concat(names, " / ")
+	end
+	return "EXIT"
+end
+
 -- Signs before each exit from this road, and a cushion where it splits.
 function M.exits(net, index, placer)
 	local road = net.roads[index]
@@ -377,6 +421,7 @@ function M.exits(net, index, placer)
 			continue
 		end
 		local travel = slip.side
+		local destination = M.destination(net, ramp)
 		local spots = {
 			{ "exit_sign", slip.s - travel * (slip.lane + slip.taper + 100), half + 2 },
 			{ "exit_sign", slip.s - travel * slip.lane, half + width(ramp.profile) + 2 },
@@ -393,7 +438,7 @@ function M.exits(net, index, placer)
 			local x = ax.sample(road.axis, s)
 			local base = ax.point(x, slip.side * out, 0)
 			local id = `{owner.id}#{kind}{n}-{k0 - 1}`
-			placer:stand(owner, profile, kind, id, base, scale(x.d, -travel))
+			placer:stand(owner, profile, kind, id, base, scale(x.d, -travel), destination)
 		end
 	end
 end

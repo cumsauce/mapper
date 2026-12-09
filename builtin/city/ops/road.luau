@@ -16,6 +16,7 @@ return function(args)
 	end
 	net.draw({
 		id = args.id,
+		name = args.name,
 		points = args.points,
 		profile = presets.profile(profile),
 		radius = args.radius or 30,

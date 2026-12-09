@@ -219,6 +219,9 @@ function M.new(ctx)
 				table.insert(warnings, `{entity.id}: no road near where it leaves`)
 				continue
 			end
+			if merge.leave_lane ~= nil then
+				slip.lane = merge.leave_lane
+			end
 			first, first_y, branch = e, y, slip
 		else
 			local a = nodes[k.from]

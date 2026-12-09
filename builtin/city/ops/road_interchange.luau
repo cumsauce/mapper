@@ -181,14 +181,16 @@ local function cloverleaf(args)
 			taper = 40,
 			bend = 60,
 		}
-		-- The lane a loop joins by runs on to the next loop's exit, so the two
-		-- share one weaving lane along the road.
+		-- The lane a loop joins by runs on past the crossing to where the next
+		-- loop leaves, `cy` beyond it: one weaving lane, which that loop's exit
+		-- takes over, so it adds no lane of its own.
 		local loop_turn = {
 			from = p(cx, here),
 			via = { p(cx + radius, here), p(cx + radius, cy + radius), p(there, cy + radius) },
 			to = p(there, cy),
-			lane = radius,
-			taper = 20,
+			lane = 2 * cy,
+			taper = 1,
+			leave_lane = 0,
 			bend = radius,
 		}
 		for _, way in { right_turn, loop_turn } do
@@ -221,6 +223,7 @@ local function cloverleaf(args)
 					exit = false,
 					lane = way.lane,
 					taper = way.taper,
+					leave_lane = way.leave_lane,
 					leaves = v.at(way.from, hs),
 				},
 			}
