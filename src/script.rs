@@ -1,0 +1,328 @@
+//! Luau scripts that build maps from the same primitives the MCP service
+//! offers. A script runs once and leaves ordinary entities behind; maps never
+//! store or re-run it, so opening a shared map runs nothing. It is sandboxed:
+//! no files, network or processes, with limits on time and memory. `require`
+//! only reaches the sources handed in, which are a plugin's `lib` folder.
+use crate::{Entity, Project, Transform, shaping::ShapeOp};
+use mlua::{Lua, LuaSerdeExt, Value, VmState, serde::SerializeOptions};
+use std::{
+    cell::RefCell,
+    collections::{BTreeMap, BTreeSet},
+    time::{Duration, Instant},
+};
+
+const TIME: Duration = Duration::from_secs(20);
+const MEMORY: usize = 256 << 20;
+
+/// Whole numbers become integers, which counts and indices need.
+fn whole(value: &mut serde_json::Value) {
+    match value {
+        serde_json::Value::Number(n) => {
+            if let Some(f) = n
+                .as_f64()
+                .filter(|f| n.is_f64() && f.fract() == 0. && f.abs() < 9e15)
+            {
+                *value = serde_json::Value::from(f as i64);
+            }
+        }
+        serde_json::Value::Array(items) => items.iter_mut().for_each(whole),
+        serde_json::Value::Object(map) => map.values_mut().for_each(whole),
+        _ => {}
+    }
+}
+
+pub(crate) fn read(lua: &Lua, value: Value) -> mlua::Result<serde_json::Value> {
+    let mut json: serde_json::Value = lua.from_value(value)?;
+    whole(&mut json);
+    Ok(json)
+}
+
+pub(crate) fn give<T: serde::Serialize + ?Sized>(lua: &Lua, value: &T) -> mlua::Result<Value> {
+    let options = SerializeOptions::new()
+        .serialize_none_to_null(false)
+        .serialize_unit_to_null(false);
+    // Through JSON, so tables look as they do over MCP.
+    let json = serde_json::to_value(value).map_err(mlua::Error::external)?;
+    lua.to_value_with(&json, options)
+}
+
+/// An entity from a table that may leave out what has a usual value.
+fn entity(project: &Project, mut json: serde_json::Value) -> Result<Entity, String> {
+    let map = json.as_object_mut().ok_or("an entity is a table")?;
+    let id = map
+        .get("id")
+        .and_then(|v| v.as_str())
+        .ok_or("an entity needs an id")?
+        .to_owned();
+    let old = project.entities.get(&id);
+    map.entry("name").or_insert_with(|| id.clone().into());
+    map.insert("revision".into(), old.map_or(0, |e| e.revision).into());
+    let mut transform =
+        serde_json::to_value(old.map_or_else(Transform::default, |e| e.transform.clone()))
+            .map_err(|e| e.to_string())?;
+    if let Some(given) = map.get("transform").and_then(|v| v.as_object()) {
+        for (key, value) in given {
+            transform[key] = value.clone();
+        }
+    }
+    map.insert("transform".into(), transform);
+    serde_json::from_value(json).map_err(|e| format!("entity `{id}`: {e}"))
+}
+
+/// What a script can change, shared by the `map` functions and the natives.
+pub(crate) type State<'a> = RefCell<(&'a mut Project, &'a mut BTreeSet<String>)>;
+
+/// What runs: a chunk, or a plugin op's entry, which returns `function(args)`.
+enum Program<'a> {
+    Chunk(&'a str),
+    Op(&'a str),
+    Report(&'a str),
+}
+
+/// Runs a script against the project, noting what it changed.
+pub fn run(
+    project: &mut Project,
+    source: &str,
+    args: &serde_json::Value,
+    seed: u64,
+    modules: &BTreeMap<String, String>,
+    // The plugin run being made, which tools use to name what they make.
+    run_id: Option<&str>,
+    touched: &mut BTreeSet<String>,
+) -> Result<(), String> {
+    execute(
+        project,
+        Program::Chunk(source),
+        args,
+        seed,
+        modules,
+        run_id,
+        touched,
+    )
+    .map(|_| ())
+    .map_err(|e| format!("script: {e}"))
+}
+
+/// Runs a plugin op: `source` returns `function(args)`, which is called with
+/// the op's arguments. Errors raised with `error(text, 0)` come back as `text`.
+pub fn run_op(
+    project: &mut Project,
+    source: &str,
+    modules: &BTreeMap<String, String>,
+    args: &serde_json::Value,
+    seed: u64,
+    touched: &mut BTreeSet<String>,
+) -> Result<(), String> {
+    execute(
+        project,
+        Program::Op(source),
+        args,
+        seed,
+        modules,
+        None,
+        touched,
+    )
+    .map(|_| ())
+    .map_err(|e| message(&e))
+}
+
+/// Runs a plugin report: `source` returns `function(args)`, whose table comes
+/// back as JSON. The project is not changed.
+pub fn run_report(
+    project: &Project,
+    source: &str,
+    modules: &BTreeMap<String, String>,
+    args: &serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let mut copy = project.clone();
+    let mut touched = BTreeSet::new();
+    execute(
+        &mut copy,
+        Program::Report(source),
+        args,
+        0,
+        modules,
+        None,
+        &mut touched,
+    )
+    .map_err(|e| message(&e))
+}
+
+/// The text of an error, without the wrapping of callbacks and tracebacks.
+fn message(error: &mlua::Error) -> String {
+    match error {
+        mlua::Error::CallbackError { cause, .. } => message(cause),
+        mlua::Error::RuntimeError(text) => text
+            .split("\nstack traceback")
+            .next()
+            .unwrap_or_default()
+            .to_owned(),
+        mlua::Error::WithContext { cause, .. } => message(cause),
+        other => other.to_string(),
+    }
+}
+
+fn execute(
+    project: &mut Project,
+    program: Program,
+    args: &serde_json::Value,
+    seed: u64,
+    modules: &BTreeMap<String, String>,
+    run_id: Option<&str>,
+    touched: &mut BTreeSet<String>,
+) -> mlua::Result<serde_json::Value> {
+    let lua = Lua::new();
+    lua.set_memory_limit(MEMORY)?;
+    let started = Instant::now();
+    lua.set_interrupt(move |_| {
+        if started.elapsed() > TIME {
+            Err(mlua::Error::runtime("the script ran for too long"))
+        } else {
+            Ok(VmState::Continue)
+        }
+    });
+    let state: State = RefCell::new((project, touched));
+    lua.scope(|scope| {
+        let map = lua.create_table()?;
+        map.set(
+            "get",
+            scope.create_function(|lua, id: String| match state.borrow().0.entities.get(&id) {
+                Some(found) => give(lua, found),
+                None => Ok(Value::Nil),
+            })?,
+        )?;
+        map.set(
+            "has",
+            scope
+                .create_function(|_, id: String| Ok(state.borrow().0.entities.contains_key(&id)))?,
+        )?;
+        map.set(
+            "list",
+            scope.create_function(|lua, kind: Option<String>| {
+                let state = state.borrow();
+                let found: Vec<&Entity> = state
+                    .0
+                    .entities
+                    .values()
+                    .filter(|e| {
+                        kind.as_deref()
+                            .is_none_or(|k| crate::generate::tag(&e.kind) == k)
+                    })
+                    .collect();
+                give(lua, &found)
+            })?,
+        )?;
+        map.set(
+            "put",
+            scope.create_function(|lua, value: Value| {
+                let json = read(lua, value)?;
+                let mut state = state.borrow_mut();
+                let (project, touched) = &mut *state;
+                let made = entity(project, json).map_err(mlua::Error::runtime)?;
+                touched.insert(made.id.clone());
+                project.entities.insert(made.id.clone(), made);
+                Ok(())
+            })?,
+        )?;
+        map.set(
+            "delete",
+            scope.create_function(|_, id: String| {
+                let mut state = state.borrow_mut();
+                let (project, touched) = &mut *state;
+                let found = project.entities.remove(&id).is_some();
+                touched.insert(id);
+                Ok(found)
+            })?,
+        )?;
+        map.set(
+            "shape",
+            scope.create_function(|lua, value: Value| {
+                let op: ShapeOp =
+                    serde_json::from_value(read(lua, value)?).map_err(mlua::Error::external)?;
+                let mut state = state.borrow_mut();
+                let (project, touched) = &mut *state;
+                crate::shaping::nested(project, &op, touched).map_err(mlua::Error::runtime)
+            })?,
+        )?;
+        // `plugin.data(name)`: the merged JSON data files plugins carry.
+        let plugin = lua.create_table()?;
+        plugin.set(
+            "data",
+            lua.create_function(|lua, name: String| {
+                give(lua, &crate::plugin::data_file(&name))
+            })?,
+        )?;
+        lua.globals().set("plugin", plugin)?;
+        // `generated.data(name)` and `generated.warnings()`: what the
+        // generators make of the map as it stands.
+        let generated = lua.create_table()?;
+        generated.set(
+            "data",
+            scope.create_function(|lua, name: String| {
+                give(
+                    lua,
+                    &crate::generate::lower_data(state.borrow().0).get(&name),
+                )
+            })?,
+        )?;
+        generated.set(
+            "warnings",
+            scope.create_function(|lua, ()| {
+                give(lua, &crate::generate::lower(state.borrow().0).1)
+            })?,
+        )?;
+        lua.globals().set("generated", generated)?;
+        let geo = crate::geom::geo(&lua)?;
+        lua.globals().set("geo", geo)?;
+        crate::geom::install(&lua)?;
+        crate::geom::terrain::install(&lua, scope, &state)?;
+        let globals = lua.globals();
+        let loaded = lua.create_table()?;
+        let modules = modules.clone();
+        globals.set(
+            "require",
+            lua.create_function(move |lua, name: String| {
+                let known: Value = loaded.get(name.as_str())?;
+                if !known.is_nil() {
+                    return Ok(known);
+                }
+                let source = modules
+                    .get(&name)
+                    .ok_or_else(|| mlua::Error::runtime(format!("no module `{name}`")))?;
+                let made: Value = lua.load(source).set_name(name.as_str()).eval()?;
+                loaded.set(name, made.clone())?;
+                Ok(made)
+            })?,
+        )?;
+        globals.set("map", map)?;
+        globals.set("run", run_id)?;
+        let args = give(&lua, args)?;
+        globals.set("args", args.clone())?;
+        let math: mlua::Table = globals.get("math")?;
+        math.get::<mlua::Function>("randomseed")?
+            .call::<()>(seed as f64)?;
+        // From here the standard library is read-only.
+        lua.sandbox(true)?;
+        match program {
+            Program::Chunk(source) => lua
+                .load(source)
+                .set_name("script")
+                .exec()
+                .map(|()| serde_json::Value::Null),
+            Program::Op(source) => lua
+                .load(source)
+                .set_name("op")
+                .eval::<mlua::Function>()?
+                .call::<()>(args)
+                .map(|()| serde_json::Value::Null),
+            Program::Report(source) => {
+                let found: Value = lua
+                    .load(source)
+                    .set_name("report")
+                    .eval::<mlua::Function>()?
+                    .call(args)?;
+                read(&lua, found)
+            }
+        }
+    })
+}

@@ -9,7 +9,8 @@ import tempfile
 
 def check(binary, root):
     # Never attach to a window the person running this has open.
-    env = {**os.environ, "MAPPER_WINDOWS_DIR": str(root / "windows")}
+    env = {**os.environ, "MAPPER_WINDOWS_DIR": str(root / "windows"),
+           "FRIENDSLOP_DATA_DIR": str(root / "data")}
     with subprocess.Popen([binary, "--mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=env) as mapper:
         request_id = 0
 
@@ -95,6 +96,28 @@ def check(binary, root):
         assert tool("inspect_map")["project"]["entities"]["crate"]["transform"]["translation"] == [0, 0, 0]
         path = root / "demo.map"
         tool("save_map", doc=doc, path=str(path))
+        # Install a plugin, enable it for this map's project and run it.
+        example = Path(__file__).resolve().parent.parent / "examples/plugins/houses"
+        tool("manage_plugins", doc=doc, action="install", path=str(example))
+        tool("manage_plugins", doc=doc, action="enable", id="houses")
+        listed = tool("list_plugins", doc=doc)
+        assert [(p["plugin"]["id"], p["enabled"]) for p in listed["plugins"]] == [("houses", True)], listed
+        tool("shape_map", doc=doc, author="Test agent", description="A terrace", ops=[
+            {"op": "plugin", "plugin": "houses", "tool": "terrace", "args": {"count": 2, "at": [60, 60]}}])
+        assert "terrace-1-2" in tool("inspect_map")["project"]["entities"]
+        tool("shape_map", doc=doc, author="Test agent", description="A lane", ops=[
+            {"op": "road", "id": "lane-1", "preset": "lane", "points": [[0, 0, 200], [40, 0, 200]]}])
+        roads = [e["kind"] for i, e in tool("inspect_map")["project"]["entities"].items() if i.startswith("lane-1") and "profile" in e["kind"]]
+        assert roads and all(r["profile"]["lane_width"] == 3.0 for r in roads), roads
+        tool("shape_map", doc=doc, author="Test agent", description="One more house",
+             ops=[{"op": "plugin", "run": "terrace-1", "args": {"count": 3}}])
+        made = tool("inspect_map")["project"]["entities"]
+        assert "terrace-1-3" in made and made["terrace-1"]["kind"]["args"]["at"] == [60, 60], made["terrace-1"]
+        # Undo the update, the lane road, then the run.
+        for _ in range(3):
+            tool("map_history", doc=doc, author="Test agent", redo=False)
+        assert "terrace-1-2" not in tool("inspect_map")["project"]["entities"]
+        tool("save_map", doc=doc)
         out = root / "demo.bsn"
         tool("export_map", doc=doc, path=str(out))
         assert "crate.gltf" in out.read_text()

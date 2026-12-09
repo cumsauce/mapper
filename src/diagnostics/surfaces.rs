@@ -96,12 +96,12 @@ impl<'a> Geometry<'a> {
                 });
             }
         }
-        let (lowered, _) = crate::city::lower(project);
+        let (lowered, _) = crate::generate::lower(project);
         for entity in lowered.entities.values().filter(|e| !e.hidden) {
             let Some((id, _)) = project.entities.get_key_value(&entity.id).or_else(|| {
                 project
                     .entities
-                    .get_key_value(crate::city::owner(&entity.id))
+                    .get_key_value(crate::instance::owner(&entity.id))
             }) else {
                 continue;
             };

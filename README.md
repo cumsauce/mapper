@@ -35,6 +35,13 @@ on every face or one face, with
 its own tile size, offset and rotation. Edit the material itself in Modeler.
 The library is local, so collaborators need the same materials.
 
+## Cities and scripts
+
+Roads with junctions, interchanges and street furniture; buildings with
+optional walkable interiors; districts, rivers and tunnels; and sandboxed Luau
+plugins. These are driven through MCP for now. See [the city
+guide](docs/cities.md) and [plugins](docs/plugins.md).
+
 ## Shared editing
 
 Agents on the same machine need no invite: `mapper --mcp` works in whatever map is open in a Mapper window. For other people or machines, **Settings > Invite…** or **Invite agent…** starts sharing and saves an invite; a running MCP process joins it with `join_map`. From the command line, the host chooses a saved project and writes a separate invite file for each collaborator. An invite is a credential. Give it directly to its intended participant.
@@ -52,7 +59,7 @@ Disconnected guests can inspect their last synced scene. Mapper reconnects using
 
 ## MCP
 
-See [AGENTS.md](AGENTS.md) for the agent workflow, [the MCP reference](docs/mcp.md) for tool and edit examples, and [STATUS.md](STATUS.md) for the verified handoff. Call `describe_op` from an MCP client to look up the live edit schemas.
+See [AGENTS.md](AGENTS.md) for the agent workflow and where each guide is. Call `describe_op` from an MCP client to look up the live edit schemas.
 
 Use `mapper --mcp` for a standalone document, `mapper --with-mcp` for a local stdio connection in the desktop process, or the `--join` command above for a shared session. Keep stdout reserved for MCP JSON-RPC. Inspect the map first and pass its `doc` and `heads` to `edit_map` as `doc` and `base_heads`. Use a UUID as `operation_id` and preserve it when retrying that edit. Include `suggest: true` to request human review.
 
@@ -75,12 +82,11 @@ Each `put` carries a complete authored entity. Mapper compares it with the suppl
 ## Verify
 
 ```sh
-cargo test --no-default-features
-cargo check
-cargo build --no-default-features
-python3 tests/stdio_smoke.py target/debug/mapper
-python3 tests/multiplayer_smoke.py target/debug/mapper
-python3 tests/window_smoke.py target/debug/mapper
+cargo test
+cargo build --release
+python3 tests/stdio_smoke.py target/release/mapper
+python3 tests/multiplayer_smoke.py target/release/mapper
+python3 tests/window_smoke.py target/release/mapper
 ```
 
 The multiplayer smoke test requires local UDP sockets. It starts a temporary host, a human connection, and two MCP agents. The Rampup adapter check is documented in [integration/rampup](integration/rampup/README.md).

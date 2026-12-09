@@ -471,7 +471,7 @@ fn prepare_project(
     let evaluated = crate::geometry::evaluate(project).map_err(|e| e.to_string())?;
     // Blocks, roads and buildings export as what they are made of.
     let authored = project;
-    let (lowered, _) = crate::city::lower(project);
+    let (lowered, _) = crate::generate::lower(project);
     let project = lowered.as_ref();
     let mut outputs: Vec<(String, Vec<u8>)> = Vec::new();
     let mut scene = Scene {
@@ -551,10 +551,8 @@ fn prepare_project(
                 }),
             ),
             crate::EntityKind::Instance { .. }
-            | crate::EntityKind::RoadNode { .. }
-            | crate::EntityKind::Road { .. }
-            | crate::EntityKind::Building { .. }
-            | crate::EntityKind::Stunt { .. } => continue,
+            | crate::EntityKind::Custom { .. }
+            | crate::EntityKind::PluginRun { .. } => continue,
             crate::EntityKind::Brush { .. }
             | crate::EntityKind::MeshPatch { .. }
             | crate::EntityKind::Terrain { .. }
@@ -637,14 +635,29 @@ fn prepare_project(
             });
         }
     }
-    // Drivable lanes for traffic and navigation.
-    let network = crate::city::road::Network::new(authored);
-    let lanes = network.lanes();
-    if !lanes.is_empty() {
+    // Files plugins' generators ask for, such as lanes for traffic.
+    let data = crate::generate::lower_data(authored);
+    for export in crate::generate::exports() {
+        let filled = export
+            .data
+            .first()
+            .and_then(|key| data.get(key))
+            .and_then(|v| v.as_array())
+            .is_some_and(|v| !v.is_empty());
+        if !filled {
+            continue;
+        }
+        let body: serde_json::Map<String, serde_json::Value> = export
+            .data
+            .iter()
+            .map(|key| {
+                let value = data.get(key).cloned();
+                (key.clone(), value.unwrap_or_else(|| serde_json::json!([])))
+            })
+            .collect();
         outputs.push((
-            relative(&format!("{stem}.lanes.json"))?,
-            serde_json::to_vec(&serde_json::json!({"lanes": lanes, "signals": network.signals()}))
-                .map_err(|e| e.to_string())?,
+            relative(&format!("{stem}.{}", export.file))?,
+            serde_json::to_vec(&body).map_err(|e| e.to_string())?,
         ));
     }
     let collision = encode_collision(project, &built_solids(authored, &evaluated.meshes))?;
@@ -836,9 +849,9 @@ fn baked_uvs(
     }
 }
 
-/// A road surface's identity is its whole recipe, too long to name it by.
+/// A procedural surface's identity is its whole recipe, too long to name it by.
 fn material_name(identity: &str) -> &str {
-    if identity.starts_with(crate::city::paint::NAME) {
+    if identity.starts_with(crate::procedural::NAME) {
         "road surface"
     } else {
         identity
@@ -860,7 +873,7 @@ fn encode_glb(
     let mut shared = std::collections::HashMap::<Vec<u8>, u64>::new();
     let mut textures = Vec::new();
     let mut known: std::collections::BTreeMap<Option<String>, usize> = Default::default();
-    for mesh in meshes.iter().filter(|m| !m.indices.is_empty()) {
+    for mesh in &merged(project, meshes) {
         let mut append = |bytes: &[u8], target: u32| -> usize {
             while bin.len() % 4 != 0 {
                 bin.push(0);
@@ -873,31 +886,22 @@ fn encode_glb(
         };
         let floats =
             |values: &[f32]| -> Vec<u8> { values.iter().flat_map(|v| v.to_le_bytes()).collect() };
-        let positions: Vec<f32> = mesh.positions.iter().flatten().copied().collect();
-        if positions
+        if mesh
+            .positions
             .iter()
-            .chain(mesh.normals.iter().flatten())
+            .chain(&mesh.normals)
+            .flatten()
             .chain(mesh.uvs.iter().flatten())
             .any(|x| !x.is_finite())
         {
             return Err("evaluated geometry has non-finite values".into());
         }
-        let pos = append(&floats(&positions), 34962);
-        let norm = append(
-            &floats(&mesh.normals.iter().flatten().copied().collect::<Vec<_>>()),
-            34962,
-        );
-        let uv = append(
-            &floats(
-                &baked_uvs(project, mesh, project_root)
-                    .into_iter()
-                    .flatten()
-                    .collect::<Vec<_>>(),
-            ),
-            34962,
-        );
+        let welded = weld(mesh, &baked_uvs(project, mesh, project_root));
+        let pos = append(&floats(welded.positions.as_flattened()), 34962);
+        let norm = append(&floats(welded.normals.as_flattened()), 34962);
+        let uv = append(&floats(welded.uvs.as_flattened()), 34962);
         let idx = append(
-            &mesh
+            &welded
                 .indices
                 .iter()
                 .flat_map(|v| v.to_le_bytes())
@@ -917,10 +921,10 @@ fn encode_glb(
                 .fold(f32::NEG_INFINITY, f32::max)
         });
         let a = accessors.len();
-        accessors.push(json!({"bufferView":pos,"componentType":5126,"count":mesh.positions.len(),"type":"VEC3","min":min,"max":max}));
-        accessors.push(json!({"bufferView":norm,"componentType":5126,"count":mesh.normals.len(),"type":"VEC3"}));
+        accessors.push(json!({"bufferView":pos,"componentType":5126,"count":welded.positions.len(),"type":"VEC3","min":min,"max":max}));
+        accessors.push(json!({"bufferView":norm,"componentType":5126,"count":welded.normals.len(),"type":"VEC3"}));
         accessors.push(
-            json!({"bufferView":uv,"componentType":5126,"count":mesh.uvs.len(),"type":"VEC2"}),
+            json!({"bufferView":uv,"componentType":5126,"count":welded.uvs.len(),"type":"VEC2"}),
         );
         accessors.push(json!({"bufferView":idx,"componentType":5125,"count":mesh.indices.len(),"type":"SCALAR"}));
         let identity = crate::material::identity(project, mesh);
@@ -946,7 +950,7 @@ fn encode_glb(
                 let surface = crate::material::surface(project, mesh, project_root)?;
                 // Generic viewers see a painted terrain as one baked picture;
                 // the splat map itself travels in the material's extras.
-                if let Some(crate::material::Surface::Road(road)) = &surface {
+                if let Some(crate::material::Surface::Procedural(road)) = &surface {
                     let slots = road
                         .slots
                         .iter()
@@ -988,7 +992,7 @@ fn encode_glb(
                 }
                 let (baked, splat) = match surface {
                     Some(crate::material::Surface::One(baked)) => (Some(baked), None),
-                    Some(crate::material::Surface::Road(_)) => unreachable!("handled above"),
+                    Some(crate::material::Surface::Procedural(_)) => unreachable!("handled above"),
                     Some(crate::material::Surface::Blend(splat)) => {
                         (Some(std::sync::Arc::new(splat.composite())), Some(splat))
                     }
@@ -1044,7 +1048,11 @@ fn encode_glb(
                         entry["alphaMode"] = json!("BLEND");
                     }
                 } else if let Some(material) = key {
-                    if material.starts_with('#') {
+                    if let Some(glow) = material.strip_prefix("glow:") {
+                        let color = parse_color(glow)?;
+                        pbr["baseColorFactor"] = json!(color);
+                        entry["emissiveFactor"] = json!([color[0], color[1], color[2]]);
+                    } else if material.starts_with('#') {
                         let color = parse_color(material)?;
                         pbr["baseColorFactor"] = json!(color);
                         if color[3] < 1.0 {
@@ -1129,6 +1137,84 @@ fn read_texture(root: &Path, path: &str) -> Result<(Vec<u8>, &'static str), Stri
     Ok((bytes, mime))
 }
 
+/// Side of the squares generated geometry is gathered into, so that it can
+/// still be culled.
+const CELL: f32 = 96.;
+
+/// The meshes to draw: what roads, buildings and ground generated is joined by
+/// material and place, and authored meshes stay as they are.
+fn merged(
+    project: &crate::Project,
+    meshes: &[crate::geometry::EvaluatedMesh],
+) -> Vec<crate::geometry::EvaluatedMesh> {
+    let mut out: Vec<crate::geometry::EvaluatedMesh> = Vec::new();
+    let mut known = std::collections::HashMap::new();
+    for mesh in meshes.iter().filter(|m| !m.indices.is_empty()) {
+        let generated = project
+            .entities
+            .get(&mesh.entity_id)
+            .is_none_or(|e| crate::generate::generated(&e.kind));
+        if !generated {
+            out.push(mesh.clone());
+            continue;
+        }
+        let p = mesh.positions[0];
+        let key = (
+            mesh.material.clone(),
+            mesh.natural_tile,
+            (p[0] / CELL).floor() as i64,
+            (p[2] / CELL).floor() as i64,
+        );
+        let &mut at = known.entry(key).or_insert_with(|| {
+            let mut empty = mesh.clone();
+            empty.positions.clear();
+            empty.normals.clear();
+            empty.uvs.clear();
+            empty.indices.clear();
+            out.push(empty);
+            out.len() - 1
+        });
+        let into = &mut out[at];
+        let base = into.positions.len() as u32;
+        into.positions.extend(&mesh.positions);
+        into.normals.extend(&mesh.normals);
+        into.uvs.extend(&mesh.uvs);
+        into.indices.extend(mesh.indices.iter().map(|i| i + base));
+    }
+    out
+}
+
+struct Welded {
+    positions: Vec<[f32; 3]>,
+    normals: Vec<[f32; 3]>,
+    uvs: Vec<[f32; 2]>,
+    indices: Vec<u32>,
+}
+
+/// One vertex for corners that agree in everything.
+fn weld(mesh: &crate::geometry::EvaluatedMesh, uvs: &[[f32; 2]]) -> Welded {
+    let mut out = Welded {
+        positions: Vec::new(),
+        normals: Vec::new(),
+        uvs: Vec::new(),
+        indices: Vec::with_capacity(mesh.indices.len()),
+    };
+    let mut known = std::collections::HashMap::new();
+    for &i in &mesh.indices {
+        let i = i as usize;
+        let (p, n, t) = (mesh.positions[i], mesh.normals[i], uvs[i]);
+        let key = [p[0], p[1], p[2], n[0], n[1], n[2], t[0], t[1]].map(f32::to_bits);
+        let index = *known.entry(key).or_insert_with(|| {
+            out.positions.push(p);
+            out.normals.push(n);
+            out.uvs.push(t);
+            out.positions.len() as u32 - 1
+        });
+        out.indices.push(index);
+    }
+    out
+}
+
 fn parse_color(s: &str) -> Result<[f32; 4], String> {
     let h = s
         .strip_prefix('#')
@@ -1196,19 +1282,19 @@ fn encode_heights(
     bytes.resize(bytes.len() + heights.len(), 0);
     Ok(bytes)
 }
-/// Roads, buildings and stunt pieces are solid without authored colliders.
+/// What the kinds their plugin declares `solid` (roads, buildings and stunt
+/// pieces in the built-in `city` plugin) build is solid without authored
+/// colliders.
 fn built_solids<'a>(
     project: &crate::Project,
     meshes: &'a [crate::geometry::EvaluatedMesh],
 ) -> Vec<&'a crate::geometry::EvaluatedMesh> {
-    use crate::EntityKind::{Building, Road, RoadNode, Stunt};
     meshes
         .iter()
         .filter(|mesh| {
-            let kind = project.entities.get(&mesh.entity_id).map(|e| &e.kind);
             matches!(
-                kind,
-                Some(Road { .. } | RoadNode { .. } | Building { .. } | Stunt { .. })
+                project.entities.get(&mesh.entity_id).map(|e| &e.kind),
+                Some(crate::EntityKind::Custom { kind, .. }) if crate::generate::solid(kind)
             )
         })
         .collect()
@@ -1462,6 +1548,7 @@ mod tests {
                 heights: vec![0., 1., 2., 3.],
                 material: Some("#808080".into()),
                 layers: Default::default(),
+                holes: Vec::new(),
             },
         );
         terrain.transform.translation = [4., 5., 6.];

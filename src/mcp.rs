@@ -9,7 +9,7 @@ use mapper::{
         routes::{check_route, marker_position},
         sections::{SectionRequest, section_map},
         surfaces::{Geometry, GeometryScope, Probe},
-        views::{Camera, Lighting, view},
+        views::{Camera, Cut, Lighting, view},
     },
     workspace::{RemoteEdit, RemoteResponse, SharedWorkspace, Workspace},
 };
@@ -217,6 +217,15 @@ struct Document {
     doc: u64,
 }
 
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct PluginReport {
+    /// Active document ID as returned by inspect_map.
+    doc: u64,
+    /// The report's name, such as `roads`.
+    report: String,
+}
+
 #[derive(Deserialize, Serialize, JsonSchema)]
 struct ListMaterials {
     /// Active document ID as returned by inspect_map.
@@ -333,6 +342,45 @@ struct MapCamera {
     above_ground_m: Option<f32>,
 }
 
+/// A plane that opens the scene up, to look into rooms and under roofs.
+#[derive(Clone, Copy, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct MapCut {
+    /// `x`, `y` (height) or `z`.
+    axis: CutAxis,
+    /// Where the plane stands, in meters along that axis.
+    at: f32,
+    /// Keep what is below the plane (the default; a roof comes off) or above it.
+    #[serde(default)]
+    keep: CutKeep,
+}
+
+#[derive(Clone, Copy, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+enum CutAxis {
+    X,
+    Y,
+    Z,
+}
+
+#[derive(Clone, Copy, Default, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+enum CutKeep {
+    #[default]
+    Below,
+    Above,
+}
+
+impl From<MapCut> for Cut {
+    fn from(cut: MapCut) -> Self {
+        Self {
+            axis: cut.axis as usize,
+            at: cut.at,
+            keep_below: matches!(cut.keep, CutKeep::Below),
+        }
+    }
+}
+
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ViewMap {
@@ -341,6 +389,9 @@ struct ViewMap {
     view: Option<MapView>,
     /// A perspective view from a point in the map.
     camera: Option<MapCamera>,
+    /// Cut the scene open at a plane, as a section view: `{"axis":"y","at":3}`
+    /// takes the roofs off a building 3 m up, to see its rooms from above.
+    cut: Option<MapCut>,
     /// Light from the map's own sun and sky instead of the fixed diagnostic
     /// light. On by default for camera views.
     map_light: Option<bool>,
@@ -517,6 +568,8 @@ struct ShapeMap {
     /// The entire batch is sent for human review when this is true.
     #[serde(default)]
     suggest: bool,
+    /// Core ops and the ops plugins declare (see describe_op).
+    #[schemars(schema_with = "op_list_schema")]
     ops: Vec<mapper::shaping::ShapeOp>,
     #[schemars(with = "Option<String>")]
     operation_id: Option<Uuid>,
@@ -547,6 +600,26 @@ struct Export {
     doc: u64,
     /// Output .bsn path inside the consuming game's assets tree.
     path: PathBuf,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+enum PluginAction {
+    Install,
+    Remove,
+    Enable,
+    Disable,
+}
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct ManagePlugins {
+    doc: u64,
+    action: PluginAction,
+    /// For install: the absolute path of a folder holding plugin.json, or a
+    /// `.zip` of one.
+    path: Option<PathBuf>,
+    /// For remove, enable and disable: the plugin's id.
+    id: Option<String>,
 }
 
 #[tool_router]
@@ -797,45 +870,38 @@ impl Server {
         Ok(result)
     }
 
-    /// Report the road network: each road's length, tightest curve and
-    /// steepest grade, intersections, problems, and the blocks the roads
-    /// enclose, whose corners can be used as building footprints.
+    /// Run a read-only report a plugin serves, in the plugin's own terms. The
+    /// built-in city plugin's `roads` reports each road's length, tightest
+    /// curve and steepest grade, intersections, problems, and the blocks the
+    /// roads enclose, whose corners can be used as building footprints.
+    /// `describe_op` lists the reports.
     #[tool]
-    fn inspect_roads(
+    fn plugin_report(
         &self,
-        Parameters(args): Parameters<Document>,
+        Parameters(args): Parameters<PluginReport>,
     ) -> Result<CallToolResult, ErrorData> {
         let (project, heads, _) = self.snapshot(args.doc)?;
-        let network = mapper::city::road::Network::new(&project);
-        let roads: Vec<_> = network
-            .roads
+        let reports = mapper::generate::builtin_reports();
+        let report = reports
             .iter()
-            .map(|road| {
-                json!({
-                    "id": road.entity.id,
-                    "from": road.from,
-                    "to": road.to,
-                    "length_m": road.axis.length,
-                    "width_m": road.profile.width(),
-                    "min_radius_m": road.axis.min_radius.is_finite().then_some(road.axis.min_radius),
-                    "max_grade_percent": road.axis.max_grade() * 100.,
-                })
-            })
-            .collect();
-        let intersections: Vec<_> = network
-            .nodes
-            .iter()
-            .map(|(id, node)| json!({"id": id, "at": [node.p[0], node.y, node.p[1]], "roads": node.degree()}))
-            .collect();
-        let (_, warnings) = mapper::city::lower(&project);
-        Ok(CallToolResult::structured(json!({
-            "heads": heads,
-            "roads": roads,
-            "intersections": intersections,
-            "blocks": mapper::city::edit::blocks(&project),
-            "lane_count": network.lanes().len(),
-            "warnings": warnings,
-        })))
+            .find(|r| r.decl.id == args.report)
+            .ok_or_else(|| {
+                let known: Vec<_> = reports.iter().map(|r| r.decl.id.as_str()).collect();
+                problem(format!(
+                    "no report `{}`; the reports are {}",
+                    args.report,
+                    known.join(", ")
+                ))
+            })?;
+        let mut result = mapper::script::run_report(
+            &project,
+            &report.source,
+            &report.modules,
+            &json!({}),
+        )
+        .map_err(problem)?;
+        result["heads"] = json!(heads);
+        Ok(CallToolResult::structured(result))
     }
 
     /// List the glTF models in the map's folder with their size in meters, as
@@ -907,8 +973,17 @@ impl Server {
             .as_deref()
             .filter(|_| args.textures || args.camera.is_some())
             .map(|root| (&project, root));
-        let (png, colors) =
-            view(&geometry, camera, lighting, width, height, textures, models).map_err(problem)?;
+        let (png, colors) = view(
+            &geometry,
+            camera,
+            lighting,
+            width,
+            height,
+            textures,
+            models,
+            args.cut.map(Cut::from),
+        )
+        .map_err(problem)?;
         let mut result =
             CallToolResult::success(vec![Content::image(STANDARD.encode(png), "image/png")]);
         result.structured_content = Some(json!({
@@ -1173,7 +1248,8 @@ impl Server {
         })))
     }
 
-    /// Sculpt terrain, edit meshes and UVs, drop things onto the ground, and manage groups. The operations
+    /// Sculpt terrain, edit meshes and UVs, drop things onto the ground, manage groups, and run
+    /// plugin ops such as the city's road, city_fill and river (describe_op lists them). The operations
     /// run in order on the current map and are submitted as one edit. After a
     /// timeout, inspect the map before retrying.
     #[tool]
@@ -1206,6 +1282,84 @@ impl Server {
             operation_id: args.operation_id,
             base_heads: args.base_heads.or(Some(heads)),
         }))
+    }
+
+    /// Installed plugins with their tools and parameters, and which ones this
+    /// map's project has enabled. Run a tool with the `plugin` op of shape_map.
+    #[tool]
+    fn list_plugins(
+        &self,
+        Parameters(args): Parameters<Document>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let (_, _, root) = self.snapshot(args.doc)?;
+        let library = mapper::plugin::library().map_err(problem)?;
+        let (installed, problems) = mapper::plugin::installed(&library);
+        let project = root
+            .map(|folder| mapper::plugin::project(&folder))
+            .transpose()
+            .map_err(problem)?;
+        let enabled = project
+            .as_ref()
+            .map(|(_, settings)| settings.plugins.clone())
+            .unwrap_or_default();
+        let missing: Vec<_> = enabled
+            .iter()
+            .filter(|id| !installed.contains_key(*id))
+            .collect();
+        Ok(CallToolResult::structured(json!({
+            "project": project.map(|(root, settings)| json!({"folder": root, "name": settings.name})),
+            "plugins": installed.values().map(|manifest| json!({
+                "enabled": enabled.contains(&manifest.id), "plugin": manifest,
+            })).collect::<Vec<_>>(),
+            "enabled_but_not_installed": missing,
+            "problems": problems,
+        })))
+    }
+
+    /// Install a plugin (folder or zip) for this user, remove one, or enable or disable
+    /// one for this map's project. Installing replaces an earlier copy, so
+    /// install again after editing a plugin.
+    #[tool]
+    fn manage_plugins(
+        &self,
+        Parameters(args): Parameters<ManagePlugins>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let (_, _, root) = self.snapshot(args.doc)?;
+        let library = mapper::plugin::library().map_err(problem)?;
+        let id = || {
+            args.id
+                .as_deref()
+                .ok_or_else(|| problem("give `id`".into()))
+        };
+        let folder = || {
+            root.as_deref().ok_or_else(|| {
+                problem("save the map first, so that it belongs to a project".into())
+            })
+        };
+        let done = match args.action {
+            PluginAction::Install => {
+                let from = args
+                    .path
+                    .as_deref()
+                    .ok_or_else(|| problem("give `path`".into()))?;
+                if !from.is_absolute() {
+                    return Err(problem("`path` must be absolute".into()));
+                }
+                let manifest = mapper::plugin::install(&library, from).map_err(problem)?;
+                json!({"installed": manifest.id, "version": manifest.version})
+            }
+            PluginAction::Remove => {
+                mapper::plugin::remove(&library, id()?).map_err(problem)?;
+                json!({"removed": args.id})
+            }
+            PluginAction::Enable | PluginAction::Disable => {
+                let on = matches!(args.action, PluginAction::Enable);
+                let settings =
+                    mapper::plugin::enable(&library, folder()?, id()?, on).map_err(problem)?;
+                json!({"enabled": settings.plugins})
+            }
+        };
+        Ok(CallToolResult::structured(done))
     }
 
     /// Show an agent's active selection in the desktop viewport.
@@ -1305,7 +1459,11 @@ thread_local! {
 }
 
 fn check_abandoned() -> Result<(), ErrorData> {
-    let gone = ABANDONED.with(|a| a.borrow().as_ref().is_some_and(|f| f.load(Ordering::Relaxed)));
+    let gone = ABANDONED.with(|a| {
+        a.borrow()
+            .as_ref()
+            .is_some_and(|f| f.load(Ordering::Relaxed))
+    });
     if gone {
         Err(ErrorData::internal_error(
             "not run: the call timed out before it started",
@@ -1376,7 +1534,8 @@ impl rmcp::ServerHandler for Server {
         let server = self.clone();
         let handle = tokio::runtime::Handle::current();
         guarded(CALL_TIMEOUT, move || {
-            let context = rmcp::handler::server::tool::ToolCallContext::new(&server, request, context);
+            let context =
+                rmcp::handler::server::tool::ToolCallContext::new(&server, request, context);
             handle.block_on(server.tool_router.call(context))
         })
         .await
@@ -1389,10 +1548,84 @@ impl rmcp::ServerHandler for Server {
     }
 }
 
+/// The schema of one plugin op: its declared arguments plus its `op` name.
+fn plugin_op_schema(op: &mapper::plugin::PluginOp) -> Value {
+    let mut schema = match &op.decl.params_schema {
+        Value::Object(map) => map.clone(),
+        _ => serde_json::Map::new(),
+    };
+    schema.insert("type".into(), json!("object"));
+    if !op.decl.about.is_empty() {
+        schema.insert("description".into(), json!(op.decl.about));
+    }
+    let properties = schema.entry("properties").or_insert_with(|| json!({}));
+    if let Some(properties) = properties.as_object_mut() {
+        properties.insert("op".into(), json!({"type": "string", "const": op.decl.id}));
+    }
+    let required = schema.entry("required").or_insert_with(|| json!([]));
+    if let Some(required) = required.as_array_mut() {
+        required.insert(0, json!("op"));
+    }
+    Value::Object(schema)
+}
+
+/// `shape_map.ops`: the core ops and the built-in plugins' ops.
+fn op_list_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    let core = generator.subschema_for::<mapper::shaping::ShapeOp>();
+    let mut any = vec![serde_json::to_value(core).unwrap_or_default()];
+    any.extend(mapper::generate::builtin_ops().iter().map(plugin_op_schema));
+    let schema = json!({"type": "array", "items": {"anyOf": any}});
+    schema.try_into().unwrap_or_default()
+}
+
+/// What describe_op says about a plugin op.
+fn describe_plugin_op(op: &mapper::plugin::PluginOp) -> Value {
+    json!({
+        "kind": op.decl.id,
+        "plugin": op.plugin,
+        "description": op.decl.about,
+        "op_schema": plugin_op_schema(op),
+        "usage": "Run it in shape_map.ops as {\"op\": name, ...arguments}.",
+    })
+}
+
+/// What describe_op says about an entity kind a built-in plugin defines,
+/// from its declaration.
+fn describe_plugin_kind(kind: &str, plugin: &str, op: Option<&mapper::plugin::PluginOp>) -> Value {
+    let doc = mapper::generate::kind_doc(kind).unwrap_or_default();
+    let mut data = doc.example.as_object().cloned().unwrap_or_default();
+    mapper::generate::normalize(kind, &mut data);
+    let example = Command::Put {
+        entity: mapper::Entity::new(
+            "object-1",
+            "Example",
+            mapper::EntityKind::Custom {
+                kind: kind.to_owned(),
+                data,
+            },
+        ),
+    };
+    json!({
+        "kind": kind,
+        "plugin": plugin,
+        "description": doc.about,
+        "example": example,
+        "shape_op": op.map(describe_plugin_op),
+        "command_schema": schemars::schema_for!(Command),
+        "entity_kind_schema": doc.schema,
+        "solid": doc.solid,
+        "notes": [
+            "Put creates or replaces the authored fields of one entity by stable ID; the entity's kind holds `type` and the fields of entity_kind_schema. Fields left out take their defaults.",
+            "For an existing entity, start from inspect_map and preserve fields you do not intend to edit.",
+            "Submit command objects in edit_map.commands, using the current doc and base_heads from inspect_map.",
+        ],
+    })
+}
+
 fn describe_operation(kind: Option<&str>) -> Result<Value, String> {
     use mapper::{BrushOperation, ColliderShape, Entity, EntityKind};
 
-    let entity_kinds = [
+    let core_kinds = [
         "brush",
         "mesh_patch",
         "terrain",
@@ -1401,19 +1634,29 @@ fn describe_operation(kind: Option<&str>) -> Result<Value, String> {
         "collider",
         "marker",
         "instance",
-        "road_node",
-        "road",
-        "stunt",
-        "building",
     ];
+    let plugin_kinds = mapper::generate::builtin_kinds();
+    let entity_kinds: Vec<&str> = core_kinds
+        .iter()
+        .copied()
+        .chain(plugin_kinds.iter().map(|(kind, _)| *kind))
+        .collect();
+    let plugin_ops = mapper::generate::builtin_ops();
     let Some(kind) = kind else {
+        let ops: Vec<&str> = plugin_ops.iter().map(|o| o.decl.id.as_str()).collect();
         return Ok(json!({
             "commands": ["put", "delete"],
             "partial_updates": "{\"command\":\"patch\",\"id\":\"...\",\"set\":{...}} changes only those fields.",
             "entity_kinds": entity_kinds,
-            "usage": "Call describe_op with a command or entity kind for a complete example and schema. Pass returned command objects in edit_map.commands.",
+            "shape_ops": mapper::shaping::core_ops(),
+            "plugin_ops": ops,
+            "usage": "Call describe_op with a command, entity kind or plugin op for a complete example and schema. Pass returned command objects in edit_map.commands, and ops in shape_map.ops.",
         }));
     };
+    let plugin_op = plugin_ops.iter().find(|o| o.decl.id == kind);
+    if let (Some(op), false) = (plugin_op, entity_kinds.contains(&kind)) {
+        return Ok(describe_plugin_op(op));
+    }
     if kind == "delete" {
         let example = Command::Delete {
             id: "object-1".into(),
@@ -1424,6 +1667,9 @@ fn describe_operation(kind: Option<&str>) -> Result<Value, String> {
             "example": example,
             "command_schema": schemars::schema_for!(Command),
         }));
+    }
+    if let Some(&(_, plugin)) = plugin_kinds.iter().find(|(k, _)| *k == kind) {
+        return Ok(describe_plugin_kind(kind, plugin, plugin_op));
     }
     let (entity_kind, description) = match kind {
         "put" => (
@@ -1468,6 +1714,7 @@ fn describe_operation(kind: Option<&str>) -> Result<Value, String> {
                 heights: vec![0., 0., 0., 0.],
                 material: None,
                 layers: Default::default(),
+                holes: Vec::new(),
             },
             "Create or update a height field with at least 2 by 2 samples, positive finite spacing, and width times depth finite heights. BSN export requires no rotation and equal positive X/Z scale.",
         ),
@@ -1504,47 +1751,7 @@ fn describe_operation(kind: Option<&str>) -> Result<Value, String> {
                 prefab: "lamp".into(),
                 pivot: Some([0.; 3]),
             },
-            "A live copy of every entity in the group named by prefab, moved, turned and evenly scaled by this transform about pivot. Build the master once, group it, then use shape_map prefab_place; editing the master changes every copy. Cuts in a prefab stay inside it. Terrain, roads and buildings inside a prefab are skipped.",
-        ),
-        "road_node" => (
-            EntityKind::RoadNode {
-                corner_radius: None,
-                control: Default::default(),
-                island_radius: None,
-            },
-            "An intersection or road end at the transform's position. Move it to move the roads that use it. control is none, signals, stop or roundabout (island_radius sets its size). Normally made by shape_map road; set control with road_junction.",
-        ),
-        "stunt" => (
-            EntityKind::Stunt {
-                piece: mapper::city::Stunt::Loop {
-                    width: 7.,
-                    radius: 8.,
-                    shift: None,
-                    material: "#c8553d".into(),
-                    trim: "#3b3d40".into(),
-                },
-            },
-            "A jump (kicker), loop, corkscrew or half_pipe, solid in a game. It starts at the entity's origin heading +Z.",
-        ),
-        "road" => (
-            EntityKind::Road {
-                from: "node-a".into(),
-                to: "node-b".into(),
-                via: vec![[40., 0., 10.]],
-                profile: mapper::city::RoadProfile::preset("street").unwrap_or_default(),
-                radius: 30.,
-                spiral: 12.,
-                furniture: vec![],
-                merge: None,
-            },
-            "A road between two road_node entities. Prefer shape_map road, which makes the nodes and splits crossings. via are the points where the straights would meet; each becomes a clothoid, arc, clothoid curve and sets the height there. profile sets lanes (traffic keeps right), parking, bike, median, sidewalk, curb, corner_radius, markings and materials. profile.turn_lane adds turn lanes. merge makes it a one-way ramp into another road's side. furniture repeats a prefab group or glTF along either side. profile.layers and profile.sweeps make any other kind of road; profile.props gives lamps, barriers, piers and the rest their models. inspect_roads reports curves, grades, lanes and the blocks enclosed.",
-        ),
-        "building" => (
-            EntityKind::Building {
-                footprint: vec![[-8., -6.], [8., -6.], [8., 6.], [-8., 6.]],
-                facade: Default::default(),
-            },
-            "A building generated from a footprint of local [x, z] corners (any simple polygon) at the transform's height. facade sets floors, floor and ground heights, window bay, window size, sill and recess, shopfront, parapet, materials and window_prefab, a group placed in each upper window. The longest wall gets a door.",
+            "A live copy of every entity in the group named by prefab, moved, turned and evenly scaled by this transform about pivot. Build the master once, group it, then use shape_map prefab_place; editing the master changes every copy. Cuts in a prefab stay inside it. Terrain and plugin-generated kinds (such as roads and buildings) inside a prefab are skipped.",
         ),
         _ => {
             return Err(format!(
@@ -1559,6 +1766,7 @@ fn describe_operation(kind: Option<&str>) -> Result<Value, String> {
         "kind": kind,
         "description": description,
         "example": example,
+        "shape_op": plugin_op.map(describe_plugin_op),
         "command_schema": schemars::schema_for!(Command),
         "entity_kind_schema": schemars::schema_for!(EntityKind),
         "notes": [
@@ -1606,6 +1814,12 @@ mod discovery_tests {
             "light",
             "collider",
             "marker",
+            "instance",
+            "road_node",
+            "road",
+            "stunt",
+            "building",
+            "ground",
         ] {
             let result = describe_operation(Some(kind)).unwrap_or_else(|error| panic!("{error}"));
             let command: Command = serde_json::from_value(result["example"].clone())
@@ -1620,6 +1834,59 @@ mod discovery_tests {
         }
         assert!(describe_operation(None).is_ok());
         assert!(describe_operation(Some("unknown")).is_err());
+    }
+
+    #[test]
+    fn city_ops_are_listed_with_their_arguments() {
+        let city = [
+            "road",
+            "road_junction",
+            "road_interchange",
+            "road_route",
+            "road_conform",
+            "city_fill",
+            "river",
+            "building_interior",
+            "weathering",
+        ];
+        let catalog = describe_operation(None).unwrap();
+        for op in city {
+            assert!(
+                catalog["plugin_ops"]
+                    .as_array()
+                    .unwrap()
+                    .contains(&json!(op)),
+                "{op}"
+            );
+            let described = describe_operation(Some(op)).unwrap();
+            let about = if op == "road" {
+                &described["shape_op"]
+            } else {
+                &described
+            };
+            assert_eq!(about["plugin"], "city", "{op}");
+            assert!(!about["description"].as_str().unwrap().is_empty(), "{op}");
+            assert!(about["op_schema"]["properties"]["op"].is_object(), "{op}");
+        }
+        let schema = serde_json::to_value(schemars::schema_for!(ShapeMap)).unwrap();
+        let text = schema.to_string();
+        for op in city.iter().chain(&["terrain_create", "drop"]) {
+            assert!(text.contains(&format!("\"const\":\"{op}\"")), "{op}");
+        }
+        // An op nobody provides is refused with the usual error.
+        let ops: Vec<mapper::shaping::ShapeOp> =
+            serde_json::from_value(json!([{"op": "road_teleport", "id": "x"}])).unwrap();
+        let error = mapper::shaping::apply(&Project::new("t"), &ops).unwrap_err();
+        assert!(
+            error.starts_with("op 0: unknown variant `road_teleport`, expected one of")
+                && error.contains("`terrain_create`")
+                && error.contains("`road`"),
+            "{error}"
+        );
+        // A known op with bad fields keeps serde's message.
+        let bad =
+            serde_json::from_value::<mapper::shaping::ShapeOp>(json!({"op": "terrain_create"}));
+        assert!(bad.unwrap_err().to_string().contains("missing field"));
     }
 }
 
@@ -1691,22 +1958,35 @@ mod contract_tests {
     }
 
     fn text(result: &CallToolResult) -> String {
-        result.content.iter().filter_map(|c| c.as_text().map(|t| t.text.clone())).collect()
+        result
+            .content
+            .iter()
+            .filter_map(|c| c.as_text().map(|t| t.text.clone()))
+            .collect()
     }
 
     #[test]
     fn a_domain_error_is_a_tool_result_the_model_can_read() {
-        let result = run(guarded(Duration::from_secs(5), || Err(problem("no such entity `x`".into()))))
-            .expect("a result, not a protocol error");
+        let result = run(guarded(Duration::from_secs(5), || {
+            Err(problem("no such entity `x`".into()))
+        }))
+        .expect("a result, not a protocol error");
         assert_eq!(result.is_error, Some(true));
-        assert!(text(&result).contains("no such entity `x`"), "{}", text(&result));
+        assert!(
+            text(&result).contains("no such entity `x`"),
+            "{}",
+            text(&result)
+        );
     }
 
     #[test]
     fn a_panic_answers_that_call_and_the_next_one_runs() {
         let result = run(async {
             let first = guarded(Duration::from_secs(5), || panic!("boom")).await;
-            let second = guarded(Duration::from_secs(5), || Ok(CallToolResult::structured(json!({"ok": true})))).await;
+            let second = guarded(Duration::from_secs(5), || {
+                Ok(CallToolResult::structured(json!({"ok": true})))
+            })
+            .await;
             (first, second)
         });
         let first = result.0.expect("a result");
@@ -1733,7 +2013,14 @@ mod contract_tests {
         })
         .expect("a result");
         assert_eq!(result.is_error, Some(true));
-        assert!(text(&result).contains("outcome is unknown"), "{}", text(&result));
-        assert!(!started.load(Ordering::Relaxed), "the call ran after its caller gave up");
+        assert!(
+            text(&result).contains("outcome is unknown"),
+            "{}",
+            text(&result)
+        );
+        assert!(
+            !started.load(Ordering::Relaxed),
+            "the call ran after its caller gave up"
+        );
     }
 }

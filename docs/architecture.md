@@ -1,0 +1,117 @@
+# Architecture
+
+## How a map becomes pictures and files
+
+```
+authored entities (Project)          src/lib.rs
+  -> generate::lower                 src/generate/lower.rs: runs the generators,
+                                     src/instance.rs: places prefabs
+       generators (Luau)             builtin/city: roads, buildings, ground, stunts
+                                     -> plain entities, warnings, data (lanes, signals)
+  -> geometry::evaluate              plain entities -> triangle meshes
+  -> desktop view | diagnostics | export
+```
+
+Mapper's core is agnostic about cities: it stores entities and builds
+geometry primitives, and has no road, road node, building, ground or stunt
+type. Those are plugin kinds (`EntityKind::Custom`) of the built-in `city`
+plugin (`builtin/city`, embedded in the binary): its `plugin.json` declares
+their schemas, defaults, examples and solidity, its `validate.luau` what a
+schema cannot say, its Luau generators build them and its Luau ops author
+them, through the same API a third-party plugin gets
+([generators](generators.md)). The Rust they call for heavy loops is
+generic (`src/geom/`: `geo`, `curve`, `terrain`, `grid`).
+
+Authored entities are the only thing saved and synced. Generated entities have
+IDs `owner#part`, are rebuilt on demand and are never saved.
+
+| Where | What |
+| --- | --- |
+| `src/lib.rs` | Entity types, commands, validation (plugin kinds through `generate::check`), the editor |
+| `src/shaping.rs` | `ShapeOp`: operations that write entities; plugin ops run as `Custom` |
+| `src/script.rs` | Sandboxed Luau over the same operations |
+| `src/plugin.rs`, `src/plugin/` | Plugin format (generators with `kind_docs` and `validate`, ops, tools), installing, project settings, the JSON Schema subset (`schema.rs`) |
+| `src/generate/` | The generator runtime: `lower` (`lower.rs`), the Luau API (`api.rs`), the `draw` mesh builder, the cache, and kind checks and defaults (`check.rs`) |
+| `src/instance.rs` | Prefab instances: placing copies of a group, pivots, `owner` |
+| `src/procedural.rs` | Procedural surface materials (`road:{json}`, a recipe over tiling materials) |
+| `src/geom/` | Generic natives every script and generator gets: `geo` (rings, paths, faces), `curve` (alignments), `terrain` (level, carve, route), `grid` (flood), and for generators `stone` (chipped stone courses) |
+| `builtin/city/` | The built-in `city` plugin: kind schemas (`plugin.json`), `validate.luau`, Luau generators for roads, buildings, interiors, grounds and stunts, and the ops that author them (`ops/`) |
+| `src/mcp.rs` | MCP tools and `describe_op` text |
+| `src/diagnostics/` | Headless senses: views, audit, probes |
+| `src/export.rs` | BSN, glTF, collision, lanes, heightfields |
+| `src/desktop.rs`, `src/desktop/` | The editor window |
+| `crates/mapper_terrain/` | The Bevy plugin games use, and its shaders |
+| `../modeler/crates/` | Shared UI, rasterizer and walkability |
+
+## Rules that are easy to break
+
+- **Two renderers.** `surface.rs` (headless) and `road.wesl` (GPU) must compute
+  the same surface. Check both; a WESL error only shows in the log, so read the
+  output of the `snapshot` example for `ERROR`. `from` is a reserved word.
+- **Names are unique.** Exported lights and linked models need unique,
+  non-empty names; generated ones use their ID.
+- **Export merges** generated meshes by material and 96 m cell. Authored meshes
+  stay separate. Games share one road material per look.
+- **Placeholders are reported.** A stand-in model adds its kind to the
+  `placeholder models in use` warning of `lower` (and `plugin_report` (`roads`)).
+- **Generation is deterministic.** Seed from IDs or a given seed, never time.
+- **Old maps keep loading.** New fields take `#[serde(default)]`, or a
+  `default` in a plugin kind's schema (filled in when an entity is read).
+- **Warnings, not silence.** What cannot be built is reported by
+  `generate::lower`.
+- **Core stays agnostic.** Nothing in `src/` names a city kind. A plugin
+  gets the same generic natives as everyone (`src/geom/`), reads plugin data
+  files generically (`plugin::data_file`), serves its reports from the
+  manifest (`reports`, run by `plugin_report`) and has export write the files
+  its generators declare in `exports`.
+
+## Adding things
+
+**An entity kind:** prefer a generator kind in a plugin (`plugin.json`
+`generators`, with `kind_docs` for its `describe_op` text, schema, example and
+solidity; see [generators](generators.md)). A city kind also needs
+[the city guide](cities.md) and a test in `src/generate/city_tests.rs`. A core kind
+needs the variant and validation in `src/lib.rs`; `describe_op` text in
+`src/mcp.rs`; the match arms the compiler then asks for; a test.
+
+**A shaping op:** prefer a plugin op: a script in the plugin's `ops/`
+returning `function(args)`, declared in `plugin.json` `ops` with `about` and
+a `params_schema` (that is its `describe_op` text and schema); a test; the
+guide. A core op is a documented `ShapeOp` variant and its arm in
+`src/shaping.rs` (the schema comes from the doc comments). Scripts get either
+through `map.shape`.
+
+**Where road code lives:** drawing is Luau in `builtin/city/lib/road/` —
+`network`, `axis` (over the generic `curve.*` natives), `junction`, `cross`
+surfaces and verges, `kerb`, `marks`, `dress` tunnels/piers/props, `lanes`
+lanes and signals. Authoring is Luau too: `builtin/city/ops/` and
+`lib/ops/net.luau`. The ops and the `roads` report (`reports/roads.luau`) read
+the network with the same `road/network` module, over the live map through
+`lib/ops/mapctx.luau`; the loops they call are the generic natives in
+`src/geom/`.
+
+**A road prop:** the kind in the `props` `propertyNames` of the road schema
+(`builtin/city/plugin.json`, for validation), its default spacing and
+placeholder in `builtin/city/lib/props.luau`, and the guide's list.
+
+**A style or layout:** write a [plugin](plugins.md) first. Add Rust
+only for a primitive a script cannot express.
+
+## Checking a change
+
+```sh
+cargo test --lib roads
+cargo test --lib generate
+```
+
+```sh
+cargo test
+```
+
+The full suite takes over ten minutes. Then run the three smoke tests in
+`tests/` against a release build. The tests parse the operations shown in
+`docs/` and run every example plugin, so a stale example fails.
+
+Any manual `mapper --mcp` run for testing must set `MAPPER_WINDOWS_DIR` and
+`FRIENDSLOP_DATA_DIR` to temporary folders, or it attaches to the user's open
+window.

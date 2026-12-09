@@ -174,7 +174,7 @@ const LOOKING: [&str; 4] = [
     "inspect_map",
     "describe_op",
     "list_materials",
-    "inspect_roads",
+    "plugin_report",
 ];
 
 struct Proxy {

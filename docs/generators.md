@@ -1,0 +1,130 @@
+# Generators: plugin-defined entity kinds (design and migration plan)
+
+Status: done. Mapper's core has no city types. Roads, road nodes, buildings,
+grounds and stunts are plugin kinds (`EntityKind::Custom`) of the built-in
+`city` plugin (`builtin/city`): its `plugin.json` declares each kind's schema,
+defaults, example and solidity, `validate.luau` checks what a schema cannot,
+its Luau generators build them and its Luau ops (`road`, `city_fill` and the
+rest) author them, using the same API a third-party plugin gets. The Rust
+they call for heavy loops is generic and lives in `src/geom/`.
+
+## Model
+
+- A **generator kind** is an entity kind a plugin declares in `plugin.json`:
+  `generators: [{script, kinds, per_entity, kind_docs, validate, exports}]`. Its
+  entities are stored as `{"type": "<id>", ...fields}`, the JSON the typed
+  city kinds used, so old maps keep loading.
+- `kind_docs.<kind>` is `{about, schema, example, solid}`. `about`, `schema`
+  and `example` are what `describe_op` says about the kind (its
+  `entity_kinds` list includes the built-in plugins' kinds). `schema` is a
+  JSON Schema object for the fields, in the subset `src/plugin/schema.rs`
+  checks (`type`, `properties`, `required`, `additionalProperties`,
+  `propertyNames`, `items`, `minItems`, `maxItems`, `enum`, `minimum`,
+  `maximum`, `exclusiveMinimum`, `exclusiveMaximum`, `oneOf`). Every entity
+  written (edits, loads, collaboration, `map.put`) is checked against it; when
+  an entity is read, every field it leaves out takes its `default`, all the way
+  down, so stored data is complete. `solid: true` puts what the kind builds in
+  the exported collision mesh.
+- `exports` is `[{file, data: [names]}]`: export writes `<map>.<file>` as a
+  JSON object of those `ctx.out.data` results (a missing one is `[]`), unless
+  the first is empty.
+- `validate` names a `.luau` file returning `function(kind, data)` that
+  returns what is wrong with an entity's fields, or nil. It runs after the
+  schema, sandboxed, with no map access, and its results are cached by the
+  data. The city plugin's checks lane counts, repeats, sweeps, furniture,
+  trees and corkscrew turns.
+- Core has one extra variant, `EntityKind::Custom { kind, data }`. Reading
+  falls back to it for any `type` the core does not know. Writing flattens
+  `data` next to `type`. Unknown kinds with no enabled plugin lower to nothing
+  and add a warning ("kind `road` needs plugin `city`").
+- `generate::lower`: for each enabled generator kind it calls the
+  plugin's `generate(ctx)` once per kind (a *group* generator, so roads see the
+  whole network). The result replaces the old built-in expansion:
+  meshes, models, lights, prefab placements, warnings, and named **outputs**.
+- Generators are pure: same project in, same entities out; seeded from IDs.
+  Results are cached process-wide (`src/generate/cache.rs`), keyed by the
+  script, the Terrain entities and the generator's own entities. A generator
+  declared `"per_entity": true` (its entities do not depend on each other, as
+  with buildings, grounds and stunts) runs and is cached once per entity, and
+  `ctx.entities` of its own kinds then yields only that entity. Other reads
+  (`ctx.get`, `ctx.entities` of other kinds) are recorded and checked before a
+  cached result is reused, so a repeat lowering costs a hash of the inputs.
+  Stale entities of one generator share one Luau state, so modules load once.
+
+## Luau API for generators
+
+Everything is plain data in and out. Vectors are `{x, y, z}` / `{x, z}`
+tables or arrays; the host copies, never aliases.
+
+| Area | Calls |
+| --- | --- |
+| Input | `ctx.entities(kind)`, `ctx.get(id)`, `ctx.args`, `ctx.seed(id)` |
+| Mesh | `draw.new()`, `d:triangle`, `d:quad`, `d:textured`, `d:floor(ring, y)`, `d:wall`, `d:weather(seed, amount, grain, clean)`, `d:emit(owner)` |
+| Geometry | `geo.triangulate(ring)`, `geo.area(ring)`, `geo.offset(line, d)`, `geo.fillet(a, corner, b, r)`, `geo.curve(points, radius, spiral)` (sampled axis), `geo.sweep(profile, path)` |
+| Place | `out.model{...}`, `out.light{...}`, `out.prefab{...}` |
+| Paint | `paint.sheet(material, recipe)` returning a generated material name |
+| Results | `out.warn(text)`, `out.data(name, value)` (lanes, signals, blocks...) |
+
+Heavy loops (curve sampling, offsetting, triangulation, ground height queries,
+the walk-grid flood) are Rust functions. Decisions are Luau.
+
+## Consumers of semantic outputs
+
+Export writes the files a generator declares in `exports` (the city's
+`lanes.json`, from `lanes` and `signals`) from `generate::lower_data`, and the
+`roads` report's lane count reads `["lanes"]`. The report is Luau
+(`builtin/city/reports/roads.luau`, declared in `reports`): it reads the road
+network with the same `road/network` module the generator draws with, through
+`lib/ops/mapctx.luau`, which presents the live map as a generator's `ctx`.
+`road_conform`, `road_route` and the report share it; none has a Rust copy of
+the network.
+
+## Plugin ops
+
+A plugin declares shaping ops in `plugin.json` (`ops: [{id, script, about,
+params_schema}]`). `ShapeOp` reads any `op` the core does not know as
+`ShapeOp::Custom {op, args}`; applying it finds the op in the built-in plugins,
+then in the plugins the project enables, checks `args` against
+`params_schema`, and runs the script (which returns `function(args)`) in the
+script sandbox with `map`, the op's `seed` and the natives below. What it
+changes through `map` becomes the op's edit. `describe_op` and the
+`shape_map` schema list the built-in plugins' ops from their declarations.
+
+The city ops live in `builtin/city/ops/` (`road`, `road_junction`,
+`road_interchange`, `road_route`, `road_conform`, `city_fill`, `river`,
+`building_interior`, `weathering`), sharing `lib/ops/net.luau` (drawing roads
+into the network, splitting, intersections). Natives every script gets are generic (`src/geom/`): `geo.*` (rings, paths,
+`geo.faces`), `curve.*` (alignments), `terrain.*` (`ground`,
+`route`, `level`, `carve`) and `grid.flood`; generators also get
+`stone.course`. The city plugin turns roads into their inputs: `road_conform`
+lists capsules under every road for `terrain.level`, `city_fill` the road edges
+for `geo.faces`.
+
+## Migration order (each step built and kept old maps working)
+
+1. Done. Host: `Custom` kind, manifest `kinds`, generator runtime,
+   `draw`/`geo` API, built-in `city` plugin embedded in the binary and always
+   enabled.
+2. Done. Port stunts, props, font, paint users.
+3. Done. Port buildings, facades, interiors, lots, ground fill.
+4. Done. Port roads: axis/curve, cross sections, junctions, kerbs, marks,
+   dress, lanes. Lanes and signals are outputs. The Rust lowering is deleted.
+5. Done. The authoring ops are Luau ops of the `city` plugin. The typed kinds
+   (`Road`, `RoadNode`, `Building`, `Ground`, `Stunt`, `GroundSurface`) and
+   `src/city` are gone: every city entity is `Custom`, validated by the
+   plugin's schemas and `validate.luau`, described by its `kind_docs`, and
+   picked in the editor and made solid in export through the generator
+   declarations. Prefab placement is core (`src/instance.rs`), as are
+   `lower` (`src/generate/lower.rs`), the `draw` builder
+   (`src/generate/draw.rs`) and procedural surfaces (`src/procedural.rs`).
+6. Done for the lead's checks: `cargo test --lib`, `--test docs`, the
+   desktop build and the stdio smoke. Open: the desktop inspector reading the
+   plugin's declared fields.
+
+## Risks
+
+- Luau speed on big networks: cache, and keep heavy loops in Rust.
+- Two renderers must still compute the same road surface (`surface.rs` and
+  `road.wesl`): the shader inputs ride along as per-material `Sheet` names.
+- Desktop code reads plugin kinds generically (`generate::handles`); an
+  inspector for their fields would read the declared schema.

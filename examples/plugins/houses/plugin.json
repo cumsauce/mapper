@@ -1,0 +1,23 @@
+{
+  "id": "houses",
+  "name": "Houses",
+  "version": "0.1.0",
+  "about": "Rows of walkable houses.",
+  "tools": [
+    {
+      "id": "terrace",
+      "name": "Terrace",
+      "about": "A row of joined houses with pitched roofs.",
+      "script": "terrace.luau",
+      "place": "toolbar",
+      "params": [
+        { "id": "at", "type": "point", "label": "Start", "default": [0, 0] },
+        { "id": "count", "type": "integer", "label": "Houses", "default": 4, "min": 1, "max": 20 },
+        { "id": "width", "type": "number", "label": "House width (m)", "default": 9, "min": 6, "max": 20 },
+        { "id": "depth", "type": "number", "label": "House depth (m)", "default": 12, "min": 8, "max": 24 },
+        { "id": "roof", "type": "choice", "label": "Roof", "default": "gable", "options": ["gable", "hip", "mansard"] },
+        { "id": "inside", "type": "boolean", "label": "Walkable inside", "default": true }
+      ]
+    }
+  ]
+}

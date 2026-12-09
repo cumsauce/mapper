@@ -1,8 +1,17 @@
 # Mapper agent guide
 
 Mapper is a standalone Bevy level editor with a stdio MCP interface. Maps use
-meters, Y up, and ground at y = 0. Start with [the current status](STATUS.md)
-for a handoff or [the MCP reference](docs/mcp.md) for tool calls and examples.
+meters, Y up, and ground at y = 0.
+
+| Read | When |
+| --- | --- |
+| [Status](STATUS.md) | Picking up work: what is done and open |
+| [MCP reference](docs/mcp.md) | Calling tools |
+| [City guide](docs/cities.md) | Roads, buildings, districts, water |
+| [Plugins](docs/plugins.md) | Installing, enabling and writing plugins |
+| [Scripting](docs/scripting.md) | The Luau API |
+| [Architecture](docs/architecture.md) | Changing the code |
+| [Terrain research](docs/terrain-research.md) | Deciding how terrain grows |
 
 ## Work on a map
 
@@ -11,7 +20,7 @@ for a handoff or [the MCP reference](docs/mcp.md) for tool calls and examples.
   headless. `mapper --mcp --join INVITE` edits a map shared from another
   machine. Treat invite files as credentials.
 - Call `inspect_map` first. Keep its `doc`, `heads`, and stable entity IDs.
-  Use `describe_op` to look up edit commands and entity kinds.
+  Use `describe_op` to look up edit commands, entity kinds and plugin ops.
 - Submit related changes together with `edit_map`. Pass the inspected heads
   as `base_heads` and supply a UUID as `operation_id`. A `put` sends the
   full authored entity. For an update, copy the inspected entity and change
@@ -24,6 +33,23 @@ for a handoff or [the MCP reference](docs/mcp.md) for tool calls and examples.
 
 ## Work on the editor
 
+- Read [the architecture notes](docs/architecture.md) before changing code.
+- Mapper stays general: provide native primitives, and put specific styles,
+  layouts and game rules in [scripts](docs/scripting.md). Make generators
+  produce plain data that a person, agent or script could write.
+- Mapper's core is agnostic of roads, buildings, grounds and stunts. They are
+  plugin kinds of the built-in `city` plugin (`builtin/city`: kind schemas
+  and examples in `plugin.json`, `validate.luau`, Luau generators and ops);
+  the Rust they need is generic (`src/geom/`: geometry, curves, terrain, grids,
+  stone courses). Do not add city
+  types, names or checks anywhere else in core; extend the plugin, or give
+  core a generic hook.
+- Keep it maintainable: update the guide, `describe_op` text and tests in the
+  same change as the behavior. A plugin op's `describe_op` text is its
+  `about` and `params_schema` in `plugin.json`, and a plugin kind's its
+  `kind_docs` there. One module has one job; when a file passes about
+  800 lines, split it by job before adding to it (`src/desktop.rs` is already
+  over and should only shrink).
 - The HTML designs are the source of truth for the editor's UI:
   `../modeler/design/mapper/index.html`, with shared components and tokens in
   `../modeler/design/index.html`. For a UI change, update the design first,
@@ -31,9 +57,6 @@ for a handoff or [the MCP reference](docs/mcp.md) for tool calls and examples.
   Preview them with the `design` configuration in `.claude/launch.json`.
 - Keep agent setup client-neutral. Put shared instructions in this file and
   the linked docs. See [README](README.md) for build and regression commands.
-- The authoritative edit types live in `src/lib.rs`, MCP in `src/mcp.rs`,
-  diagnostics in `src/diagnostics`, and native UI in `src/desktop.rs`.
-  Reuse the shared crates in the sibling Modeler repository.
 - After verifying a build on macOS, run
   `scripts/install-macos.sh <verified-binary>` and check the installed app.
   Update [STATUS.md](STATUS.md) with the evidence and any open work.

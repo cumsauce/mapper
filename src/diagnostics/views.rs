@@ -26,6 +26,59 @@ pub enum Camera {
     Perspective(PerspectiveCamera),
 }
 
+/// A plane that cuts the scene open: nothing past it is drawn, so a roof can
+/// come off to show the rooms below.
+#[derive(Debug, Clone, Copy)]
+pub struct Cut {
+    /// 0, 1 or 2 for x, y or z.
+    pub axis: usize,
+    pub at: f32,
+    /// Keep what lies below `at` along the axis, else what lies above it.
+    pub keep_below: bool,
+}
+
+impl Cut {
+    fn side(&self, p: [f32; 3]) -> f32 {
+        if self.keep_below {
+            self.at - p[self.axis]
+        } else {
+            p[self.axis] - self.at
+        }
+    }
+
+    /// The part of a triangle on the kept side, as whole triangles with the
+    /// extra per-corner values `extra` carried to the new corners.
+    fn clip<const N: usize>(
+        &self,
+        corners: [[f32; 3]; 3],
+        extra: [[f32; N]; 3],
+    ) -> Vec<([[f32; 3]; 3], [[f32; N]; 3])> {
+        let mut polygon: Vec<([f32; 3], [f32; N])> = corners.into_iter().zip(extra).collect();
+        let mut kept = Vec::with_capacity(4);
+        for i in 0..polygon.len() {
+            let (a, b) = (polygon[i], polygon[(i + 1) % polygon.len()]);
+            let (da, db) = (self.side(a.0), self.side(b.0));
+            if da >= 0. {
+                kept.push(a);
+            }
+            if (da >= 0.) != (db >= 0.) {
+                let t = da / (da - db);
+                kept.push((
+                    std::array::from_fn(|k| a.0[k] + (b.0[k] - a.0[k]) * t),
+                    std::array::from_fn(|k| a.1[k] + (b.1[k] - a.1[k]) * t),
+                ));
+            }
+        }
+        polygon = kept;
+        (1..polygon.len().saturating_sub(1))
+            .map(|i| {
+                let fan = [polygon[0], polygon[i], polygon[i + 1]];
+                (fan.map(|c| c.0), fan.map(|c| c.1))
+            })
+            .collect()
+    }
+}
+
 /// The light a view is drawn under.
 #[derive(Debug, Clone, Copy)]
 pub struct Lighting {
@@ -93,6 +146,7 @@ pub fn view<'a>(
     textures: Option<(&Project, &Path)>,
     // Draw linked models in their own colors instead of identifying ones.
     models: Option<(&Project, &Path)>,
+    cut: Option<Cut>,
 ) -> Result<(Vec<u8>, Vec<ViewColor<'a>>), String> {
     if !(64..=2048).contains(&width) || !(64..=2048).contains(&height) {
         return Err("width and height must be between 64 and 2048 pixels".into());
@@ -138,17 +192,19 @@ pub fn view<'a>(
             .unwrap_or_else(|| palette(id));
         for triangle in mesh.indices.chunks_exact(3) {
             let corner = [triangle[0], triangle[1], triangle[2]].map(|i| i as usize);
-            triangles.push(DiagnosticTriangle {
-                vertices: corner.map(|i| mesh.positions[i]),
-                color,
-            });
-            shaded.push(surface.clone().map(|surface| {
-                Shaded::new(
-                    corner.map(|i| mesh.positions[i]),
-                    corner.map(|i| uvs[i]),
-                    surface,
-                )
-            }));
+            let whole = [(corner.map(|i| mesh.positions[i]), corner.map(|i| uvs[i]))];
+            let pieces = match cut {
+                Some(cut) => cut.clip(whole[0].0, whole[0].1),
+                None => whole.into(),
+            };
+            for (vertices, uv) in pieces {
+                triangles.push(DiagnosticTriangle { vertices, color });
+                shaded.push(
+                    surface
+                        .clone()
+                        .map(|surface| Shaded::new(vertices, uv, surface)),
+                );
+            }
         }
         if !colors.iter().any(|c: &ViewColor| c.entity_id == *id) {
             colors.push(ViewColor {
@@ -187,14 +243,39 @@ pub fn view<'a>(
                 .unwrap_or_else(|| palette(surface.id)),
         };
         let start = triangles.len();
-        triangles.extend(
-            surface
+        let has_paint = !paint.is_empty();
+        if !has_paint {
+            for vertices in surface.triangles() {
+                match cut {
+                    Some(cut) => triangles.extend(
+                        cut.clip(vertices, [[]; 3])
+                            .into_iter()
+                            .map(|(vertices, _)| DiagnosticTriangle { vertices, color }),
+                    ),
+                    None => triangles.push(DiagnosticTriangle { vertices, color }),
+                }
+            }
+        } else {
+            // Painted triangles keep their own colors, so they are kept or
+            // dropped whole by their middle.
+            let kept: Vec<_> = surface
                 .triangles()
-                .map(|vertices| DiagnosticTriangle { vertices, color }),
-        );
-        if !paint.is_empty() {
-            painted.extend((start..).zip(paint));
-        } else if triangles.len() > start {
+                .zip(paint)
+                .filter(|(v, _)| {
+                    cut.is_none_or(|cut| {
+                        cut.side(std::array::from_fn(|k| (v[0][k] + v[1][k] + v[2][k]) / 3.)) >= 0.
+                    })
+                })
+                .collect();
+            for (vertices, _) in &kept {
+                triangles.push(DiagnosticTriangle {
+                    vertices: *vertices,
+                    color,
+                });
+            }
+            painted.extend((start..).zip(kept.into_iter().map(|(_, paint)| paint)));
+        }
+        if !has_paint && triangles.len() > start {
             colors.push(ViewColor {
                 entity_id: surface.id,
                 color,
@@ -364,6 +445,9 @@ fn flat(triangle: &DiagnosticTriangle, toward: Vector, lighting: &Lighting) -> [
 }
 
 fn hex_color(value: &str) -> Option<[u8; 4]> {
+    // Glowing and see-through colors show as their own color.
+    let value = value.strip_prefix("glow:").unwrap_or(value);
+    let value = if value.len() == 9 { &value[..7] } else { value };
     let text = value.strip_prefix('#')?;
     if text.len() != 6 || !text.is_ascii() {
         return None;
@@ -388,4 +472,46 @@ fn palette(id: &str) -> [u8; 4] {
         (hash ^ u32::from(byte)).wrapping_mul(16_777_619)
     });
     COLORS[hash as usize % COLORS.len()]
+}
+
+#[cfg(test)]
+mod cut_tests {
+    use super::*;
+
+    #[test]
+    fn a_cut_keeps_the_part_of_a_triangle_below_the_plane() {
+        let cut = Cut {
+            axis: 1,
+            at: 1.,
+            keep_below: true,
+        };
+        let wall = [[0., 0., 0.], [2., 0., 0.], [0., 2., 0.]];
+        let kept = cut.clip(wall, [[0.], [1.], [2.]]);
+        assert!(!kept.is_empty());
+        for (corners, _) in &kept {
+            assert!(corners.iter().all(|c| c[1] <= 1. + 1e-5));
+        }
+        let area: f32 = kept
+            .iter()
+            .map(|(c, _)| {
+                let (a, b) = (
+                    [c[1][0] - c[0][0], c[1][1] - c[0][1]],
+                    [c[2][0] - c[0][0], c[2][1] - c[0][1]],
+                );
+                (a[0] * b[1] - a[1] * b[0]).abs() / 2.
+            })
+            .sum();
+        // The triangle has area 2; the part under y = 1 has area 1.5.
+        assert!((area - 1.5).abs() < 1e-4, "{area}");
+        // Entirely above: nothing is left. Entirely below: unchanged.
+        assert!(
+            cut.clip([[0., 2., 0.], [1., 3., 0.], [0., 3., 1.]], [[]; 3])
+                .is_empty()
+        );
+        assert_eq!(
+            cut.clip([[0., 0., 0.], [1., 0., 0.], [0., 0., 1.]], [[]; 3])
+                .len(),
+            1
+        );
+    }
 }

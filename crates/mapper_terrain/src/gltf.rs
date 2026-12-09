@@ -200,8 +200,21 @@ pub(crate) fn apply_roads(
     mut materials: ResMut<Assets<RoadMaterial>>,
     // Roads share their materials' textures.
     mut shared: Local<std::collections::HashMap<u64, Handle<Image>>>,
+    // One material a look: meshes that match then draw together, and their
+    // textures are read once.
+    mut looks: Local<std::collections::HashMap<String, Handle<RoadMaterial>>>,
 ) {
     for (entity, waiting) in &pending {
+        let ids: Vec<_> = waiting.images.iter().map(Handle::id).collect();
+        let tiles: Vec<f32> = waiting.road.slots.iter().map(|s| s.tile_m).collect();
+        let key = format!("{:?}{ids:?}{tiles:?}", waiting.road.recipe);
+        if let Some(material) = looks.get(&key) {
+            commands
+                .entity(entity)
+                .remove::<(PendingRoad, MeshMaterial3d<StandardMaterial>)>()
+                .insert(MeshMaterial3d(material.clone()));
+            continue;
+        }
         let Some(pixels) = waiting
             .images
             .iter()
@@ -239,6 +252,7 @@ pub(crate) fn apply_roads(
             },
             extension,
         });
+        looks.insert(key, material.clone());
         commands
             .entity(entity)
             .remove::<(PendingRoad, MeshMaterial3d<StandardMaterial>)>()

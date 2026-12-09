@@ -1,0 +1,1988 @@
+{
+  "id": "city",
+  "name": "City",
+  "version": "0.1.0",
+  "about": "Roads, buildings, interiors, grounds and stunts, and the ops that author them.",
+  "generators": [
+    {
+      "script": "stunt.luau",
+      "per_entity": true,
+      "kinds": [
+        "stunt"
+      ],
+      "kind_docs": {
+        "stunt": {
+          "about": "A jump (kicker), loop, corkscrew or half_pipe, solid in a game. It starts at the entity's origin heading +Z; turn and move the entity to meet a road.",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "piece": {
+                "type": "object",
+                "description": "The piece, by `shape`: kicker, loop, corkscrew or half_pipe. Sizes are 0.5 to 500 m.",
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "shape": {
+                        "enum": [
+                          "kicker"
+                        ]
+                      },
+                      "width": {
+                        "type": "number",
+                        "minimum": 0.5,
+                        "maximum": 500
+                      },
+                      "length": {
+                        "type": "number",
+                        "minimum": 0.5,
+                        "maximum": 500
+                      },
+                      "height": {
+                        "type": "number",
+                        "minimum": 0.5,
+                        "maximum": 500,
+                        "description": "The lip's height."
+                      },
+                      "material": {
+                        "type": "string",
+                        "default": "#c8553d"
+                      },
+                      "trim": {
+                        "type": "string",
+                        "default": "#3b3d40"
+                      }
+                    },
+                    "required": [
+                      "shape",
+                      "width",
+                      "length",
+                      "height"
+                    ],
+                    "description": "A jump ramp curving up to a lip `height` high."
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "shape": {
+                        "enum": [
+                          "loop"
+                        ]
+                      },
+                      "width": {
+                        "type": "number",
+                        "minimum": 0.5,
+                        "maximum": 500
+                      },
+                      "radius": {
+                        "type": "number",
+                        "minimum": 0.5,
+                        "maximum": 500
+                      },
+                      "shift": {
+                        "type": [
+                          "number",
+                          "null"
+                        ],
+                        "minimum": -100,
+                        "maximum": 100,
+                        "description": "Meters it moves sideways; default width + 1.",
+                        "default": null
+                      },
+                      "material": {
+                        "type": "string",
+                        "default": "#c8553d"
+                      },
+                      "trim": {
+                        "type": "string",
+                        "default": "#3b3d40"
+                      }
+                    },
+                    "required": [
+                      "shape",
+                      "width",
+                      "radius"
+                    ],
+                    "description": "A vertical loop."
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "shape": {
+                        "enum": [
+                          "corkscrew"
+                        ]
+                      },
+                      "width": {
+                        "type": "number",
+                        "minimum": 0.5,
+                        "maximum": 500
+                      },
+                      "length": {
+                        "type": "number",
+                        "minimum": 0.5,
+                        "maximum": 500
+                      },
+                      "radius": {
+                        "type": "number",
+                        "minimum": 0.5,
+                        "maximum": 500,
+                        "description": "Of the axis above the entry."
+                      },
+                      "turns": {
+                        "type": "number",
+                        "minimum": -8,
+                        "maximum": 8,
+                        "description": "Turns either way, 0.25 to 8 in size."
+                      },
+                      "material": {
+                        "type": "string",
+                        "default": "#c8553d"
+                      },
+                      "trim": {
+                        "type": "string",
+                        "default": "#3b3d40"
+                      }
+                    },
+                    "required": [
+                      "shape",
+                      "width",
+                      "length",
+                      "radius",
+                      "turns"
+                    ],
+                    "description": "A barrel roll about an axis `radius` above the entry."
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "shape": {
+                        "enum": [
+                          "half_pipe"
+                        ]
+                      },
+                      "length": {
+                        "type": "number",
+                        "minimum": 0.5,
+                        "maximum": 500
+                      },
+                      "radius": {
+                        "type": "number",
+                        "minimum": 0.5,
+                        "maximum": 500
+                      },
+                      "flat": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 200,
+                        "description": "Floor between the walls."
+                      },
+                      "material": {
+                        "type": "string",
+                        "default": "#c8553d"
+                      },
+                      "trim": {
+                        "type": "string",
+                        "default": "#3b3d40"
+                      }
+                    },
+                    "required": [
+                      "shape",
+                      "length",
+                      "radius",
+                      "flat"
+                    ],
+                    "description": "Quarter circle walls of `radius` either side of a `flat` floor."
+                  }
+                ]
+              }
+            },
+            "required": [
+              "piece"
+            ]
+          },
+          "solid": true,
+          "example": {
+            "piece": {
+              "shape": "loop",
+              "width": 7,
+              "radius": 8
+            }
+          }
+        }
+      },
+      "validate": "validate.luau"
+    },
+    {
+      "script": "building.luau",
+      "per_entity": true,
+      "kinds": [
+        "building"
+      ],
+      "kind_docs": {
+        "building": {
+          "about": "A building generated from a footprint of local [x, z] corners (any simple polygon) at the transform's height. facade sets floors, floor and ground heights, window bay, window size, sill and recess, shopfront, parapet, materials and window_prefab, a group placed in each upper window, roof_shape (flat, gable, hip on four-cornered footprints) and roof_height, lit (share of glowing windows), clutter (rooftop plant), awning color, slots (groups placed at door, ground_bay, balcony, cornice, roof; {prefab, every, floors}), setbacks ({floor, inset} where upper floors step back), bands ({from, to, wall, window_width, window_height, sill} for floor ranges) and pilasters (pier width). roof_shape mansard fits any footprint. The longest wall gets a door. `interior: {}` makes a rectangular building walkable (corridor, rooms, stair, floors, lights); interior.plans replaces the layout, by floor from the ground, the last repeating: walls {from, to, doors (meters along from `from`)}, stairs (near-left corners; 2.6 m wide, running +v) and rooms (points that must be reachable), in [u, v] meters, u along the front wall from its left seen from outside and v inward. interior.handrails adds rails along stairs and floor openings, and interior.furniture places placeholder boxes against room walls without blocking doors, stairs or routes (both default off). The shaping op building_interior writes the built-in layout out for editing. Places that cannot be walked to are warned about.",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "footprint": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 2,
+                  "maxItems": 2
+                },
+                "minItems": 3,
+                "maxItems": 200,
+                "description": "Local `[x, z]` corners, any simple polygon."
+              },
+              "facade": {
+                "type": "object",
+                "properties": {
+                  "floors": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100,
+                    "default": 4
+                  },
+                  "floor_height": {
+                    "type": "number",
+                    "minimum": 2,
+                    "maximum": 20,
+                    "default": 3.2
+                  },
+                  "ground_height": {
+                    "type": "number",
+                    "minimum": 2,
+                    "maximum": 20,
+                    "default": 4
+                  },
+                  "bay": {
+                    "type": "number",
+                    "minimum": 0.8,
+                    "maximum": 50,
+                    "description": "Wanted width of one window bay.",
+                    "default": 3
+                  },
+                  "window_width": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 20,
+                    "default": 1.4
+                  },
+                  "window_height": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 20,
+                    "default": 1.7
+                  },
+                  "sill": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 20,
+                    "description": "Window sill above its floor.",
+                    "default": 0.9
+                  },
+                  "recess": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 2,
+                    "description": "How far windows sit behind the wall.",
+                    "default": 0.2
+                  },
+                  "shopfront": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Wide shop windows on the ground floor."
+                  },
+                  "parapet": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 10,
+                    "description": "Wall above the roof.",
+                    "default": 0.8
+                  },
+                  "wall": {
+                    "type": "string",
+                    "default": "#b8a28c"
+                  },
+                  "ground": {
+                    "type": "string",
+                    "default": "#7d746b"
+                  },
+                  "trim": {
+                    "type": "string",
+                    "default": "#d8d2c6"
+                  },
+                  "glass": {
+                    "type": "string",
+                    "default": "#35495c"
+                  },
+                  "door": {
+                    "type": "string",
+                    "default": "#4a3328"
+                  },
+                  "roof": {
+                    "type": "string",
+                    "default": "#55524d"
+                  },
+                  "window_prefab": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "A group placed in each upper window opening instead of flat glass, +Z out, pivot at the middle of the sill.",
+                    "default": null
+                  },
+                  "weather": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1,
+                    "description": "Grime and rain streaks.",
+                    "default": 0.35
+                  },
+                  "roof_shape": {
+                    "enum": [
+                      "flat",
+                      "gable",
+                      "hip",
+                      "mansard"
+                    ],
+                    "description": "Gable and hip need a four-cornered footprint; mansard fits any.",
+                    "default": "flat"
+                  },
+                  "roof_height": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 20,
+                    "description": "Ridge above the eaves of a pitched roof.",
+                    "default": 2
+                  },
+                  "lit": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1,
+                    "description": "Share of windows glowing, for night.",
+                    "default": 0
+                  },
+                  "clutter": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Plant and vents on a flat roof."
+                  },
+                  "awning": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "Color of awnings over the ground floor.",
+                    "default": null
+                  },
+                  "slots": {
+                    "type": "object",
+                    "propertyNames": {
+                      "enum": [
+                        "door",
+                        "ground_bay",
+                        "balcony",
+                        "cornice",
+                        "roof"
+                      ]
+                    },
+                    "additionalProperties": {
+                      "type": "object",
+                      "properties": {
+                        "prefab": {
+                          "type": "string",
+                          "default": ""
+                        },
+                        "every": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "description": "Only every nth bay; 0 and 1 mean all.",
+                          "default": 0
+                        },
+                        "floors": {
+                          "type": [
+                            "array",
+                            "null"
+                          ],
+                          "items": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "minItems": 2,
+                          "maxItems": 2,
+                          "description": "Only these floors, first and last, counting the ground as 0.",
+                          "default": null
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "default": {},
+                    "description": "Groups placed on the building by slot: door, ground_bay, balcony, cornice (one a bay) and roof; +Z out, origin at the bottom middle."
+                  },
+                  "setbacks": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "floor": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "description": "The first floor that stands back.",
+                          "default": 0
+                        },
+                        "inset": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 100,
+                          "description": "Meters further in than the floor below.",
+                          "default": 0
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "maxItems": 20,
+                    "description": "Floors from which the walls step back.",
+                    "default": []
+                  },
+                  "bands": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "from": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "description": "First floor, counting the ground as 0.",
+                          "default": 0
+                        },
+                        "to": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
+                          "minimum": 0,
+                          "description": "Last floor; omit to run to the top.",
+                          "default": null
+                        },
+                        "wall": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "default": null
+                        },
+                        "window_width": {
+                          "type": [
+                            "number",
+                            "null"
+                          ],
+                          "minimum": 0,
+                          "maximum": 20,
+                          "default": null
+                        },
+                        "window_height": {
+                          "type": [
+                            "number",
+                            "null"
+                          ],
+                          "minimum": 0,
+                          "maximum": 20,
+                          "default": null
+                        },
+                        "sill": {
+                          "type": [
+                            "number",
+                            "null"
+                          ],
+                          "minimum": 0,
+                          "maximum": 20,
+                          "default": null
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "maxItems": 20,
+                    "description": "Floor ranges that differ from the rest; later ones win.",
+                    "default": []
+                  },
+                  "pilasters": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 2,
+                    "description": "Width of the piers standing out between bays, 0 for none.",
+                    "default": 0
+                  }
+                },
+                "additionalProperties": false,
+                "default": {}
+              },
+              "interior": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "plans": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "walls": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "from": {
+                                "type": "array",
+                                "items": {
+                                  "type": "number",
+                                  "exclusiveMinimum": -10000,
+                                  "exclusiveMaximum": 10000
+                                },
+                                "minItems": 2,
+                                "maxItems": 2,
+                                "default": [
+                                  0,
+                                  0
+                                ]
+                              },
+                              "to": {
+                                "type": "array",
+                                "items": {
+                                  "type": "number",
+                                  "exclusiveMinimum": -10000,
+                                  "exclusiveMaximum": 10000
+                                },
+                                "minItems": 2,
+                                "maxItems": 2,
+                                "default": [
+                                  0,
+                                  0
+                                ]
+                              },
+                              "doors": {
+                                "type": "array",
+                                "items": {
+                                  "type": "number"
+                                },
+                                "maxItems": 32,
+                                "description": "Doorway centres, in meters from `from`.",
+                                "default": []
+                              }
+                            },
+                            "additionalProperties": false
+                          },
+                          "maxItems": 200,
+                          "default": []
+                        },
+                        "stairs": {
+                          "type": "array",
+                          "items": {
+                            "type": "array",
+                            "items": {
+                              "type": "number",
+                              "exclusiveMinimum": -10000,
+                              "exclusiveMaximum": 10000
+                            },
+                            "minItems": 2,
+                            "maxItems": 2
+                          },
+                          "maxItems": 8,
+                          "description": "Near-left corner of each stair up to the next floor: 2.6 m wide, running towards +v, entered and left at its near end.",
+                          "default": []
+                        },
+                        "rooms": {
+                          "type": "array",
+                          "items": {
+                            "type": "array",
+                            "items": {
+                              "type": "number",
+                              "exclusiveMinimum": -10000,
+                              "exclusiveMaximum": 10000
+                            },
+                            "minItems": 2,
+                            "maxItems": 2
+                          },
+                          "maxItems": 200,
+                          "description": "A point inside each room that must be reachable.",
+                          "default": []
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "maxItems": 100,
+                    "description": "By floor from the ground; the last one repeats upwards. None means the built-in layout.",
+                    "default": []
+                  },
+                  "handrails": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Handrails along the open sides of the stairs and the openings they leave in the floors."
+                  },
+                  "furniture": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Placeholder furniture against the walls of rooms big enough for it, never blocking a doorway, stair or route."
+                  }
+                },
+                "additionalProperties": false,
+                "description": "Makes it hollow and walkable; `{}` uses the built-in layout. Positions are `[u, v]` meters: u along the front wall from its left end seen from outside, v into the building."
+              }
+            },
+            "required": [
+              "footprint"
+            ]
+          },
+          "solid": true,
+          "example": {
+            "footprint": [
+              [
+                -8,
+                -6
+              ],
+              [
+                8,
+                -6
+              ],
+              [
+                8,
+                6
+              ],
+              [
+                -8,
+                6
+              ]
+            ]
+          }
+        }
+      },
+      "validate": "validate.luau"
+    },
+    {
+      "script": "lot.luau",
+      "per_entity": true,
+      "kinds": [
+        "ground"
+      ],
+      "kind_docs": {
+        "ground": {
+          "about": "Open ground inside an outline of local [x, y, z] corners: surface paving, asphalt, parking (painted bays), grass, dirt, gravel or water. fence is a height, trees the spacing of scattered trees, cars the share of parking bays filled. props gives `tree` and `parked_car` models as in a road profile; without them placeholders are used and reported. city_fill writes these.",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "outline": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 3,
+                  "maxItems": 3
+                },
+                "minItems": 3,
+                "maxItems": 2000,
+                "description": "Local `[x, y, z]` corners."
+              },
+              "surface": {
+                "enum": [
+                  "paving",
+                  "asphalt",
+                  "parking",
+                  "grass",
+                  "dirt",
+                  "gravel",
+                  "water"
+                ],
+                "description": "Parking paints bays.",
+                "default": "paving"
+              },
+              "fence": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 10,
+                "description": "Height of a fence round it, 0 for none.",
+                "default": 0
+              },
+              "trees": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100,
+                "description": "Meters between scattered trees: 0 for none, else 2 to 100.",
+                "default": 0
+              },
+              "cars": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1,
+                "description": "Share of parking bays holding a car.",
+                "default": 0
+              },
+              "props": {
+                "type": "object",
+                "description": "Models for `tree` and `parked_car`, as in a road profile.",
+                "additionalProperties": {
+                  "type": "object",
+                  "properties": {
+                    "prefab": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "A group in the map to copy. Its origin sits on the ground with +Z toward the road; a barrier runs along X, a pier column is 1 m tall.",
+                      "default": null
+                    },
+                    "asset": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "Or a linked glTF, made the same way.",
+                      "default": null
+                    },
+                    "spacing": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "minimum": 0.5,
+                      "maximum": 1000,
+                      "description": "Meters between copies.",
+                      "default": null
+                    },
+                    "along": {
+                      "type": [
+                        "array",
+                        "null"
+                      ],
+                      "items": {
+                        "type": "number"
+                      },
+                      "minItems": 2,
+                      "maxItems": 2,
+                      "description": "Only between these meters along the road.",
+                      "default": null
+                    },
+                    "off": {
+                      "type": "boolean",
+                      "default": false,
+                      "description": "Leave this kind out."
+                    }
+                  },
+                  "additionalProperties": false,
+                  "description": "What to put in one of a road's prop slots."
+                }
+              }
+            },
+            "required": [
+              "outline"
+            ]
+          },
+          "solid": false,
+          "example": {
+            "outline": [
+              [
+                -8,
+                0.1,
+                -6
+              ],
+              [
+                8,
+                0.1,
+                -6
+              ],
+              [
+                8,
+                0.1,
+                6
+              ],
+              [
+                -8,
+                0.1,
+                6
+              ]
+            ],
+            "surface": "parking",
+            "cars": 0.5
+          }
+        }
+      },
+      "validate": "validate.luau"
+    },
+    {
+      "script": "roads.luau",
+      "exports": [
+        {
+          "file": "lanes.json",
+          "data": [
+            "lanes",
+            "signals"
+          ]
+        }
+      ],
+      "kinds": [
+        "road",
+        "road_node"
+      ],
+      "kind_docs": {
+        "road": {
+          "about": "A road between two road_node entities. Prefer shape_map road, which makes the nodes and splits crossings. via are the points where the straights would meet; each becomes a clothoid, arc, clothoid curve and sets the height there. profile sets lanes (traffic keeps right), parking, bike, median, sidewalk, curb, corner_radius, markings and materials. profile.turn_lane adds turn lanes. merge makes it a one-way ramp into another road's side. furniture repeats a prefab group or glTF along either side. profile.layers and profile.sweeps make any other kind of road; profile.props gives lamps, barriers, piers and the rest their models. plugin_report roads reports curves, grades, lanes and the blocks enclosed.",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string",
+                "description": "A road_node ID."
+              },
+              "to": {
+                "type": "string",
+                "description": "A road_node ID, or for a merge the road joined."
+              },
+              "via": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 3,
+                  "maxItems": 3
+                },
+                "maxItems": 200,
+                "description": "World points of intersection of the straights, in order. The axis rounds each and takes its height.",
+                "default": []
+              },
+              "profile": {
+                "type": "object",
+                "properties": {
+                  "lanes_forward": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Lanes from `from` to `to`, on the right (traffic keeps right). With lanes_back, 1 to 12.",
+                    "default": 1
+                  },
+                  "lanes_back": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "default": 1
+                  },
+                  "lane_width": {
+                    "type": "number",
+                    "minimum": 1,
+                    "maximum": 10,
+                    "default": 3.2
+                  },
+                  "parking": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 50,
+                    "description": "Parking lane on each side.",
+                    "default": 0
+                  },
+                  "bike": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 50,
+                    "description": "Bike lane on each side.",
+                    "default": 0
+                  },
+                  "median": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 50,
+                    "description": "Raised median between the directions.",
+                    "default": 0
+                  },
+                  "sidewalk": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 50,
+                    "description": "Sidewalk on each side.",
+                    "default": 2.5
+                  },
+                  "curb_height": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 50,
+                    "default": 0.15
+                  },
+                  "corner_radius": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 50,
+                    "description": "Curb radius at intersection corners.",
+                    "default": 5
+                  },
+                  "round_back_corners": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Round the back of the sidewalk at corners too, for parks and open ground."
+                  },
+                  "dressing": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Lamps, signs and street furniture where this kind of road has them."
+                  },
+                  "lamp_light": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1000000.0,
+                    "description": "Brightness of each street lamp's light in lumens; 0 for none.",
+                    "default": 8000
+                  },
+                  "props": {
+                    "type": "object",
+                    "description": "Models and spacing by prop kind; `bus_stop`, `parked_car`, `cone` and `roadwork` appear only when listed.",
+                    "additionalProperties": {
+                      "type": "object",
+                      "properties": {
+                        "prefab": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "A group in the map to copy. Its origin sits on the ground with +Z toward the road; a barrier runs along X, a pier column is 1 m tall.",
+                          "default": null
+                        },
+                        "asset": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "Or a linked glTF, made the same way.",
+                          "default": null
+                        },
+                        "spacing": {
+                          "type": [
+                            "number",
+                            "null"
+                          ],
+                          "minimum": 0.5,
+                          "maximum": 1000,
+                          "description": "Meters between copies.",
+                          "default": null
+                        },
+                        "along": {
+                          "type": [
+                            "array",
+                            "null"
+                          ],
+                          "items": {
+                            "type": "number"
+                          },
+                          "minItems": 2,
+                          "maxItems": 2,
+                          "description": "Only between these meters along the road.",
+                          "default": null
+                        },
+                        "off": {
+                          "type": "boolean",
+                          "default": false,
+                          "description": "Leave this kind out."
+                        }
+                      },
+                      "additionalProperties": false,
+                      "description": "What to put in one of a road's prop slots."
+                    },
+                    "propertyNames": {
+                      "enum": [
+                        "exit_sign",
+                        "crash_cushion",
+                        "bollard",
+                        "ped_signal",
+                        "yield_sign",
+                        "utility_pole",
+                        "parked_car",
+                        "cone",
+                        "roadwork",
+                        "lamp",
+                        "tree",
+                        "bench",
+                        "bin",
+                        "hydrant",
+                        "speed_sign",
+                        "bus_stop",
+                        "barrier",
+                        "pier_column",
+                        "pier_cap"
+                      ]
+                    },
+                    "default": {}
+                  },
+                  "markings": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Lane lines, stop lines and crosswalks."
+                  },
+                  "turn_lane": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 200,
+                    "description": "Length of a turn lane before each intersection: left turns from a median of 2.5 m or more, else right turns from parking.",
+                    "default": 0
+                  },
+                  "shoulder": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 50,
+                    "description": "Soft verge that sinks into the ground. For dirt roads.",
+                    "default": 0
+                  },
+                  "ruts": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1,
+                    "description": "Wheel tracks worn into each lane.",
+                    "default": 0
+                  },
+                  "grain": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1,
+                    "description": "Mottling of the surface.",
+                    "default": 0
+                  },
+                  "wear": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1,
+                    "description": "How faded and chipped the paint is.",
+                    "default": 0
+                  },
+                  "weather": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1,
+                    "description": "Age of the surfaces: stains, tyre marks, cracks, repairs, dust and faded paint.",
+                    "default": 0.4
+                  },
+                  "traffic_marks": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Whether lanes collect tyre marks and oil."
+                  },
+                  "layers": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "shape": {
+                          "enum": [
+                            "rect",
+                            "ellipse",
+                            "triangle"
+                          ],
+                          "default": "rect"
+                        },
+                        "from": {
+                          "enum": [
+                            "center",
+                            "left",
+                            "right"
+                          ],
+                          "description": "Where `across` is measured from: the middle (positive to the right) or an edge (positive inwards).",
+                          "default": "center"
+                        },
+                        "across": {
+                          "type": [
+                            "array",
+                            "null"
+                          ],
+                          "items": {
+                            "type": "number"
+                          },
+                          "minItems": 2,
+                          "maxItems": 2,
+                          "description": "Meters across. Default the whole width.",
+                          "default": null
+                        },
+                        "along": {
+                          "type": [
+                            "array",
+                            "null"
+                          ],
+                          "items": {
+                            "type": "number"
+                          },
+                          "minItems": 2,
+                          "maxItems": 2,
+                          "description": "Meters along, negative counting back from the far end. Default whole.",
+                          "default": null
+                        },
+                        "points": {
+                          "type": [
+                            "array",
+                            "null"
+                          ],
+                          "items": {
+                            "type": "array",
+                            "items": {
+                              "type": "number"
+                            },
+                            "minItems": 2,
+                            "maxItems": 2
+                          },
+                          "minItems": 3,
+                          "maxItems": 3,
+                          "description": "A triangle's `[across, along]` corners.",
+                          "default": null
+                        },
+                        "every_along": {
+                          "type": [
+                            "array",
+                            "null"
+                          ],
+                          "items": {
+                            "type": "number"
+                          },
+                          "minItems": 2,
+                          "maxItems": 2,
+                          "description": "`[period, length]` to repeat along: period 0.05 to 1000, length over 0 and at most the period.",
+                          "default": null
+                        },
+                        "every_across": {
+                          "type": [
+                            "array",
+                            "null"
+                          ],
+                          "items": {
+                            "type": "number"
+                          },
+                          "minItems": 2,
+                          "maxItems": 2,
+                          "description": "`[period, width]` to repeat across, as every_along.",
+                          "default": null
+                        },
+                        "slant": {
+                          "type": "number",
+                          "description": "Meters the across repeat shifts per meter along, for hatching.",
+                          "default": 0
+                        },
+                        "color": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "`#RRGGBB` painted on.",
+                          "default": null
+                        },
+                        "opacity": {
+                          "type": "number",
+                          "default": 1
+                        },
+                        "material": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "`#RRGGBB` or `mat:NAME` laid here. A road holds four materials.",
+                          "default": null
+                        },
+                        "height": {
+                          "type": "number",
+                          "description": "Meters raised, or sunk if negative, in shading only.",
+                          "default": 0
+                        },
+                        "roughness": {
+                          "type": [
+                            "number",
+                            "null"
+                          ],
+                          "default": null
+                        },
+                        "metallic": {
+                          "type": "number",
+                          "default": 0
+                        },
+                        "wears": {
+                          "type": "boolean",
+                          "default": true,
+                          "description": "Whether weathering wears it like paint."
+                        }
+                      },
+                      "additionalProperties": false,
+                      "description": "Something laid over a road's surface. Later layers cover earlier."
+                    },
+                    "maxItems": 64,
+                    "description": "Anything else laid over the surface: paint, patches, kerbs, symbols, studs, cobbles.",
+                    "default": []
+                  },
+                  "sweeps": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "across": {
+                          "type": "number",
+                          "minimum": -100,
+                          "maximum": 100,
+                          "description": "Its middle, in meters right of the road's.",
+                          "default": 0
+                        },
+                        "width": {
+                          "type": "number",
+                          "minimum": 0.01,
+                          "maximum": 50,
+                          "default": 0.3
+                        },
+                        "height": {
+                          "type": "number",
+                          "maximum": 50,
+                          "description": "Top above the road surface; above `bottom`.",
+                          "default": 0.8
+                        },
+                        "bottom": {
+                          "type": "number",
+                          "minimum": -5,
+                          "maximum": 50,
+                          "default": 0
+                        },
+                        "material": {
+                          "type": "string",
+                          "default": "#9a9a94"
+                        },
+                        "every": {
+                          "type": [
+                            "array",
+                            "null"
+                          ],
+                          "items": {
+                            "type": "number"
+                          },
+                          "minItems": 2,
+                          "maxItems": 2,
+                          "description": "`[period, length]` to break it into pieces: period 0.2 to 1000, length over 0 and at most the period.",
+                          "default": null
+                        }
+                      },
+                      "additionalProperties": false,
+                      "description": "A box section run along a road, solid in a game."
+                    },
+                    "maxItems": 32,
+                    "description": "Shapes run along the road: barriers, rails, sleepers, raised kerbs.",
+                    "default": []
+                  },
+                  "bank": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 60,
+                    "description": "Most the road tilts into its curves, in degrees. Level at its ends.",
+                    "default": 0
+                  },
+                  "signal_prefab": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "Prefab group to stand at each signalled approach instead of the plain signal, built facing +Z."
+                  },
+                  "sign_prefab": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "Likewise for stop signs."
+                  },
+                  "asphalt": {
+                    "type": "string",
+                    "default": "#3b3d40"
+                  },
+                  "paving": {
+                    "type": "string",
+                    "default": "#a9a79f"
+                  },
+                  "curb": {
+                    "type": "string",
+                    "default": "#8d8b85"
+                  },
+                  "white": {
+                    "type": "string",
+                    "default": "#e6e6de"
+                  },
+                  "yellow": {
+                    "type": "string",
+                    "default": "#d9a933"
+                  }
+                },
+                "additionalProperties": false,
+                "description": "A road's cross section, symmetric about its axis, from a preset with shape_map road."
+              },
+              "radius": {
+                "type": "number",
+                "minimum": 0.5,
+                "maximum": 10000,
+                "description": "Curve radius wanted at each point."
+              },
+              "spiral": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 500,
+                "description": "Length of the clothoid easing into and out of each curve.",
+                "default": 0
+              },
+              "furniture": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "prefab": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "The group to repeat. Give this or `asset`.",
+                      "default": null
+                    },
+                    "asset": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "A project-relative glTF to repeat.",
+                      "default": null
+                    },
+                    "pivot": {
+                      "type": [
+                        "array",
+                        "null"
+                      ],
+                      "items": {
+                        "type": "number"
+                      },
+                      "minItems": 3,
+                      "maxItems": 3,
+                      "description": "The prefab's origin; the bottom center of its group when absent.",
+                      "default": null
+                    },
+                    "spacing": {
+                      "type": "number",
+                      "minimum": 0.5,
+                      "description": "Meters between copies."
+                    },
+                    "offset": {
+                      "type": "number",
+                      "description": "Meters outward from the curb.",
+                      "default": 0
+                    },
+                    "side": {
+                      "enum": [
+                        "left",
+                        "right",
+                        "both"
+                      ],
+                      "default": "both"
+                    },
+                    "yaw": {
+                      "type": "number",
+                      "description": "Extra turn in radians; at 0 local +Z faces the road.",
+                      "default": 0
+                    }
+                  },
+                  "required": [
+                    "spacing"
+                  ],
+                  "additionalProperties": false,
+                  "description": "Something repeated along a road: a prefab or a model, facing the road."
+                },
+                "description": "Prefabs or models repeated along the road."
+              },
+              "merge": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "at": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "description": "World point on or beside the road joined."
+                  },
+                  "exit": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Traffic leaves the main road here, rather than joining it."
+                  },
+                  "lane": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1000,
+                    "description": "Length of the lane alongside the main road."
+                  },
+                  "taper": {
+                    "type": "number",
+                    "minimum": 1,
+                    "maximum": 500,
+                    "description": "Length over which that lane narrows away."
+                  },
+                  "leaves": {
+                    "type": [
+                      "array",
+                      "null"
+                    ],
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "description": "For a ramp between two roads: a point beside the road it leaves, which the ramp's `from` then names."
+                  }
+                },
+                "required": [
+                  "at",
+                  "lane",
+                  "taper"
+                ],
+                "additionalProperties": false,
+                "description": "Makes this a one-way ramp from `from` into the side of another road; `to` then names that road."
+              }
+            },
+            "required": [
+              "from",
+              "to",
+              "profile",
+              "radius"
+            ]
+          },
+          "solid": true,
+          "example": {
+            "from": "node-a",
+            "to": "node-b",
+            "via": [
+              [
+                40,
+                0,
+                10
+              ]
+            ],
+            "profile": {
+              "parking": 2.2
+            },
+            "radius": 30,
+            "spiral": 12
+          }
+        },
+        "road_node": {
+          "about": "An intersection or road end at the transform's position. Move it to move the roads that use it. control is none, signals, stop or roundabout (island_radius sets its size). Normally made by shape_map road; set control with road_junction.",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "corner_radius": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 50,
+                "description": "Curb radius here, in place of the roads' own.",
+                "default": null
+              },
+              "control": {
+                "enum": [
+                  "none",
+                  "signals",
+                  "stop",
+                  "roundabout"
+                ],
+                "description": "How the intersection is governed.",
+                "default": "none"
+              },
+              "island_radius": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 2,
+                "maximum": 100,
+                "description": "Radius of a roundabout's central island. Default 8.",
+                "default": null
+              }
+            }
+          },
+          "solid": true,
+          "example": {
+            "control": "signals"
+          }
+        }
+      },
+      "validate": "validate.luau"
+    }
+  ],
+  "reports": [
+    {
+      "id": "roads",
+      "script": "reports/roads.luau",
+      "about": "Each road's length, width, tightest curve and steepest grade, the intersections, the blocks the roads enclose (whose corners can be building footprints), the lane count and warnings."
+    }
+  ],
+  "ops": [
+    {
+      "id": "road",
+      "script": "ops/road.luau",
+      "about": "Add a road through world points, joining the roads and intersections it crosses or ends on. Curves round the middle points.",
+      "params_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "points": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 3,
+              "maxItems": 3
+            }
+          },
+          "preset": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`alley`, `street` (default), `avenue`, `boulevard` or `highway`."
+          },
+          "profile": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Road profile fields to change from the preset."
+          },
+          "radius": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Curve radius at the middle points. Default 30."
+          },
+          "spiral": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Clothoid length easing each curve. Default 12."
+          },
+          "furniture": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "Something repeated along a road: a prefab or a model, facing the road.",
+              "required": [
+                "spacing"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "prefab": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The group to repeat. Give this or `asset`."
+                },
+                "asset": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "A project-relative glTF to repeat."
+                },
+                "pivot": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 3,
+                  "maxItems": 3,
+                  "description": "The prefab's origin; the bottom center of its group when absent."
+                },
+                "spacing": {
+                  "type": "number",
+                  "description": "Meters between copies."
+                },
+                "offset": {
+                  "type": "number",
+                  "description": "Meters outward from the curb."
+                },
+                "side": {
+                  "enum": [
+                    "left",
+                    "right",
+                    "both"
+                  ]
+                },
+                "yaw": {
+                  "type": "number",
+                  "description": "Extra turn in radians; at 0 local +Z faces the road."
+                }
+              }
+            }
+          },
+          "snap": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Join what lies this many meters away. Default 3."
+          },
+          "drape": {
+            "type": "boolean",
+            "description": "Take the points' heights from the terrain."
+          },
+          "max_grade": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Steepest rise over run between points, cutting crests and filling dips to hold it. Omit to follow the ground however steep."
+          }
+        },
+        "required": [
+          "id",
+          "points"
+        ]
+      }
+    },
+    {
+      "id": "road_junction",
+      "script": "ops/road_junction.luau",
+      "about": "Set how an intersection is governed.",
+      "params_schema": {
+        "type": "object",
+        "properties": {
+          "node": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A road_node ID, or give `at`."
+          },
+          "at": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "World `[x, z]` nearest the intersection."
+          },
+          "control": {
+            "enum": [
+              "none",
+              "signals",
+              "stop",
+              "roundabout"
+            ],
+            "description": "How an intersection is governed."
+          },
+          "island_radius": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "corner_radius": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "control"
+        ]
+      }
+    },
+    {
+      "id": "road_interchange",
+      "script": "ops/road_interchange.luau",
+      "about": "An interchange where `cross` passes over or under `highway`.",
+      "params_schema": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`diamond` (default), with intersections on `cross`, or `cloverleaf`, joining two highways without any."
+          },
+          "loop_radius": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "A cloverleaf's loop radius. Default 45."
+          },
+          "id": {
+            "type": "string"
+          },
+          "highway": {
+            "type": "string"
+          },
+          "cross": {
+            "type": "string"
+          },
+          "reach": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Meters along the highway from the crossing to each ramp's merge."
+          },
+          "spread": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Meters along the cross road to where the ramps meet it."
+          }
+        },
+        "required": [
+          "id",
+          "highway",
+          "cross"
+        ]
+      }
+    },
+    {
+      "id": "road_route",
+      "script": "ops/road_route.luau",
+      "about": "Find a way over a terrain that keeps the grade down, and build it.",
+      "params_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "terrain": {
+            "type": "string"
+          },
+          "from": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "World `[x, z]`."
+          },
+          "to": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "preset": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "max_grade": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Steepest rise over run. Default 0.1."
+          },
+          "water": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Ground below this height is water to go around."
+          }
+        },
+        "required": [
+          "id",
+          "terrain",
+          "from",
+          "to"
+        ]
+      }
+    },
+    {
+      "id": "road_conform",
+      "script": "ops/road_conform.luau",
+      "about": "Level a terrain under the roads, easing back over `margin` meters.",
+      "params_schema": {
+        "type": "object",
+        "properties": {
+          "terrain": {
+            "type": "string"
+          },
+          "margin": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "terrain"
+        ]
+      }
+    },
+    {
+      "id": "city_fill",
+      "script": "ops/city_fill.luau",
+      "about": "Fill the blocks between roads with lots, buildings and open ground. Running it again with the same `id` replaces what it made.",
+      "params_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The group everything is put in."
+          },
+          "district": {
+            "enum": [
+              "downtown",
+              "midtown",
+              "houses",
+              "industrial",
+              "park",
+              "parking"
+            ]
+          },
+          "near": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "Only the block holding this `[x, z]`."
+          },
+          "within": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "number"
+            },
+            "minItems": 4,
+            "maxItems": 4,
+            "description": "Only blocks centred in `[min x, min z, max x, max z]`."
+          },
+          "seed": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "lit": {
+            "type": "number",
+            "description": "Share of windows lit, for a night map."
+          }
+        },
+        "required": [
+          "id",
+          "district"
+        ]
+      }
+    },
+    {
+      "id": "river",
+      "script": "ops/river.luau",
+      "about": "Cut a river through a terrain and fill it with water. Point heights are the water's surface; roads drawn above it get bridges.",
+      "params_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The water's entity ID."
+          },
+          "terrain": {
+            "type": "string"
+          },
+          "points": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 3,
+              "maxItems": 3
+            }
+          },
+          "width": {
+            "type": "number"
+          },
+          "depth": {
+            "type": "number",
+            "description": "Meters from the surface to the bed."
+          }
+        },
+        "required": [
+          "id",
+          "terrain",
+          "points",
+          "width",
+          "depth"
+        ]
+      }
+    },
+    {
+      "id": "building_interior",
+      "script": "ops/building_interior.luau",
+      "about": "Make a building walkable and write its built-in floor plans into it, to be edited.",
+      "params_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    },
+    {
+      "id": "weathering",
+      "script": "ops/weathering.luau",
+      "about": "Age roads and buildings at once: 0 is new, 1 is badly worn.",
+      "params_schema": {
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "number"
+          },
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Roads and buildings to change. Default all of them."
+          }
+        },
+        "required": [
+          "amount"
+        ]
+      }
+    }
+  ]
+}

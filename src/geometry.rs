@@ -160,7 +160,7 @@ pub fn evaluate(project: &Project) -> Result<EvaluatedScene, GeometryError> {
         .validate()
         .map_err(|e| GeometryError(e.to_string()))?;
     let authored = project;
-    let (lowered, _) = crate::city::lower(project);
+    let (lowered, _) = crate::generate::lower(project);
     let project = lowered.as_ref();
     let mut scene = EvaluatedScene::default();
     let mut solids = Vec::new();
@@ -227,6 +227,7 @@ pub fn evaluate(project: &Project) -> Result<EvaluatedScene, GeometryError> {
                 spacing,
                 heights,
                 material,
+                holes,
                 ..
             } => {
                 validate_transform(&e.transform)?;
@@ -244,8 +245,12 @@ pub fn evaluate(project: &Project) -> Result<EvaluatedScene, GeometryError> {
                 let mut mesh = EvaluatedMesh::new(e, material);
                 mesh.natural_tile = true;
                 let w = *width as usize;
+                let open: std::collections::HashSet<u32> = holes.iter().copied().collect();
                 for z in 0..(*depth as usize - 1) {
                     for x in 0..(w - 1) {
+                        if open.contains(&((z * (w - 1) + x) as u32)) {
+                            continue;
+                        }
                         let point = |x: usize, z: usize| {
                             let p = [x as f32 * spacing, heights[z * w + x], z as f32 * spacing];
                             (transformed(p, &e.transform), [p[0], p[2]])
@@ -278,7 +283,7 @@ fn gather(scene: &mut EvaluatedScene, authored: &Project) {
             kept.push(mesh);
             continue;
         }
-        mesh.entity_id = crate::city::owner(&mesh.entity_id).to_owned();
+        mesh.entity_id = crate::instance::owner(&mesh.entity_id).to_owned();
         let key = (
             mesh.entity_id.clone(),
             mesh.material.clone(),
@@ -336,6 +341,42 @@ fn cuts(cut: &Entity, add: &Entity) -> bool {
     !grouped_apart
         && matches!(&cut.kind, EntityKind::Brush { targets, .. }
         if targets.is_empty() || targets.contains(&add.id))
+}
+
+/// The highest terrain under a point.
+pub fn ground(project: &Project, p: [f32; 2]) -> Option<f32> {
+    project
+        .entities
+        .values()
+        .filter_map(|e| {
+            let EntityKind::Terrain {
+                width,
+                depth,
+                spacing,
+                heights,
+                ..
+            } = &e.kind
+            else {
+                return None;
+            };
+            let t = &e.transform;
+            if e.hidden || t.rotation != [0.; 3] {
+                return None;
+            }
+            let x = (p[0] - t.translation[0]) / (spacing * t.scale[0]);
+            let z = (p[1] - t.translation[2]) / (spacing * t.scale[2]);
+            let (w, d) = (*width as usize, *depth as usize);
+            if x < 0. || z < 0. || x > (w - 1) as f32 || z > (d - 1) as f32 {
+                return None;
+            }
+            let (i, k) = ((x as usize).min(w - 2), (z as usize).min(d - 2));
+            let (fx, fz) = (x - i as f32, z - k as f32);
+            let h = |i: usize, k: usize| heights.get(k * w + i).copied().unwrap_or(0.);
+            let near = h(i, k) + (h(i + 1, k) - h(i, k)) * fx;
+            let far = h(i, k + 1) + (h(i + 1, k + 1) - h(i, k + 1)) * fx;
+            Some(t.translation[1] + (near + (far - near) * fz) * t.scale[1])
+        })
+        .reduce(f32::max)
 }
 
 #[cfg(test)]
@@ -587,6 +628,7 @@ mod tests {
                         heights: vec![0.; 4],
                         material: None,
                         layers: Default::default(),
+                        holes: Vec::new(),
                     },
                 ),
             },

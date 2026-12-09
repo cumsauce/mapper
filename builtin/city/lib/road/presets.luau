@@ -1,0 +1,251 @@
+-- Road profiles: the defaults and the built-in presets (the fields that differ
+-- from them); a plugin's `roads.json` data file adds presets.
+--
+--   local presets = require("road/presets")
+--   presets.DEFAULT                  -- RoadProfile::default() as a table
+--   presets.PRESETS[name]            -- the fields a preset changes
+--   presets.profile(p)               -- a copy of p with left-out fields defaulted,
+--                                       and copied
+--   presets.preset(name)             -- a full profile for a preset, or nil
+--   presets.width(p)                 -- curb to curb
+local util = require("road/util")
+
+local M = {}
+
+M.DEFAULT = {
+	lanes_forward = 1,
+	lanes_back = 1,
+	lane_width = 3.2,
+	parking = 0,
+	bike = 0,
+	median = 0,
+	sidewalk = 2.5,
+	curb_height = 0.15,
+	corner_radius = 5,
+	round_back_corners = false,
+	dressing = true,
+	lamp_light = 8000,
+	markings = true,
+	turn_lane = 0,
+	shoulder = 0,
+	ruts = 0,
+	grain = 0,
+	wear = 0,
+	weather = 0.4,
+	traffic_marks = true,
+	bank = 0,
+	asphalt = "#3b3d40",
+	paving = "#a9a79f",
+	curb = "#8d8b85",
+	white = "#e6e6de",
+	yellow = "#d9a933",
+}
+
+M.PRESETS = {
+	alley = {
+		corner_radius = 3.0,
+		lane_width = 3.5,
+		lanes_back = 0,
+		markings = false,
+		sidewalk = 0.0,
+	},
+	avenue = {
+		bike = 1.6,
+		corner_radius = 8.0,
+		lanes_back = 2,
+		lanes_forward = 2,
+		sidewalk = 3.5,
+	},
+	boulevard = {
+		corner_radius = 8.0,
+		lanes_back = 2,
+		lanes_forward = 2,
+		median = 3.0,
+		parking = 2.2,
+		sidewalk = 4.5,
+		turn_lane = 30.0,
+	},
+	cobble = {
+		asphalt = "#57524b",
+		layers = {
+			{
+				color = "#8b857a",
+				every_across = { 0.17, 0.155 },
+				every_along = { 0.13, 0.12 },
+				from = "center",
+				height = 0.018,
+				metallic = 0.0,
+				opacity = 0.8,
+				shape = "ellipse",
+				slant = 0.35,
+				wears = true,
+			},
+		},
+		markings = false,
+		traffic_marks = false,
+	},
+	dirt = {
+		asphalt = "#8a6a47",
+		corner_radius = 4.0,
+		curb = "#6e5439",
+		curb_height = 0.0,
+		grain = 0.8,
+		lane_width = 3.0,
+		markings = false,
+		ruts = 0.8,
+		shoulder = 1.4,
+		sidewalk = 0.0,
+	},
+	highway = {
+		corner_radius = 15.0,
+		lane_width = 3.7,
+		lanes_back = 3,
+		lanes_forward = 3,
+		median = 2.0,
+		sidewalk = 0.0,
+	},
+	race = {
+		bank = 12.0,
+		curb_height = 0.0,
+		lane_width = 5.0,
+		lanes_back = 0,
+		lanes_forward = 2,
+		layers = {
+			{
+				across = { 0.0, 0.9 },
+				color = "#e8e8e0",
+				from = "left",
+				height = 0.03,
+				metallic = 0.0,
+				opacity = 1.0,
+				shape = "rect",
+				slant = 0.0,
+				wears = true,
+			},
+			{
+				across = { 0.0, 0.9 },
+				color = "#b3261e",
+				every_along = { 4.0, 2.0 },
+				from = "left",
+				height = 0.03,
+				metallic = 0.0,
+				opacity = 1.0,
+				shape = "rect",
+				slant = 0.0,
+				wears = true,
+			},
+			{
+				across = { 0.0, 0.9 },
+				color = "#e8e8e0",
+				from = "right",
+				height = 0.03,
+				metallic = 0.0,
+				opacity = 1.0,
+				shape = "rect",
+				slant = 0.0,
+				wears = true,
+			},
+			{
+				across = { 0.0, 0.9 },
+				color = "#b3261e",
+				every_along = { 4.0, 2.0 },
+				from = "right",
+				height = 0.03,
+				metallic = 0.0,
+				opacity = 1.0,
+				shape = "rect",
+				slant = 0.0,
+				wears = true,
+			},
+		},
+		markings = false,
+		sidewalk = 0.0,
+	},
+	rail = {
+		asphalt = "#77716a",
+		curb = "#68635c",
+		curb_height = 0.0,
+		grain = 1.0,
+		lane_width = 3.4,
+		lanes_back = 0,
+		markings = false,
+		shoulder = 0.9,
+		sidewalk = 0.0,
+		sweeps = {
+			{
+				across = 0.0,
+				bottom = 0.0,
+				every = { 0.65, 0.25 },
+				height = 0.11,
+				material = "#4a3826",
+				width = 2.6,
+			},
+			{
+				across = -0.7175,
+				bottom = 0.1,
+				height = 0.26,
+				material = "#8f8a86",
+				width = 0.08,
+			},
+			{
+				across = 0.7175,
+				bottom = 0.1,
+				height = 0.26,
+				material = "#8f8a86",
+				width = 0.08,
+			},
+		},
+		traffic_marks = false,
+	},
+	street = {
+		parking = 2.2,
+	},
+	track = {
+		asphalt = "#8a6a47",
+		corner_radius = 4.0,
+		curb = "#6e5439",
+		curb_height = 0.0,
+		grain = 0.8,
+		lane_width = 3.4,
+		lanes_back = 0,
+		markings = false,
+		ruts = 0.8,
+		shoulder = 1.4,
+		sidewalk = 0.0,
+	},
+}
+
+-- Lists that default to empty.
+local LISTS = { "props", "layers", "sweeps" }
+
+function M.profile(p)
+	local full = {}
+	for k, v in M.DEFAULT do
+		full[k] = v
+	end
+	for _, k in LISTS do
+		full[k] = {}
+	end
+	if p then
+		for k, v in p do
+			full[k] = v
+		end
+	end
+	return util.copy(full)
+end
+
+function M.preset(name)
+	-- Presets a project's plugins add (their `roads.json`) come first.
+	local fields = (plugin and plugin.data("roads.json")[name]) or M.PRESETS[name]
+	if not fields then
+		return nil
+	end
+	return M.profile(fields)
+end
+
+function M.width(p)
+	local lanes = (p.lanes_forward + p.lanes_back) * p.lane_width
+	return (p.median + lanes) + (2 * (p.parking + p.bike))
+end
+
+return M

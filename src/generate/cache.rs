@@ -1,0 +1,253 @@
+//! The generator cache. A generator is pure, so its output is kept, keyed by a
+//! hash of its script, the terrain and the entities it builds: per entity for
+//! a `per_entity` generator, all of its kinds together otherwise. Whatever else
+//! it read through `ctx.entities` and `ctx.get` is recorded and checked again
+//! before a cached output is reused. A repeat `lower` of an unchanged map costs
+//! about a hash of its inputs.
+use super::{Generator, Output, run_each};
+use crate::{Entity, EntityKind, Project, instance::Placement};
+use std::{
+    collections::{BTreeSet, HashMap, hash_map::DefaultHasher},
+    hash::{Hash, Hasher},
+    mem::Discriminant,
+    sync::{Arc, LazyLock, Mutex},
+};
+
+/// Entries past this many are dropped all at once.
+const LIMIT: usize = 4096;
+
+impl Clone for Output {
+    fn clone(&self) -> Self {
+        Output {
+            entities: self.entities.clone(),
+            placements: self.placements.iter().map(copy).collect(),
+            warnings: self.warnings.clone(),
+            stand_ins: self.stand_ins.clone(),
+            data: self.data.clone(),
+        }
+    }
+}
+
+fn copy(p: &Placement) -> Placement {
+    Placement {
+        id: p.id.clone(),
+        prefab: p.prefab.clone(),
+        pivot: p.pivot,
+        transform: p.transform.clone(),
+        hidden: p.hidden,
+        group: p.group.clone(),
+    }
+}
+
+/// The `type` an entity is stored with.
+pub(crate) fn tag(kind: &EntityKind) -> &str {
+    static TAGS: LazyLock<Mutex<HashMap<Discriminant<EntityKind>, &'static str>>> =
+        LazyLock::new(Mutex::default);
+    if let EntityKind::Custom { kind, .. } = kind {
+        return kind;
+    }
+    let mut tags = TAGS.lock().unwrap();
+    tags.entry(std::mem::discriminant(kind)).or_insert_with(|| {
+        let name = serde_json::to_value(kind)
+            .ok()
+            .and_then(|v| v.get("type").and_then(|t| t.as_str()).map(str::to_owned))
+            .unwrap_or_default();
+        Box::leak(name.into_boxed_str())
+    })
+}
+
+/// What a run read besides the entities it builds.
+#[derive(Clone, Default)]
+pub(crate) struct Reads {
+    /// `ctx.entities(kind)` calls; `None` is every entity.
+    kinds: BTreeSet<Option<String>>,
+    /// `ctx.get(id)` calls.
+    ids: BTreeSet<String>,
+}
+
+impl Reads {
+    pub(super) fn kind(&mut self, kind: Option<&str>) {
+        if !self.kinds.contains(&kind.map(str::to_owned)) {
+            self.kinds.insert(kind.map(str::to_owned));
+        }
+    }
+
+    pub(super) fn id(&mut self, id: &str) {
+        if !self.ids.contains(id) {
+            self.ids.insert(id.to_owned());
+        }
+    }
+}
+
+struct Sink<'h>(&'h mut DefaultHasher);
+
+impl std::io::Write for Sink<'_> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.write(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+fn entity(h: &mut DefaultHasher, e: &Entity) {
+    // Through the JSON a generator sees.
+    let _ = serde_json::to_writer(Sink(h), e);
+    h.write_u8(0xff);
+}
+
+/// A generator's script and everything it can `require`.
+pub(super) fn script(g: &Generator) -> u64 {
+    let mut h = DefaultHasher::new();
+    (&g.entry, &g.modules, &g.kinds, g.per_entity).hash(&mut h);
+    h.finish()
+}
+
+/// The project, with each entity's `type` looked up once.
+pub(super) struct Inputs<'a> {
+    project: &'a Project,
+    tagged: Vec<(&'a str, &'a Entity)>,
+    terrain: u64,
+}
+
+impl<'a> Inputs<'a> {
+    pub(super) fn new(project: &'a Project) -> Self {
+        let tagged: Vec<_> = project
+            .entities
+            .values()
+            .map(|e| (tag(&e.kind), e))
+            .collect();
+        let mut h = DefaultHasher::new();
+        for (_, e) in tagged.iter().filter(|(t, _)| *t == "terrain") {
+            entity(&mut h, e);
+        }
+        Inputs {
+            project,
+            tagged,
+            terrain: h.finish(),
+        }
+    }
+
+    /// A hash of what `reads` names, as the project has it now.
+    fn stamp(&self, reads: &Reads) -> u64 {
+        let mut h = DefaultHasher::new();
+        for kind in &reads.kinds {
+            kind.hash(&mut h);
+            for (_, e) in self
+                .tagged
+                .iter()
+                .filter(|(t, _)| kind.as_deref().is_none_or(|k| k == *t))
+            {
+                entity(&mut h, e);
+            }
+        }
+        for id in &reads.ids {
+            id.hash(&mut h);
+            match self.project.entities.get(id) {
+                Some(e) => entity(&mut h, e),
+                None => h.write_u8(0),
+            }
+        }
+        h.finish()
+    }
+}
+
+struct Entry {
+    reads: Reads,
+    stamp: u64,
+    output: Arc<Output>,
+}
+
+static CACHE: LazyLock<Mutex<HashMap<u64, Entry>>> = LazyLock::new(Mutex::default);
+
+/// Adds what `generator` makes of the project to `total`.
+pub(super) fn generate(inputs: &Inputs, generator: &Generator, script: u64, total: &mut Output) {
+    let mine: Vec<&Entity> = inputs
+        .tagged
+        .iter()
+        .filter(|(t, _)| generator.kinds.iter().any(|k| k == t))
+        .map(|(_, e)| *e)
+        .collect();
+    if mine.is_empty() {
+        return;
+    }
+    let key = |only: &[&Entity]| {
+        let mut h = DefaultHasher::new();
+        h.write_u64(script);
+        h.write_u64(inputs.terrain);
+        h.write_usize(only.len());
+        for e in only {
+            entity(&mut h, e);
+        }
+        h.finish()
+    };
+    let jobs: Vec<(u64, Option<&Entity>)> = if generator.per_entity {
+        mine.iter().map(|e| (key(&[e]), Some(*e))).collect()
+    } else {
+        vec![(key(&mine), None)]
+    };
+    let known: Vec<Option<Arc<Output>>> = jobs.iter().map(|(k, _)| lookup(inputs, *k)).collect();
+    let stale: Vec<Option<&Entity>> = jobs
+        .iter()
+        .zip(&known)
+        .filter(|(_, k)| k.is_none())
+        .map(|((_, e), _)| *e)
+        .collect();
+    let mut fresh = if stale.is_empty() {
+        Vec::new()
+    } else {
+        run_each(inputs.project, generator, &stale)
+    }
+    .into_iter();
+    for ((key, _), known) in jobs.iter().zip(known) {
+        if let Some(output) = known {
+            add(total, &output);
+            continue;
+        }
+        match fresh.next().expect("a run per stale job") {
+            Ok((made, reads)) => {
+                add(total, &made);
+                let stamp = inputs.stamp(&reads);
+                let mut cache = CACHE.lock().unwrap();
+                if cache.len() >= LIMIT {
+                    cache.clear();
+                }
+                cache.insert(
+                    *key,
+                    Entry {
+                        reads,
+                        stamp,
+                        output: Arc::new(made),
+                    },
+                );
+            }
+            Err(error) => total.warnings.push(format!(
+                "plugin `{}` could not build {}: {error}",
+                generator.plugin,
+                generator.kinds.join(", ")
+            )),
+        }
+    }
+}
+
+/// The cached output under `key`, if what it read is unchanged.
+fn lookup(inputs: &Inputs, key: u64) -> Option<Arc<Output>> {
+    let (reads, stamp, output) = CACHE
+        .lock()
+        .unwrap()
+        .get(&key)
+        .map(|e| (e.reads.clone(), e.stamp, e.output.clone()))?;
+    (inputs.stamp(&reads) == stamp).then_some(output)
+}
+
+fn add(total: &mut Output, made: &Output) {
+    total.entities.extend(made.entities.iter().cloned());
+    total.placements.extend(made.placements.iter().map(copy));
+    total.warnings.extend(made.warnings.iter().cloned());
+    total.stand_ins.extend(made.stand_ins.iter().cloned());
+    total
+        .data
+        .extend(made.data.iter().map(|(k, v)| (k.clone(), v.clone())));
+}

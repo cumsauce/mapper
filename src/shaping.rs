@@ -37,7 +37,7 @@ fn yes() -> bool {
 const MAX_COPIES: u32 = 500;
 
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(tag = "op", rename_all = "snake_case")]
+#[serde(tag = "op", rename_all = "snake_case", remote = "Self")]
 pub enum ShapeOp {
     /// A new flat terrain centred on `center`.
     TerrainCreate {
@@ -156,97 +156,50 @@ pub enum ShapeOp {
         from: String,
         to: String,
     },
-    /// Add a road through world points, joining the roads and intersections
-    /// it crosses or ends on. Curves round the middle points.
-    Road {
-        id: String,
-        points: Vec<[f32; 3]>,
-        /// `alley`, `street` (default), `avenue`, `boulevard` or `highway`.
+    /// Run a tool from a plugin this project has enabled (see `list_plugins`).
+    /// The map keeps a `plugin_run` entity named `run` (or `<tool>-N`). Give an
+    /// existing `run` to update it: settings not in `args` are kept.
+    Plugin {
+        /// Not needed when updating a run.
         #[serde(default)]
-        preset: Option<String>,
-        /// Road profile fields to change from the preset.
+        plugin: Option<String>,
         #[serde(default)]
-        profile: Option<serde_json::Map<String, serde_json::Value>>,
-        /// Curve radius at the middle points. Default 30.
+        tool: Option<String>,
         #[serde(default)]
-        radius: Option<f32>,
-        /// Clothoid length easing each curve. Default 12.
+        args: serde_json::Value,
         #[serde(default)]
-        spiral: Option<f32>,
+        seed: Option<u64>,
         #[serde(default)]
-        furniture: Vec<crate::city::Furniture>,
-        /// Join what lies this many meters away. Default 3.
+        run: Option<String>,
+        /// Replace objects of this run that were changed or deleted by hand.
         #[serde(default)]
-        snap: Option<f32>,
-        /// Take the points' heights from the terrain.
-        #[serde(default)]
-        drape: bool,
-        /// Steepest rise over run between points, cutting crests and filling
-        /// dips to hold it. Omit to follow the ground however steep.
-        #[serde(default)]
-        max_grade: Option<f32>,
+        overwrite: bool,
     },
-    /// Set how an intersection is governed.
-    RoadJunction {
-        /// A road_node ID, or give `at`.
+    /// Delete what a plugin run made, and the run.
+    PluginRemove {
+        run: String,
         #[serde(default)]
-        node: Option<String>,
-        /// World `[x, z]` nearest the intersection.
-        #[serde(default)]
-        at: Option<[f32; 2]>,
-        control: crate::city::Control,
-        #[serde(default)]
-        island_radius: Option<f32>,
-        #[serde(default)]
-        corner_radius: Option<f32>,
+        overwrite: bool,
     },
-    /// An interchange where `cross` passes over or under `highway`.
-    RoadInterchange {
-        /// `diamond` (default), with intersections on `cross`, or
-        /// `cloverleaf`, joining two highways without any.
-        #[serde(default)]
-        kind: Option<String>,
-        /// A cloverleaf's loop radius. Default 45.
-        #[serde(default)]
-        loop_radius: Option<f32>,
-        id: String,
-        highway: String,
-        cross: String,
-        /// Meters along the highway from the crossing to each ramp's merge.
-        #[serde(default)]
-        reach: Option<f32>,
-        /// Meters along the cross road to where the ramps meet it.
-        #[serde(default)]
-        spread: Option<f32>,
+    /// Forget a plugin run, keeping what it made as ordinary objects.
+    PluginDetach {
+        run: String,
     },
-    /// Find a way over a terrain that keeps the grade down, and build it.
-    RoadRoute {
-        id: String,
-        terrain: String,
-        /// World `[x, z]`.
-        from: [f32; 2],
-        to: [f32; 2],
+    /// Run a Luau script once; what it makes are ordinary entities. In it,
+    /// `map.get(id)`, `map.list(type?)`, `map.put(entity)`, `map.delete(id)`,
+    /// `map.shape(op)` (any shaping op but this one and `drop`),
+    /// `roads.blocks()`, `args` and a seeded `math.random`. No files or network.
+    Script {
+        /// The script itself, or give `path`.
         #[serde(default)]
-        preset: Option<String>,
-        /// Steepest rise over run. Default 0.1.
+        source: Option<String>,
+        /// A script file inside the map's project folder.
         #[serde(default)]
-        max_grade: Option<f32>,
-        /// Ground below this height is water to go around.
+        path: Option<String>,
         #[serde(default)]
-        water: Option<f32>,
-    },
-    /// Age roads and buildings at once: 0 is new, 1 is badly worn.
-    Weathering {
-        amount: f32,
-        /// Roads and buildings to change. Default all of them.
+        args: serde_json::Value,
         #[serde(default)]
-        ids: Vec<String>,
-    },
-    /// Level a terrain under the roads, easing back over `margin` meters.
-    RoadConform {
-        terrain: String,
-        #[serde(default)]
-        margin: Option<f32>,
+        seed: u64,
     },
     /// Place a live copy of a group standing at a point.
     PrefabPlace {
@@ -268,6 +221,111 @@ pub enum ShapeOp {
         #[serde(default)]
         offset: f32,
     },
+    /// An op a plugin declares (the built-in `city` plugin's `road`,
+    /// `city_fill` and the rest), by name with its arguments. Reading falls
+    /// back to it for any `op` the core does not know.
+    #[serde(skip)]
+    #[schemars(skip)]
+    Custom {
+        op: String,
+        args: serde_json::Map<String, serde_json::Value>,
+    },
+}
+
+impl<'de> Deserialize<'de> for ShapeOp {
+    fn deserialize<D: serde::Deserializer<'de>>(de: D) -> Result<Self, D::Error> {
+        use serde::de::Error;
+        let mut value = serde_json::Value::deserialize(de)?;
+        match ShapeOp::deserialize(value.clone()) {
+            Ok(op) => Ok(op),
+            Err(error) => {
+                let name = value.get("op").and_then(|t| t.as_str()).map(str::to_owned);
+                match (name, value.as_object_mut()) {
+                    (Some(op), Some(args)) if error.to_string().starts_with("unknown variant") => {
+                        args.remove("op");
+                        Ok(ShapeOp::Custom {
+                            op,
+                            args: std::mem::take(args),
+                        })
+                    }
+                    _ => Err(D::Error::custom(error)),
+                }
+            }
+        }
+    }
+}
+
+impl Serialize for ShapeOp {
+    fn serialize<S: serde::Serializer>(&self, ser: S) -> Result<S::Ok, S::Error> {
+        match self {
+            ShapeOp::Custom { op, args } => {
+                let mut map = serde_json::Map::new();
+                map.insert("op".into(), op.clone().into());
+                map.extend(args.iter().map(|(k, v)| (k.clone(), v.clone())));
+                serde_json::Value::Object(map).serialize(ser)
+            }
+            other => ShapeOp::serialize(other, ser),
+        }
+    }
+}
+
+/// The names of the core ops, which plugins cannot take.
+pub fn core_ops() -> &'static [String] {
+    static NAMES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    NAMES.get_or_init(|| {
+        let schema = serde_json::to_value(schemars::schema_for!(ShapeOp)).unwrap_or_default();
+        schema["oneOf"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|v| v["properties"]["op"]["const"].as_str().map(str::to_owned))
+            .collect()
+    })
+}
+
+pub fn is_core(name: &str) -> bool {
+    core_ops().iter().any(|n| n == name)
+}
+
+/// Every op a project can run: the built-in plugins' and those of the
+/// plugins the project at `root` enables. Earlier ones win.
+pub fn plugin_ops(root: Option<&std::path::Path>) -> Vec<crate::plugin::PluginOp> {
+    let mut ops = crate::generate::builtin_ops().to_vec();
+    if let (Some(root), Ok(library)) = (root, crate::plugin::library()) {
+        ops.extend(crate::plugin::enabled_ops(&library, root));
+    }
+    ops
+}
+
+/// The usual error for an op nobody provides.
+fn unknown(op: &str, ops: &[crate::plugin::PluginOp]) -> String {
+    let names: Vec<String> = core_ops()
+        .iter()
+        .chain(ops.iter().map(|o| &o.decl.id))
+        .map(|n| format!("`{n}`"))
+        .collect();
+    format!(
+        "unknown variant `{op}`, expected one of {}",
+        names.join(", ")
+    )
+}
+
+/// Checks an op without running it: a plugin op must be a built-in one and
+/// its arguments must fit its schema. Core ops were checked when read.
+pub fn check_op(op: &ShapeOp) -> Result<(), String> {
+    let ShapeOp::Custom { op, args } = op else {
+        return Ok(());
+    };
+    let ops = crate::generate::builtin_ops();
+    let found = ops
+        .iter()
+        .find(|o| o.decl.id == *op)
+        .ok_or_else(|| unknown(op, ops))?;
+    crate::plugin::schema::check(
+        &found.decl.params_schema,
+        &serde_json::Value::Object(args.clone()),
+        "",
+    )
 }
 
 /// Runs the operations in order and returns the edits for what changed.
@@ -281,6 +339,66 @@ pub fn apply_in(
     root: Option<&std::path::Path>,
     ops: &[ShapeOp],
 ) -> Result<Vec<Command>, String> {
+    let before = ROOT.with(|r| r.replace(root.map(std::path::Path::to_owned)));
+    let result = crate::plugin::with_data(root, || apply_ops(project, root, ops));
+    ROOT.with(|r| *r.borrow_mut() = before);
+    result
+}
+
+thread_local! {
+    /// The project folder of the map being shaped, where plugin ops are found.
+    static ROOT: std::cell::RefCell<Option<std::path::PathBuf>> = Default::default();
+    /// Plugin ops running inside one another.
+    static DEPTH: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// Plugin ops may run ops this deep.
+const MAX_DEPTH: u32 = 8;
+
+/// Runs a plugin op: its script gets `args` and the op's `seed`.
+fn custom(
+    project: &mut Project,
+    op: &str,
+    args: &serde_json::Map<String, serde_json::Value>,
+    touched: &mut BTreeSet<String>,
+) -> Result<(), String> {
+    let builtin = crate::generate::builtin_ops();
+    let installed;
+    let found = match builtin.iter().find(|o| o.decl.id == op) {
+        Some(found) => found,
+        None => {
+            installed = ROOT
+                .with(|r| r.borrow().clone())
+                .map_or_else(Vec::new, |root| {
+                    crate::plugin::library()
+                        .map(|library| crate::plugin::enabled_ops(&library, &root))
+                        .unwrap_or_default()
+                });
+            installed.iter().find(|o| o.decl.id == op).ok_or_else(|| {
+                let all: Vec<_> = builtin.iter().chain(&installed).cloned().collect();
+                unknown(op, &all)
+            })?
+        }
+    };
+    let args = serde_json::Value::Object(args.clone());
+    crate::plugin::schema::check(&found.decl.params_schema, &args, "")?;
+    let seed = args.get("seed").and_then(|s| s.as_u64()).unwrap_or(0);
+    let depth = DEPTH.get();
+    if depth >= MAX_DEPTH {
+        return Err(format!("{op}: ops nest more than {MAX_DEPTH} deep"));
+    }
+    DEPTH.set(depth + 1);
+    let result =
+        crate::script::run_op(project, &found.source, &found.modules, &args, seed, touched);
+    DEPTH.set(depth);
+    result
+}
+
+fn apply_ops(
+    project: &Project,
+    root: Option<&std::path::Path>,
+    ops: &[ShapeOp],
+) -> Result<Vec<Command>, String> {
     let mut work = project.clone();
     let mut touched = BTreeSet::new();
     for (index, op) in ops.iter().enumerate() {
@@ -288,18 +406,110 @@ pub fn apply_in(
             ShapeOp::Drop { ids, on, offset } => {
                 drop_onto(&mut work, root, ids, on.as_deref(), *offset, &mut touched)
             }
+            ShapeOp::Script {
+                source,
+                path,
+                args,
+                seed,
+            } => script_source(root, source.as_deref(), path.as_deref()).and_then(|source| {
+                let none = Default::default();
+                crate::script::run(&mut work, &source, args, *seed, &none, None, &mut touched)
+            }),
+            ShapeOp::Plugin {
+                plugin,
+                tool,
+                args,
+                seed,
+                run,
+                overwrite,
+            } => plugin_run(
+                &mut work,
+                root,
+                crate::plugin::run::Request {
+                    plugin: plugin.as_deref(),
+                    tool: tool.as_deref(),
+                    args,
+                    seed: *seed,
+                    run: run.as_deref(),
+                    overwrite: *overwrite,
+                },
+                &mut touched,
+            ),
+            ShapeOp::PluginRemove { run, overwrite } => {
+                crate::plugin::run::end(&mut work, run, false, *overwrite, &mut touched)
+            }
+            ShapeOp::PluginDetach { run } => {
+                crate::plugin::run::end(&mut work, run, true, false, &mut touched)
+            }
             _ => run(&mut work, op, &mut touched),
         }
         .map_err(|e| format!("op {index}: {e}"))?;
     }
     Ok(touched
         .iter()
-        .filter_map(|id| work.entities.get(id))
-        .filter(|entity| project.entities.get(&entity.id) != Some(*entity))
-        .map(|entity| Command::Put {
-            entity: entity.clone(),
+        .filter_map(|id| match work.entities.get(id) {
+            Some(entity) => (project.entities.get(id) != Some(entity)).then(|| Command::Put {
+                entity: entity.clone(),
+            }),
+            None => project
+                .entities
+                .contains_key(id)
+                .then(|| Command::Delete { id: id.clone() }),
         })
         .collect())
+}
+
+/// One op asked for by a script.
+pub(crate) fn nested(
+    project: &mut Project,
+    op: &ShapeOp,
+    touched: &mut BTreeSet<String>,
+) -> Result<(), String> {
+    match op {
+        ShapeOp::Drop { .. }
+        | ShapeOp::Script { .. }
+        | ShapeOp::Plugin { .. }
+        | ShapeOp::PluginRemove { .. }
+        | ShapeOp::PluginDetach { .. } => {
+            Err("scripts cannot run `drop`, `script` or `plugin`".into())
+        }
+        _ => run(project, op, touched),
+    }
+}
+
+fn plugin_run(
+    work: &mut Project,
+    root: Option<&std::path::Path>,
+    request: crate::plugin::run::Request,
+    touched: &mut BTreeSet<String>,
+) -> Result<(), String> {
+    let root = root.ok_or("save the map first, so that it belongs to a project")?;
+    crate::plugin::run::apply(work, &crate::plugin::library()?, root, request, touched)
+}
+
+fn script_source(
+    root: Option<&std::path::Path>,
+    source: Option<&str>,
+    path: Option<&str>,
+) -> Result<String, String> {
+    match (source, path) {
+        (Some(source), None) => Ok(source.to_owned()),
+        (None, Some(path)) => {
+            let root = root.ok_or("save the map before running a script file")?;
+            let inside = std::path::Path::new(path)
+                .components()
+                .all(|c| matches!(c, std::path::Component::Normal(_)));
+            let full = root.join(path);
+            // Links must not lead out of the project either.
+            let real = full.canonicalize().map_err(|e| format!("{path}: {e}"))?;
+            let home = root.canonicalize().map_err(|e| e.to_string())?;
+            if !inside || !real.starts_with(home) {
+                return Err("script paths stay inside the project folder".into());
+            }
+            std::fs::read_to_string(real).map_err(|e| format!("{path}: {e}"))
+        }
+        _ => Err("give a script either `source` or `path`".into()),
+    }
 }
 
 fn entity<'a>(project: &'a mut Project, id: &str) -> Result<&'a mut Entity, String> {
@@ -533,7 +743,14 @@ pub(crate) fn height_at(
 
 fn run(project: &mut Project, op: &ShapeOp, touched: &mut BTreeSet<String>) -> Result<(), String> {
     match op {
-        ShapeOp::Drop { .. } => unreachable!("handled by apply_in"),
+        ShapeOp::Drop { .. }
+        | ShapeOp::Script { .. }
+        | ShapeOp::Plugin { .. }
+        | ShapeOp::PluginRemove { .. }
+        | ShapeOp::PluginDetach { .. } => {
+            unreachable!("handled by apply_in")
+        }
+        ShapeOp::Custom { op, args } => custom(project, op, args, touched)?,
         ShapeOp::TerrainCreate {
             id,
             center,
@@ -563,6 +780,7 @@ fn run(project: &mut Project, op: &ShapeOp, touched: &mut BTreeSet<String>) -> R
                     heights: vec![0.; (width * depth) as usize],
                     material: material.clone(),
                     layers: vec![],
+                    holes: vec![],
                 },
             );
             made.transform.translation = [
@@ -873,6 +1091,7 @@ fn run(project: &mut Project, op: &ShapeOp, touched: &mut BTreeSet<String>) -> R
                 heights,
                 material: own,
                 layers,
+                ..
             } = &mut target.kind
             else {
                 return Err(format!("`{id}` is not a terrain"));
@@ -1027,160 +1246,6 @@ fn run(project: &mut Project, op: &ShapeOp, touched: &mut BTreeSet<String>) -> R
                 touched.insert(id.clone());
             }
         }
-        ShapeOp::Road {
-            id,
-            points,
-            preset,
-            profile,
-            radius,
-            spiral,
-            furniture,
-            snap,
-            drape,
-            max_grade,
-        } => {
-            if max_grade.is_some_and(|g| !(0.005..=1.).contains(&g)) {
-                return Err("max_grade is rise over run, 0.005 to 1".into());
-            }
-            let name = preset.as_deref().unwrap_or("street");
-            let base = crate::city::RoadProfile::preset(name)
-                .ok_or_else(|| format!("no road preset `{name}`"))?;
-            let mut value = serde_json::to_value(base).map_err(|e| e.to_string())?;
-            for (key, set) in profile.iter().flatten() {
-                value[key] = set.clone();
-            }
-            let drawn = crate::city::edit::Drawn {
-                id,
-                points,
-                profile: serde_json::from_value(value).map_err(|e| format!("profile: {e}"))?,
-                radius: radius.unwrap_or(30.),
-                spiral: spiral.unwrap_or(12.),
-                furniture,
-                snap: snap.unwrap_or(3.),
-                drape: *drape,
-                max_grade: *max_grade,
-            };
-            touched.extend(crate::city::edit::draw_road(project, drawn)?);
-        }
-        ShapeOp::RoadJunction {
-            node,
-            at,
-            control,
-            island_radius,
-            corner_radius,
-        } => {
-            let id = match (node, at) {
-                (Some(id), _) => id.clone(),
-                (None, Some([x, z])) => project
-                    .entities
-                    .values()
-                    .filter(|e| matches!(e.kind, EntityKind::RoadNode { .. }))
-                    .min_by(|a, b| {
-                        let far = |e: &Entity| {
-                            let t = e.transform.translation;
-                            (t[0] - x).hypot(t[2] - z)
-                        };
-                        far(a).total_cmp(&far(b))
-                    })
-                    .map(|e| e.id.clone())
-                    .ok_or("there are no intersections")?,
-                (None, None) => return Err("give node or at".into()),
-            };
-            let EntityKind::RoadNode {
-                control: own,
-                island_radius: island,
-                corner_radius: corner,
-            } = &mut entity(project, &id)?.kind
-            else {
-                return Err(format!("`{id}` is not a road_node"));
-            };
-            *own = *control;
-            *island = island_radius.or(*island);
-            *corner = corner_radius.or(*corner);
-            touched.insert(id);
-        }
-        ShapeOp::RoadInterchange {
-            id,
-            highway,
-            cross,
-            reach,
-            spread,
-            kind,
-            loop_radius,
-        } => match kind.as_deref().unwrap_or("diamond") {
-            "diamond" => touched.extend(crate::city::edit::interchange(
-                project,
-                id,
-                highway,
-                cross,
-                reach.unwrap_or(150.),
-                spread.unwrap_or(40.),
-            )?),
-            "cloverleaf" => touched.extend(crate::city::edit::cloverleaf(
-                project,
-                id,
-                highway,
-                cross,
-                loop_radius.unwrap_or(45.),
-            )?),
-            other => return Err(format!("no interchange `{other}`: diamond or cloverleaf")),
-        },
-        ShapeOp::RoadRoute {
-            id,
-            terrain,
-            from,
-            to,
-            preset,
-            max_grade,
-            water,
-        } => {
-            let name = preset.as_deref().unwrap_or("street");
-            let profile = crate::city::RoadProfile::preset(name)
-                .ok_or_else(|| format!("no road preset `{name}`"))?;
-            let points = crate::city::route::find(
-                project,
-                terrain,
-                *from,
-                *to,
-                max_grade.unwrap_or(0.1),
-                *water,
-            )?;
-            let drawn = crate::city::edit::Drawn {
-                id,
-                points: &points,
-                profile,
-                radius: 25.,
-                spiral: 10.,
-                furniture: &[],
-                snap: 3.,
-                drape: false,
-                max_grade: None,
-            };
-            touched.extend(crate::city::edit::draw_road(project, drawn)?);
-        }
-        ShapeOp::Weathering { amount, ids } => {
-            if !(0. ..=1.).contains(amount) {
-                return Err("amount is 0 to 1".into());
-            }
-            for id in ids {
-                entity(project, id)?;
-            }
-            for e in project.entities.values_mut() {
-                if !ids.is_empty() && !ids.contains(&e.id) {
-                    continue;
-                }
-                match &mut e.kind {
-                    EntityKind::Road { profile, .. } => profile.weather = *amount,
-                    EntityKind::Building { facade, .. } => facade.weather = *amount,
-                    _ => continue,
-                }
-                touched.insert(e.id.clone());
-            }
-        }
-        ShapeOp::RoadConform { terrain, margin } => {
-            crate::city::edit::conform(project, terrain, margin.unwrap_or(6.))?;
-            touched.insert(terrain.clone());
-        }
         ShapeOp::PrefabPlace {
             id,
             prefab,
@@ -1190,7 +1255,7 @@ fn run(project: &mut Project, op: &ShapeOp, touched: &mut BTreeSet<String>) -> R
             if project.entities.contains_key(id) {
                 return Err(format!("`{id}` is already in use"));
             }
-            let pivot = crate::city::pivot(project, prefab)
+            let pivot = crate::instance::pivot(project, prefab)
                 .ok_or_else(|| format!("no group `{prefab}`"))?;
             let mut copy = Entity::new(
                 id.clone(),

@@ -1,0 +1,229 @@
+use super::*;
+use serde_json::json;
+
+struct Temp(PathBuf);
+impl Temp {
+    fn new() -> Self {
+        let path = std::env::temp_dir().join(format!("mapper-plugin-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&path).unwrap();
+        Self(path)
+    }
+}
+impl Drop for Temp {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn example() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/plugins/houses")
+}
+
+#[test]
+fn a_plugin_installs_once_and_is_enabled_per_project() {
+    let (library, project_a, project_b) = (Temp::new(), Temp::new(), Temp::new());
+    install(&library.0, &example()).unwrap();
+    // Installing again replaces it.
+    install(&library.0, &example()).unwrap();
+    assert!(installed(&library.0).0.contains_key("houses"));
+
+    let call_in = |folder: &Path, args| call(&library.0, folder, "houses", "terrace", &args);
+    assert!(call_in(&project_a.0, json!({})).is_err_and(|e| e.contains("not enabled")));
+    enable(&library.0, &project_a.0, "houses", true).unwrap();
+    // A map in a folder below belongs to the same project.
+    let below = project_a.0.join("maps");
+    std::fs::create_dir(&below).unwrap();
+    let made = call_in(&below, json!({"count": 2})).unwrap();
+    assert_eq!(made.args["count"], 2);
+    assert_eq!(made.args["roof"], "gable");
+    assert!(made.modules.contains_key("palette"));
+    assert!(call_in(&project_b.0, json!({})).is_err());
+
+    assert!(call_in(&below, json!({"count": 99})).is_err());
+    assert!(call_in(&below, json!({"roof": "dome"})).is_err());
+    assert!(call_in(&below, json!({"colour": 1})).is_err());
+
+    enable(&library.0, &below, "houses", false).unwrap();
+    assert!(call_in(&below, json!({})).is_err());
+    assert!(!below.join(PROJECT_FILE).exists());
+    remove(&library.0, "houses").unwrap();
+    assert!(enable(&library.0, &project_a.0, "houses", true).is_err());
+    // Removing keeps the plugin aside, so it can be put back.
+    restore(&library.0, "houses").unwrap();
+    assert!(installed(&library.0).0.contains_key("houses"));
+    assert!(restore(&library.0, "houses").is_err());
+}
+
+#[test]
+fn a_bad_plugin_is_refused() {
+    let (library, source) = (Temp::new(), Temp::new());
+    let write = |manifest: Value| {
+        std::fs::write(source.0.join(MANIFEST), manifest.to_string()).unwrap();
+        install(&library.0, &source.0)
+    };
+    let plugin = |id: &str, script: &str| {
+        json!({"id": id, "name": "P", "version": "1",
+               "tools": [{"id": "t", "name": "T", "script": script}]})
+    };
+    std::fs::write(source.0.join("t.luau"), "").unwrap();
+    assert!(write(plugin("../up", "t.luau")).is_err());
+    assert!(write(plugin("p", "../t.luau")).is_err());
+    assert!(write(plugin("p", "missing.luau")).is_err());
+    write(plugin("p", "t.luau")).unwrap();
+    assert!(remove(&library.0, "..").is_err());
+}
+
+#[test]
+fn every_example_tool_runs_with_its_defaults() {
+    let (library, folder) = (Temp::new(), Temp::new());
+    let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/plugins");
+    for entry in std::fs::read_dir(examples).unwrap() {
+        let manifest = install(&library.0, &entry.unwrap().path()).unwrap();
+        enable(&library.0, &folder.0, &manifest.id, true).unwrap();
+        for tool in &manifest.tools {
+            let made = call(&library.0, &folder.0, &manifest.id, &tool.id, &Value::Null).unwrap();
+            let mut map = crate::Project::new("t");
+            let mut touched = BTreeSet::new();
+            let mut run = |map: &mut crate::Project| {
+                crate::script::run(
+                    map,
+                    &made.source,
+                    &made.args,
+                    1,
+                    &made.modules,
+                    None,
+                    &mut touched,
+                )
+                .unwrap_or_else(|e| panic!("{}/{}: {e}", manifest.id, tool.id));
+            };
+            run(&mut map);
+            assert!(!map.entities.is_empty());
+            assert!(crate::generate::lower(&map).1.is_empty());
+            // A second run replaces rather than adds.
+            let count = map.entities.len();
+            run(&mut map);
+            assert_eq!(map.entities.len(), count);
+        }
+    }
+}
+
+#[test]
+fn a_run_is_remembered_updated_and_guards_hand_edits() {
+    let (library, folder) = (Temp::new(), Temp::new());
+    install(&library.0, &example()).unwrap();
+    enable(&library.0, &folder.0, "houses", true).unwrap();
+    let apply = |map: &mut crate::Project, args: Value, id: Option<&str>, overwrite| {
+        let new = !id.is_some_and(|id| map.entities.contains_key(id));
+        let request = run::Request {
+            plugin: new.then_some("houses"),
+            tool: new.then_some("terrace"),
+            args: &args,
+            seed: None,
+            run: id,
+            overwrite,
+        };
+        let mut work = map.clone();
+        run::apply(
+            &mut work,
+            &library.0,
+            &folder.0,
+            request,
+            &mut BTreeSet::new(),
+        )?;
+        *map = work;
+        Ok::<_, String>(())
+    };
+    let mut map = crate::Project::new("t");
+    apply(&mut map, json!({"count": 3, "roof": "hip"}), None, false).unwrap();
+    apply(&mut map, json!({"count": 2}), None, false).unwrap();
+    // Two runs do not share names: houses and one record each.
+    assert_eq!(map.entities.len(), 3 + 2 + 2);
+    apply(&mut map, json!({"count": 5}), Some("terrace-1"), false).unwrap();
+    assert_eq!(map.entities.len(), 5 + 2 + 2);
+    let house = serde_json::to_value(&map.entities["terrace-1-5"]).unwrap();
+    assert_eq!(house["kind"]["facade"]["roof_shape"], "hip");
+
+    map.entities
+        .get_mut("terrace-1-1")
+        .unwrap()
+        .transform
+        .translation[1] = 2.;
+    let refused = apply(&mut map, json!({"count": 4}), Some("terrace-1"), false);
+    assert!(refused.is_err_and(|e| e.contains("terrace-1-1")));
+    assert!(
+        run::end(
+            &mut map.clone(),
+            "terrace-1",
+            false,
+            false,
+            &mut BTreeSet::new()
+        )
+        .is_err()
+    );
+    apply(&mut map, json!({"count": 4}), Some("terrace-1"), true).unwrap();
+    assert_eq!(map.entities.len(), 4 + 2 + 2);
+
+    run::end(&mut map, "terrace-1", true, false, &mut BTreeSet::new()).unwrap();
+    assert_eq!(map.entities.len(), 4 + 2 + 1);
+    run::end(&mut map, "terrace-2", false, false, &mut BTreeSet::new()).unwrap();
+    assert_eq!(map.entities.len(), 4);
+}
+
+#[test]
+fn a_zip_installs_like_a_folder() {
+    use std::io::Write;
+    let (library, work) = (Temp::new(), Temp::new());
+    let zip_path = work.0.join("houses.zip");
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(&zip_path).unwrap());
+    let options = zip::write::SimpleFileOptions::default();
+    let mut add = |name: &str, bytes: Vec<u8>| {
+        zip.start_file(name, options).unwrap();
+        zip.write_all(&bytes).unwrap();
+    };
+    // The plugin sits in one folder, with a stray file and an escaping path.
+    for (inside, name) in [
+        ("plugin.json", "plugin.json"),
+        ("terrace.luau", "terrace.luau"),
+        ("lib/palette.luau", "lib/palette.luau"),
+    ] {
+        add(
+            &format!("houses/{inside}"),
+            std::fs::read(example().join(name)).unwrap(),
+        );
+    }
+    add("houses/notes.txt", b"ignored".to_vec());
+    add("../escape.luau", b"bad".to_vec());
+    zip.finish().unwrap();
+
+    let manifest = install(&library.0, &zip_path).unwrap();
+    assert_eq!(manifest.id, "houses");
+    assert!(library.0.join("houses/lib/palette.luau").is_file());
+    assert!(!library.0.join("houses/notes.txt").exists());
+    assert!(!work.0.join("escape.luau").exists() && !library.0.join("escape.luau").exists());
+    // No unpacking leftovers.
+    assert!(std::fs::read_dir(&library.0).unwrap().flatten().all(|e| {
+        let name = e.file_name().to_string_lossy().into_owned();
+        !name.starts_with(".unzip")
+    }));
+    assert!(install(&library.0, &work.0.join("missing.zip")).is_err());
+}
+
+#[test]
+fn a_plugin_adds_road_presets_for_its_projects() {
+    let (library, project) = (Temp::new(), Temp::new());
+    // Presets come from the user data folder, so use a scoped one.
+    let data = library.0.join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    let plugins = data.join("friendslop/mapper/plugins");
+    std::fs::create_dir_all(&plugins).unwrap();
+    install(&plugins, &example()).unwrap();
+    assert!(plugins.join("houses/roads.json").is_file());
+    enable(&plugins, &project.0, "houses", true).unwrap();
+    // `road_presets` reads the real library path, which `library()` takes from
+    // the environment: check the file parses as profiles instead.
+    let text = std::fs::read_to_string(plugins.join("houses/roads.json")).unwrap();
+    let set: serde_json::Map<String, Value> = serde_json::from_str(&text).unwrap();
+    for (_, fields) in set {
+        assert!(fields.is_object());
+    }
+}

@@ -392,7 +392,8 @@ impl Textures {
 pub(super) enum Look {
     Standard(Box<StandardMaterial>),
     Terrain(TerrainSplat),
-    Road(Box<RoadSurface>),
+    /// A procedural (`road:`) surface, drawn by the road shader.
+    Procedural(Box<RoadSurface>),
 }
 
 /// The textured look of a mesh, or `None` for plain colors and images or
@@ -431,7 +432,7 @@ pub(super) fn surface(
                 ..default()
             })))
         }
-        material::Surface::Road(road) => {
+        material::Surface::Procedural(road) => {
             let slots: Vec<Layer> = road
                 .slots
                 .iter()
@@ -446,7 +447,7 @@ pub(super) fn surface(
                 RoadSurface::new(&road.recipe, road.size, &slots, |size, pixels, kind| {
                     textures.get(images, size, pixels, kind)
                 });
-            Some(Look::Road(Box::new(surface)))
+            Some(Look::Procedural(Box::new(surface)))
         }
         material::Surface::Blend(splat) => {
             let maps = SplatMaps {

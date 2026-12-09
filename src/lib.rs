@@ -1,11 +1,16 @@
 //! Authoritative, renderer-independent Mapper project and editing model.
-pub mod city;
 pub mod collab;
 pub mod definitions;
 pub mod diagnostics;
 pub mod export;
+pub mod generate;
+pub mod geom;
 pub mod geometry;
+pub mod instance;
 pub mod material;
+pub mod plugin;
+pub mod procedural;
+pub mod script;
 pub mod shaping;
 pub mod workspace;
 
@@ -40,6 +45,16 @@ impl Default for Transform {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum EntityKind {
+    /// What a plugin run made and with which settings. Written by the `plugin`
+    /// op; it has no geometry. Deleting it detaches the run.
+    PluginRun {
+        plugin: String,
+        tool: String,
+        args: serde_json::Value,
+        seed: u64,
+        /// Each object made, with a fingerprint that shows later hand edits.
+        made: BTreeMap<EntityId, String>,
+    },
     Brush {
         operation: BrushOperation,
         size: [f32; 3],
@@ -77,6 +92,9 @@ pub enum EntityKind {
         /// Materials painted over `material`, bottom first.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         layers: Vec<TerrainLayer>,
+        /// Cells left open, counted row by row, where tunnels come through.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        holes: Vec<u32>,
     },
     LinkedProp {
         asset: PathBuf,
@@ -96,10 +114,6 @@ pub enum EntityKind {
     Marker {
         category: String,
     },
-    /// A jump, loop, corkscrew or half-pipe, solid in a game.
-    Stunt {
-        piece: city::Stunt,
-    },
     /// A live copy of the entities in the group `prefab`, moved by this
     /// entity's transform about `pivot`. Editing the group changes every copy.
     Instance {
@@ -108,44 +122,57 @@ pub enum EntityKind {
         #[serde(default)]
         pivot: Option<[f32; 3]>,
     },
-    /// Where roads end and meet, at the entity's position.
-    RoadNode {
-        /// Curb radius here, in place of the roads' own.
-        #[serde(default)]
-        corner_radius: Option<f32>,
-        #[serde(default)]
-        control: city::Control,
-        /// Radius of a roundabout's central island. Default 8.
-        #[serde(default)]
-        island_radius: Option<f32>,
+    /// An entity of a kind a plugin defines. Stored as `{"type": kind, ...data}`;
+    /// see `docs/generators.md`. Never produced by the derived serde impls.
+    #[serde(skip)]
+    Custom {
+        kind: String,
+        data: serde_json::Map<String, serde_json::Value>,
     },
-    /// A road between two road_node entities. Its transform is unused.
-    Road {
-        from: EntityId,
-        to: EntityId,
-        /// World points of intersection of the straights, in order. The axis
-        /// rounds each and takes its height.
-        #[serde(default)]
-        via: Vec<[f32; 3]>,
-        profile: city::RoadProfile,
-        /// Curve radius wanted at each point.
-        radius: f32,
-        /// Length of the clothoid easing into and out of each curve.
-        #[serde(default)]
-        spiral: f32,
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        furniture: Vec<city::Furniture>,
-        /// Makes this a one-way ramp from `from` into the side of another
-        /// road; `to` then names that road.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        merge: Option<city::Merge>,
-    },
-    /// A building standing on its footprint of local `[x, z]` corners.
-    Building {
-        footprint: Vec<[f32; 2]>,
-        #[serde(default)]
-        facade: city::Facade,
-    },
+}
+
+/// Reads an entity's `kind`: the core kinds as usual, any other `type` as a
+/// plugin-defined [`EntityKind::Custom`], with the defaults its plugin
+/// declares filled in.
+fn read_kind<'de, D: serde::Deserializer<'de>>(de: D) -> Result<EntityKind, D::Error> {
+    use serde::de::Error;
+    let mut value = serde_json::Value::deserialize(de)?;
+    let tag = value
+        .get("type")
+        .and_then(|t| t.as_str())
+        .map(str::to_owned);
+    match serde_json::from_value::<EntityKind>(value.clone()) {
+        Ok(kind) => Ok(kind),
+        Err(error) => match (tag, value.as_object_mut()) {
+            (Some(kind), Some(data)) if error.to_string().starts_with("unknown variant") => {
+                data.remove("type");
+                let mut data = std::mem::take(data);
+                generate::normalize(&kind, &mut data);
+                Ok(EntityKind::Custom { kind, data })
+            }
+            _ => Err(D::Error::custom(error)),
+        },
+    }
+}
+
+impl EntityKind {
+    /// A kind from its JSON (`{"type": ..., ...}`), as entities are read: a
+    /// plugin-defined kind becomes [`EntityKind::Custom`] with its defaults.
+    pub fn from_value(value: serde_json::Value) -> Result<Self, serde_json::Error> {
+        read_kind(value)
+    }
+}
+
+fn write_kind<S: serde::Serializer>(kind: &EntityKind, ser: S) -> Result<S::Ok, S::Error> {
+    match kind {
+        EntityKind::Custom { kind, data } => {
+            let mut map = serde_json::Map::new();
+            map.insert("type".into(), kind.clone().into());
+            map.extend(data.iter().map(|(k, v)| (k.clone(), v.clone())));
+            serde_json::Value::Object(map).serialize(ser)
+        }
+        other => other.serialize(ser),
+    }
 }
 /// The solid a brush fills its `size` with. Cylinders and cones stand along
 /// local Y. A wedge and stairs are low at the front (+Z) and full height at
@@ -294,6 +321,7 @@ pub struct Entity {
     pub group: Option<String>,
     #[serde(default)]
     pub components: BTreeMap<String, serde_json::Value>,
+    #[serde(deserialize_with = "read_kind", serialize_with = "write_kind")]
     pub kind: EntityKind,
 }
 impl Entity {
@@ -724,7 +752,7 @@ fn validate_entity(e: &Entity) -> Result<(), Error> {
             ));
         }
     }
-    if let Some(problem) = city_problem(e) {
+    if let Some(problem) = kind_problem(e) {
         return Err(Error::Invalid(format!("{}: {problem}", e.id)));
     }
     if let EntityKind::Terrain {
@@ -804,61 +832,19 @@ fn validate_entity(e: &Entity) -> Result<(), Error> {
     }
     Ok(())
 }
-fn city_problem(e: &Entity) -> Option<&'static str> {
-    let finite = |v: &[f32]| v.iter().all(|v| v.is_finite());
-    let ok = match &e.kind {
+/// An instance's own checks, and a plugin-defined kind's: its declared
+/// schema and validator (see `docs/generators.md`).
+fn kind_problem(e: &Entity) -> Option<String> {
+    match &e.kind {
         EntityKind::Instance { prefab, pivot } => {
+            let finite = |v: &[f32]| v.iter().all(|v| v.is_finite());
             let [x, y, z] = e.transform.scale;
-            return (prefab.is_empty()
-                || x <= 0.
-                || x != y
-                || x != z
-                || !pivot.iter().all(|p| finite(p)))
-            .then_some("an instance needs a prefab group name and an even, positive scale");
+            (prefab.is_empty() || x <= 0. || x != y || x != z || !pivot.iter().all(|p| finite(p)))
+                .then(|| "an instance needs a prefab group name and an even, positive scale".into())
         }
-        EntityKind::Stunt { piece } => piece.is_valid(),
-        EntityKind::RoadNode {
-            corner_radius,
-            island_radius,
-            ..
-        } => {
-            finite(&e.transform.translation)
-                && island_radius.is_none_or(|r| (2. ..=100.).contains(&r))
-                && corner_radius.is_none_or(|r| (0. ..=50.).contains(&r))
-        }
-        EntityKind::Road {
-            via,
-            profile,
-            radius,
-            spiral,
-            furniture,
-            merge,
-            ..
-        } => {
-            merge.as_ref().is_none_or(|m| {
-                finite(&m.at)
-                    && m.leaves.is_none_or(|p| finite(&p))
-                    && (0. ..=1000.).contains(&m.lane)
-                    && (1. ..=500.).contains(&m.taper)
-            }) && via.len() <= 200
-                && via.iter().all(|p| finite(p))
-                && profile.is_valid()
-                && (0.5..=10_000.).contains(radius)
-                && (0. ..=500.).contains(spiral)
-                && furniture.iter().all(|f| {
-                    f.spacing >= 0.5
-                        && finite(&[f.spacing, f.offset, f.yaw])
-                        && (f.prefab.is_some() != f.asset.is_some())
-                })
-        }
-        EntityKind::Building { footprint, facade } => {
-            (3..=200).contains(&footprint.len())
-                && footprint.iter().all(|p| finite(p))
-                && facade.is_valid()
-        }
-        _ => true,
-    };
-    (!ok).then_some("road or building values are out of range; see describe_op")
+        EntityKind::Custom { kind, data } => generate::check(kind, data).err(),
+        _ => None,
+    }
 }
 #[derive(Debug)]
 pub enum Error {

@@ -1,0 +1,77 @@
+-- What lots place: boxes, and the map's model or a placeholder for the two
+-- kinds a ground uses (`tree`, `parked_car`). Places props on grounds.
+local vec = require("vec")
+
+local M = {}
+
+-- A box on `base`: `size` is across, up and toward `facing`.
+function M.block(d, color, base, facing, size)
+	local across = vec.right(facing)
+	local b2 = { base[1], base[3] }
+	local function corner(a, b)
+		return vec.add(b2, vec.add(vec.scale(across, a * size[1] / 2), vec.scale(facing, b * size[3] / 2)))
+	end
+	local ring = { corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1) }
+	for i = 1, 4 do
+		local a, b = ring[i], ring[i % 4 + 1]
+		local out = vec.sub(vec.scale(vec.add(a, b), 0.5), b2)
+		d:wall(color, a, b, base[2], base[2] + size[2], out)
+	end
+	d:floor(color, ring, base[2] + size[2])
+end
+
+-- Stands the model for `kind` from `props`; false when there is none.
+function M.model(ctx, owner, props, kind, id, base, facing, tall)
+	local prop = props[kind]
+	if not prop then
+		return false
+	end
+	local transform = {
+		translation = base,
+		rotation = { 0, math.atan2(facing[1], facing[2]), 0 },
+		scale = { 1, tall, 1 },
+	}
+	if prop.prefab then
+		ctx.out.place({ id = id, prefab = prop.prefab, transform = transform, group = owner.group })
+	elseif prop.asset then
+		ctx.out.entity({
+			id = id,
+			name = id,
+			transform = transform,
+			kind = { type = "linked_prop", asset = prop.asset },
+		})
+	else
+		return false
+	end
+	return true
+end
+
+local POLE = "#3a3e42"
+
+-- A street prop: the map's model, or its placeholder.
+function M.stand(ctx, d, owner, props, kind, id, base, facing)
+	if M.model(ctx, owner, props, kind, id, base, facing, 1) then
+		return
+	end
+	ctx.out.stand_in(kind)
+	local function up(h)
+		return { base[1], base[2] + h, base[3] }
+	end
+	local function ahead(dist, h)
+		return { base[1] + facing[1] * dist, base[2] + h, base[3] + facing[2] * dist }
+	end
+	if kind == "tree" then
+		M.block(d, "#5b4632", base, facing, { 0.25, 2.4, 0.25 })
+		M.block(d, "#4d6b38", up(2.2), facing, { 2.2, 2, 2.2 })
+	elseif kind == "parked_car" then
+		local shades = { "#8f2f2a", "#2c4f7c", "#c9c9c4", "#2b2e31" }
+		local shade = shades[math.floor(math.abs(base[1] * 7.3 + base[3] * 3.1)) % 4 + 1]
+		M.block(d, shade, up(0.3), facing, { 1.8, 0.6, 4.3 })
+		M.block(d, "#33434f", ahead(-0.2, 0.9), facing, { 1.7, 0.55, 2.2 })
+		for _, e in { -1.4, 1.4 } do
+			M.block(d, "#151515", ahead(e, 0), facing, { 1.85, 0.62, 0.65 })
+		end
+	end
+end
+
+return M

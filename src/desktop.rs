@@ -86,8 +86,12 @@ impl Theme {
     }
 }
 
+mod cuts;
+mod dialog;
 mod materials;
+mod plugins;
 mod selection;
+mod settings;
 
 #[derive(Default, Resource)]
 struct View {
@@ -132,6 +136,10 @@ struct View {
     reset_camera: bool,
     camera_mode: CameraMode,
     asset_search: String,
+    /// The Settings dialog, while it is open.
+    settings: Option<settings::State>,
+    /// Tools of the plugins this project uses, refreshed on each rebuild.
+    plugin_tools: Vec<plugins::Entry>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -313,17 +321,14 @@ fn same_baked_geometry(a: &MapEntity, b: &MapEntity) -> bool {
 fn baked_geometry(project: &mapper::Project) -> impl Iterator<Item = &MapEntity> {
     project.entities.values().filter(|entity| {
         !entity.hidden
-            && matches!(
-                entity.kind,
+            && match &entity.kind {
                 EntityKind::Brush { .. }
-                    | EntityKind::MeshPatch { .. }
-                    | EntityKind::Terrain { .. }
-                    | EntityKind::Instance { .. }
-                    | EntityKind::RoadNode { .. }
-                    | EntityKind::Road { .. }
-                    | EntityKind::Building { .. }
-                    | EntityKind::Stunt { .. }
-            )
+                | EntityKind::MeshPatch { .. }
+                | EntityKind::Terrain { .. }
+                | EntityKind::Instance { .. } => true,
+                EntityKind::Custom { kind, .. } => mapper::generate::handles(kind),
+                _ => false,
+            }
     })
 }
 
@@ -332,6 +337,11 @@ struct TransformGizmos;
 
 #[derive(Component, Clone)]
 enum Action {
+    /// Add or drop a solid from the selected cut's targets.
+    CutTarget(String),
+    /// Run a plugin tool with its default settings: plugin, tool.
+    Plugin(String, String),
+    Settings(settings::Do),
     New,
     Open,
     Save,
@@ -458,6 +468,7 @@ pub fn run(workspace: SharedWorkspace, network: Option<crate::network::Collabora
     )
     .add_systems(Update, (selection::modifiers, selection::outlines))
     .add_systems(Update, scroll_sidebar)
+    .add_systems(Update, (settings::name_input, settings::escape))
     .add_systems(
         Update,
         (
@@ -1055,6 +1066,7 @@ fn rebuild_ui(
         return;
     }
     view.ui_generation = Some(workspace.generation);
+    view.plugin_tools = plugins::enabled(&workspace);
     for entity in &existing {
         commands.entity(entity).despawn();
     }
@@ -1109,6 +1121,16 @@ fn rebuild_ui(
                     title_menu(top, &theme, &view, label, menu);
                 }
                 top.spawn(ds::divider(true));
+                // The project this map belongs to, when it has a name.
+                if let Some(name) = workspace
+                    .root()
+                    .ok()
+                    .and_then(|folder| mapper::plugin::project(folder).ok())
+                    .map(|(_, settings)| settings.name)
+                    .filter(|name| !name.is_empty())
+                {
+                    text(top, format!("{name} ›"), 13., theme.dim);
+                }
                 top.spawn((
                     ProjectTitle,
                     SharedText,
@@ -1244,6 +1266,7 @@ fn rebuild_ui(
                         if view.tab == SidebarTab::World {
                             let sunlit = has_sun(project);
                             world_panel(outline, &theme, &view, &project.world, sunlit);
+                            plugins::buttons(outline, &theme, &view, mapper::plugin::Place::World);
                         }
                         if view.tab == SidebarTab::Assets {
                             text(outline, "Search project assets · Enter", 12., theme.dim);
@@ -1307,6 +1330,8 @@ fn rebuild_ui(
                                 .values()
                                 .filter(|entity| entity.group.is_none())
                                 .filter(|entity| !nested(project, entity))
+                                // Plugin runs are records, not objects.
+                                .filter(|e| !matches!(e.kind, EntityKind::PluginRun { .. }))
                             {
                                 outline_branch(outline, project, object, &view, 0);
                             }
@@ -1402,6 +1427,7 @@ fn rebuild_ui(
                                     }
                                 });
                                 tool_options(stack, &theme, &view, project.definitions.as_ref());
+                                plugins::toolbar(stack, &view);
                             });
                     });
                 workbench
@@ -1576,6 +1602,9 @@ fn rebuild_ui(
                 };
                 shortcut_text(foot, &status, 12., theme.fg);
             });
+            if let Some(state) = &view.settings {
+                settings::spawn(root, state);
+            }
         });
 }
 
@@ -1635,8 +1664,10 @@ fn refresh_selection(
                 content.spawn(ds::divider(false));
                 text(content, "PROPERTIES", 11., ds::DIM);
                 controls(content, &theme, entity);
+                cuts::section(content, project, entity);
                 materials::section(content, &theme, &view, entity, workspace.root().ok());
                 entity_fields(content, &theme, entity, project.definitions.as_ref(), false);
+                plugins::buttons(content, &theme, &view, mapper::plugin::Place::Inspector);
             } else {
                 text(content, "Select an object", 13., theme.dim);
             }
@@ -1749,7 +1780,7 @@ fn title_menu(
         };
         let item = |label: &str, action| MenuEntry::new(label, action);
         let choices = match menu {
-            DesktopMenu::File => vec![
+            DesktopMenu::File => [
                 MenuEntry {
                     shortcut: shortcut("⌘O", "Ctrl+O"),
                     ..item("Open…", Action::Open)
@@ -1764,7 +1795,14 @@ fn title_menu(
                 },
                 item("Load entity definitions…", Action::LoadDefinitions),
                 item("New map…", Action::New),
-            ],
+            ]
+            .into_iter()
+            .chain(
+                plugins::menu(view)
+                    .into_iter()
+                    .map(|(label, action)| item(&label, action)),
+            )
+            .collect(),
             DesktopMenu::View => vec![
                 MenuEntry {
                     selected: view.show_grid,
@@ -1785,6 +1823,14 @@ fn title_menu(
                     selected: view.show_presence,
                     ..item("Show agent presence", Action::Presence)
                 },
+                item(
+                    "Project settings…",
+                    Action::Settings(settings::Do::Open(settings::Page::Project)),
+                ),
+                item(
+                    "Plugins…",
+                    Action::Settings(settings::Do::Open(settings::Page::Plugins)),
+                ),
                 item("Invite…", Action::Invite(false)),
                 item("Invite agent…", Action::Invite(true)),
             ],
@@ -3638,6 +3684,12 @@ fn activate(
     let Ok(action) = actions.get(event.entity) else {
         return;
     };
+    if let Action::Settings(step) = action {
+        view.menu = None;
+        settings::run(step, &session, &mut view);
+        view.ui_generation = None;
+        return;
+    }
     if let Action::Select(id) = action {
         selection::pick(&mut view, vec![id.clone()]);
         if view.menu.take().is_some() {
@@ -3693,6 +3745,20 @@ fn run_action(
         view.menu = None;
     }
     match action {
+        Action::Settings(_) => {}
+        Action::CutTarget(solid) => {
+            let cut = view
+                .selected
+                .as_ref()
+                .and_then(|id| workspace.editor.project.entities.get(id))
+                .cloned();
+            if let Some(cut) = cut {
+                cuts::toggle(&mut workspace, &cut, solid)?;
+            }
+        }
+        Action::Plugin(plugin, tool) => {
+            view.status = plugins::run(&mut workspace, plugin, tool)?;
+        }
         Action::New => {
             workspace.create("Untitled".into())?;
             view.selected = None;
@@ -4617,7 +4683,7 @@ fn rebuild_scene(
     view.scene_revision = Some(key);
     let mut retained = std::collections::BTreeSet::new();
     // Models and lights inside blocks and along roads draw as their own.
-    let (lowered, _) = mapper::city::lower(project);
+    let (lowered, _) = mapper::generate::lower(project);
     for (draw, _, linked, current_transform, current_visibility) in &linked_draws {
         let object = lowered.entities.get(&linked.id);
         let retained_object = object.filter(|object| {
@@ -4651,7 +4717,7 @@ fn rebuild_scene(
         let texture = mesh
             .material
             .as_deref()
-            .filter(|value| !value.starts_with('#'))
+            .filter(|value| !value.starts_with('#') && !value.starts_with("glow:"))
             .and_then(|value| asset_path(root, Path::new(value)))
             .map(|path| {
                 assets
@@ -4661,9 +4727,15 @@ fn rebuild_scene(
                     })
                     .load(path)
             });
+        let glow = mesh
+            .material
+            .as_deref()
+            .and_then(|value| value.strip_prefix("glow:"))
+            .and_then(|value| Srgba::hex(value).ok());
         let color = mesh
             .material
-            .as_ref()
+            .as_deref()
+            .map(|value| value.strip_prefix("glow:").unwrap_or(value))
             .and_then(|value| Srgba::hex(value).ok())
             .map(Color::from)
             .unwrap_or_else(|| Color::srgb(0.59, 0.60, 0.57));
@@ -4698,7 +4770,7 @@ fn rebuild_scene(
                     extension,
                 })));
             }
-            Some(materials::Look::Road(extension)) => {
+            Some(materials::Look::Procedural(extension)) => {
                 draw.insert(MeshMaterial3d(road_materials.add(
                     materials::RoadMaterial {
                         base: StandardMaterial {
@@ -4721,6 +4793,12 @@ fn rebuild_scene(
                         },
                         base_color_texture: texture,
                         perceptual_roughness: 0.85,
+                        emissive: glow.map_or(LinearRgba::BLACK, LinearRgba::from),
+                        alpha_mode: if color.alpha() < 1. {
+                            AlphaMode::Blend
+                        } else {
+                            AlphaMode::Opaque
+                        },
                         ..default()
                     },
                 };
@@ -4735,7 +4813,7 @@ fn rebuild_scene(
         let drawn = if project.entities.contains_key(&entity.id) {
             entity.id.as_str()
         } else {
-            mapper::city::owner(&entity.id)
+            mapper::instance::owner(&entity.id)
         }
         .to_owned();
         match &entity.kind {

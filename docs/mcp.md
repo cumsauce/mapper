@@ -63,8 +63,10 @@ ground (and may name linked models), and `offset` raises or sinks them.
 (`position`, `target`, `fov_deg`, `above_ground_m`; 1.7 is eye level). Camera
 views use the map's sun and an approximate sky; set `map_light` to choose. There
 are no shadows. With `textures` or a camera, linked models draw in their base
-colors and PNG textures; otherwise in the identifying colors the result lists. Images go to
-2048 pixels and 5 million triangles.
+colors and PNG textures; otherwise in the identifying colors the result lists.
+`cut` opens the scene at a plane (`{"axis":"y","at":3}` takes roofs off 3 m up;
+`keep` is `below` or `above`), for looking into rooms from above or from a
+camera. Images go to 2048 pixels and 5 million triangles.
 
 This example places a brush whose top is at 1 m. Replace the document ID and
 head with values from the actual snapshot, and give the edit a fresh UUID.
@@ -198,6 +200,12 @@ timeout inspect before sending them again.
 | `group` | `ids`, `group` (omit to ungroup) |
 | `rename_group` | `from`, `to` |
 
+Plugins add more ops; the built-in `city` plugin's (`road`, `road_junction`,
+`road_interchange`, `road_route`, `road_conform`, `city_fill`, `river`,
+`building_interior`, `weathering`) are in [the city guide](cities.md).
+`describe_op {}` lists them under `plugin_ops`, and `describe_op` with one's
+name gives its arguments' schema.
+
 Triangle numbers count `indices` in threes. Copies are named `id-2`, `id-3`
 and so on, and take along the cuts that target only them. The editor and
 textured views blend a painted terrain's layers at their own tile sizes (splat
@@ -216,140 +224,12 @@ shadows or reflections of the scene.
 {"op":"terrain_sculpt","id":"ground","mode":"raise","at":[4,2],"radius":6,"amount":1.5}
 ```
 
-## Cities: reusable blocks, roads and buildings
+## Cities and scripts
 
-These are authored entities that generate geometry. Editing one regenerates it,
-in an open window too. Call `describe_op` with `instance`, `road`, `road_node`
-or `building` for every field.
-
-**Reusable blocks.** Build a master once, off to the side, and `group` it. Then
-`{"op":"prefab_place","id":"lamp-1","prefab":"lamp","at":[4,0,2],"yaw":0}`
-places a live copy (an `instance`); editing the master changes every copy.
-Brushes, meshes, models, lights, colliders and other instances are copied, and
-cuts stay inside the copy.
-
-**Roads.** `shape_map` `road` adds a road through world points:
-
-```json
-{"op":"road","id":"main","preset":"avenue","points":[[-100,0,0],[0,0,0],[80,0,60]],
- "radius":40,"furniture":[{"prefab":"lamp","spacing":18,"offset":0.5}]}
-```
-
-- Presets: `alley`, `street`, `avenue`, `boulevard`, `highway`, `dirt`,
-  `track` (one lane of dirt), `race`, `cobble` and `rail`. `profile` overrides any field: 1 to 12 lanes of
-  1 to 10 m, parking, bike lanes, median, sidewalk. Traffic keeps right.
-- Road surfaces are drawn by shader, not stored as pictures: tiling materials
-  with lane lines, markings and weathering computed over them. A road whose
-  `asphalt` is an image file gets no markings; use a `#RRGGBB` color or a
-  `mat:` library material.
-- `profile.weather` (0 to 1, default 0.4) ages roads and intersections: tyre
-  marks, oil, dust, cracks, repairs and faded paint, with matching relief and
-  shine, and chips and shifts kerb stones. `wear` fades paint alone, `grain` mottles, `ruts` presses wheel
-  tracks, `traffic_marks: false` keeps lanes unmarked and `shoulder` adds a
-  gravel verge that breaks up into the ground (solid without the plugin) (run `road_conform` so the ground meets it). A building's
-  `facade.weather` (default 0.35) adds grime and rain streaks.
-- `{"op":"weathering","amount":0.8}` sets every road's and building's weathering
-  at once (or just `ids`): 0 is new, 1 badly worn, with ragged and flaking
-  paint and grimy edges.
-- `race`, `cobble` and `rail` presets are built entirely from the two
-  extension points below, as any other kind of road can be.
-- `profile.layers` lays more over the surface, later over earlier: `shape`
-  (`rect`, `ellipse`, `triangle` with `points`), `across` meters measured
-  `from` the `center`, `left` or `right` edge, `along` meters (negative from
-  the far end), `every_along` / `every_across` `[period, length]` repeats,
-  `slant`, `color`, `opacity`, `material` (a road holds four), `height` (shading
-  only), `roughness`, `metallic`, `wears`. For example hatching:
-  `{"across":[-2,2],"along":[10,30],"every_across":[1,0.3],"slant":1,"color":"#ffcc00"}`.
-- `profile.sweeps` runs solid box sections along the road (barriers, rails,
-  sleepers, kerbs): `across`, `width`, `bottom`, `height`, `material`, and
-  `every` `[period, length]` to break them up.
-- `road_interchange` takes `kind`: `diamond` (default) or `cloverleaf`, which
-  joins two highways with eight ramps and needs a few hundred meters of each
-  past the crossing (`loop_radius`, default 45). A ramp between two roads has
-  `merge.leaves`, a point beside the road it leaves, and its lane reports
-  `leaves` and `beside`.
-- A host's sidewalk stops where a ramp comes in and runs round its slip lane.
-- Roundabouts circulate as many lanes (up to three) as their widest approach.
-- Roads dress themselves: lamps and speed signs, and on wide enough sidewalks
-  hydrants, bins, trees and benches (`profile.dressing: false` leaves these
-  out). Edges 1 m or more above the ground get barriers, and decks 3 m up get
-  piers, kept off roads below. `profile.props.<kind>` takes `prefab` or
-  `asset`, `spacing` and `off` for `lamp`, `tree`, `bench`, `bin`, `hydrant`,
-  `speed_sign`, `bus_stop` (only when listed), `barrier`, `pier_column` and
-  `pier_cap`. A model stands with its origin on the ground and +Z toward the
-  road; a barrier runs along X with `spacing` its length, a pier column is 1 m
-  tall and stretched to fit, and a cap is 0.8 m tall.
-- Lamps carry a warm point light (`profile.lamp_light` lumens, default 8000;
-  0 for none). Headless views do not show it; a large map has many lights, so
-  check the frame cost in the game.
-- Also automatic: manhole covers and drains, dropped curbs at crossings,
-  `exit_sign` and `crash_cushion` at exits, `bollard` by wide sidewalks'
-  crossings, `ped_signal` at signals, `yield_sign` at roundabouts and
-  `utility_pole` with wires along dirt roads. Only when listed: `parked_car`,
-  `cone`, `roadwork` (and `bus_stop`). `along: [from, to]` limits a listed kind
-  to a stretch of the road.
-- Kinds without a model are drawn as plain placeholders and listed in
-  `inspect_roads` warnings; replace them before shipping a map.
-- `profile.round_back_corners` rounds the back of sidewalks at corners.
-- `road` with `drape: true` follows the ground however steep. Add
-  `max_grade` (rise over run, such as 0.08) to cut crests and fill dips.
-- `profile.bank` tilts the road into its curves by up to that many degrees.
-- `profile.signal_prefab` and `sign_prefab` stand your own group at each
-  approach in place of the plain signal or stop sign, facing local +Z towards
-  arriving traffic.
-- Roads join what they cross or end on within `snap` meters, splitting existing
-  roads. Roads 3 m or more apart in height pass over each other, on piers where
-  they stand over terrain. A road does not intersect itself.
-- Each middle point becomes a straight, clothoid (`spiral` meters), arc
-  (`radius`), clothoid, straight curve. Heights run in straight grades rounded
-  by parabolas and are level through intersections.
-- Intersections, curb returns, sidewalks, lane lines, stop lines and crosswalks
-  are generated. Move a `road_node` to move its roads.
-- `{"op":"road_conform","terrain":"ground"}` levels terrain to the roads. Run it
-  again after changing them.
-- `furniture` repeats a prefab or glTF along one or both sides; local +Z faces
-  the road.
-
-`inspect_roads` reports lengths, tightest curves, steepest grades, problems,
-lane count and the **blocks** the roads enclose. A block's `corners` are world
-`[x, z]` points inside the sidewalks.
-
-**Stunts.** Put a `stunt` entity with `piece.shape` of `kicker` (`width`,
-`length`, `height`), `loop` (`width`, `radius`, `shift`), `corkscrew` (`width`,
-`length`, `radius`, `turns`) or `half_pipe` (`length`, `radius`, `flat`). Each
-starts at the entity's origin heading +Z; move and turn it to meet a road. They
-get collision. Whether a car makes the loop depends on the game's physics.
-
-**Buildings.** Put a `building` with a `footprint` of local `[x, z]` corners.
-`facade` sets floors and heights, window bays, shopfront, parapet and materials;
-`window_prefab` places a group in every upper window.
-
-**Intersections.** `{"op":"road_junction","at":[0,0],"control":"signals"}` sets
-the nearest `road_node` (or give `node`) to `none`, `signals`, `stop` or
-`roundabout` (`island_radius`, default 8). Signals and stop signs are generated
-as simple placeholder geometry. `profile.turn_lane` is a turn lane's length
-before each intersection: left turns from a median of 2.5 m or more, else right
-turns from parking. Boulevards have 30 m by default.
-
-**Interchanges and ramps.** Cross a highway with a road at least 3 m higher or
-lower, then `{"op":"road_interchange","id":"ic","highway":"hw-1","cross":
-"over-1","reach":150,"spread":40}` adds the four ramps of a diamond. Both IDs
-are single road segments that actually cross. Lengthen `reach` if the ramps are
-too steep. One ramp is a `road` entity with `merge` (`at`, `exit`, `lane`,
-`taper`), starting at a `road_node` and ending alongside the road at `at`.
-
-**Routing over terrain.** `{"op":"road_route","id":"pass","terrain":"ground",
-"from":[-90,0],"to":[90,0],"max_grade":0.08,"water":0}` finds a way that keeps
-the grade down, goes round water and favors existing roads, then draws it. Run
-`road_conform` afterwards, and check `max_grade_percent` in `inspect_roads`:
-curve easing can make it slightly steeper than asked.
-
-Export writes the generated geometry, plus `NAME.lanes.json`: lane center lines,
-`next` links, each crossing path's `turn`, `beside` for turn lanes and ramp
-lanes (which a game merges into or out of), and `signals` with the two phases of
-road IDs at each signalled node. Signal timing is the game's. Roads and
-buildings and stunts are written to the collision file without authored
-colliders; brushes and prefabs still need colliders.
+Roads, buildings, districts, rivers, tunnels, reusable blocks and stunt pieces
+are in [the city guide](cities.md). Luau scripts that drive these same
+operations are in [the scripting guide](scripting.md), and installable
+[plugins](plugins.md) are managed with `list_plugins` and `manage_plugins`.
 
 ## Working in an open editor
 
