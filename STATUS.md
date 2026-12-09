@@ -35,8 +35,13 @@ Plugin icons (`icon`, PNG or SVG, shown in Settings) and `contributes`
 sections, File entries; see [plugins](docs/plugins.md)) compile and pass the
 manifest tests (`cargo test --lib plugin::`), but **were not looked at in a
 running window**: check the Settings icon and fallback, the flyout, strips and
-the Inspector section by hand, then run `scripts/install-macos.sh`. Plugin edit
-modes were left out on purpose. Not yet built: fields in sections, parameter controls (tools run with defaults; use `shape_map`
+the Inspector section and its fields by hand (sections now have `fields`:
+toggle, choice step and text controls whose values every run of the tool uses;
+the values and their parsing are unit-tested), then run
+`scripts/install-macos.sh`. The Bevy parts of this (flyouts, strips, section
+fields) were laid out from a mock, and `../modeler/design/mapper` has no
+flyout or strip yet: update the design to match. Plugin edit modes were left
+out on purpose. Not yet built: fields on toolbar buttons, entity-bound fields (tools run with defaults; use `shape_map`
 for settings), a run's Update/Detach/Remove in the Inspector, project name in
 the title bar, zip import. Runs are recorded in the map (hidden from the
 outline) and can be updated, removed or detached over MCP.

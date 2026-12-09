@@ -143,6 +143,8 @@ struct View {
     plugin_tools: Vec<plugins::Entry>,
     /// The plugin toolbar button whose subtools are showing.
     plugin_flyout: Option<(String, String)>,
+    /// Settings people changed in plugin sections, by (plugin, tool).
+    plugin_args: std::collections::BTreeMap<(String, String), serde_json::Map<String, serde_json::Value>>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -346,6 +348,8 @@ enum Action {
     Plugin(String, String),
     /// Open or close the subtools under a plugin's toolbar button.
     PluginFlyout(String, String),
+    /// Set a plugin tool's setting: plugin, tool, setting, value.
+    PluginSet(String, String, String, serde_json::Value),
     Settings(settings::Do),
     New,
     Open,
@@ -475,7 +479,12 @@ pub fn run(workspace: SharedWorkspace, network: Option<crate::network::Collabora
     .add_systems(Update, scroll_sidebar)
     .add_systems(
         Update,
-        (settings::name_input, settings::escape, plugin_icon::load),
+        (
+            settings::name_input,
+            settings::escape,
+            plugin_icon::load,
+            plugins::commit_field,
+        ),
     )
     .add_systems(
         Update,
@@ -3777,7 +3786,11 @@ fn run_action(
             }
         }
         Action::Plugin(plugin, tool) => {
-            view.status = plugins::run(&mut workspace, plugin, tool)?;
+            let set = view.plugin_args.get(&(plugin.clone(), tool.clone()));
+            view.status = plugins::run(&mut workspace, plugin, tool, set)?;
+        }
+        Action::PluginSet(plugin, tool, param, value) => {
+            plugins::set(view, plugin, tool, param, value.clone());
         }
         Action::PluginFlyout(plugin, tool) => {
             let key = (plugin.clone(), tool.clone());

@@ -105,6 +105,8 @@ fn icons_and_placements_are_checked() {
     for bad in refused {
         assert!(write(bad.clone()).is_err(), "{bad}");
     }
+    let section = |f: Value| json!({"contributes": {"world": [{"id": "w", "title": "W", "fields": [f]}]}});
+    assert!(write(section(json!({"tool": "nope"}))).is_err());
     let made = write(json!({"icon": "a.svg", "contributes": {
         "toolbar": [{"tool": "t", "subtools": ["u"]}]}}))
     .unwrap();
@@ -115,6 +117,23 @@ fn icons_and_placements_are_checked() {
     assert!(placed.world.is_empty());
     let loose = write(json!({})).unwrap().placements();
     assert_eq!(loose.world[0].tools, ["t", "u"]);
+}
+
+#[test]
+fn a_setting_is_parsed_like_its_type() {
+    let param = |kind: &str, extra: Value| -> Param {
+        let mut p = json!({"id": "p", "type": kind, "label": "P", "default": 1});
+        p.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        serde_json::from_value(p).unwrap()
+    };
+    let n = param("integer", json!({"min": 1, "max": 5}));
+    assert_eq!(n.parse(" 3 ").unwrap(), json!(3));
+    assert!(n.parse("9").is_err() && n.parse("x").is_err());
+    let at = param("point", json!({"default": [0, 0]}));
+    assert_eq!(at.parse("1.5, -2").unwrap(), json!([1.5, -2.0]));
+    assert!(at.parse("1").is_err());
+    let roof = param("choice", json!({"options": ["gable", "hip"], "default": "gable"}));
+    assert!(roof.parse("hip").is_ok() && roof.parse("flat").is_err());
 }
 
 #[test]

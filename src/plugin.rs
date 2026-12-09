@@ -86,7 +86,11 @@ impl Contributes {
         let is = |t: &String| t == tool;
         self.toolbar.iter().any(|e| is(&e.tool) || e.subtools.iter().any(is))
             || self.strips.iter().any(|s| s.tools.iter().any(is))
-            || self.inspector.iter().chain(&self.world).any(|s| s.tools.iter().any(is))
+            || self
+                .inspector
+                .iter()
+                .chain(&self.world)
+                .any(|s| s.tools.iter().any(is) || s.fields.iter().any(|f| is(&f.tool)))
             || self.menus.iter().any(|m| is(&m.tool))
     }
 }
@@ -125,6 +129,7 @@ impl Manifest {
                         title: "PLUGINS".into(),
                         applies_to: Vec::new(),
                         tools: ids(&tools),
+                        fields: Vec::new(),
                     };
                     if place == "inspector" {
                         all.inspector.push(section);
@@ -165,7 +170,22 @@ pub struct Section {
     /// Entity kinds this section is for (Inspector only); empty means any.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub applies_to: Vec<String>,
+    #[serde(default)]
     pub tools: Vec<String>,
+    /// Controls for tool settings, shown above the buttons. A tool run from
+    /// anywhere in the editor uses the values set here.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fields: Vec<FieldRef>,
+}
+
+/// One setting of a tool shown as a control; with no `param`, all of the
+/// tool's settings.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct FieldRef {
+    pub tool: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub param: Option<String>,
 }
 
 /// An entry in a menu that runs a tool.
@@ -359,6 +379,34 @@ impl Param {
     }
 }
 
+impl Param {
+    /// A value typed into a control, checked like any other.
+    pub fn parse(&self, text: &str) -> Result<Value, String> {
+        let text = text.trim();
+        let number = |t: &str| {
+            t.trim()
+                .parse::<f64>()
+                .map_err(|_| format!("`{}` needs a number", self.id))
+        };
+        let value = match self.kind {
+            ParamKind::Number => serde_json::json!(number(text)?),
+            ParamKind::Integer => serde_json::json!(number(text)?.round() as i64),
+            ParamKind::Boolean => Value::Bool(matches!(text, "true" | "on" | "yes")),
+            ParamKind::String | ParamKind::Choice => Value::String(text.to_owned()),
+            ParamKind::Point => {
+                let inner = text.trim_matches(|c| c == '[' || c == ']');
+                let parts: Vec<_> = inner.split(',').collect();
+                if parts.len() != 2 {
+                    return Err(format!("`{}` needs x, z", self.id));
+                }
+                serde_json::json!([number(parts[0])?, number(parts[1])?])
+            }
+        };
+        self.check(&value)?;
+        Ok(value)
+    }
+}
+
 fn plain_id(id: &str) -> bool {
     !id.is_empty()
         && !id.starts_with('.')
@@ -527,6 +575,15 @@ fn check_contributes(manifest: &Manifest) -> Result<(), String> {
             }
             for tool in &section.tools {
                 known("a section", tool)?;
+            }
+            for field in &section.fields {
+                known("a field", &field.tool)?;
+                let tool = manifest.tools.iter().find(|t| t.id == field.tool);
+                if let Some(param) = &field.param
+                    && !tool.is_some_and(|t| t.params.iter().any(|p| &p.id == param))
+                {
+                    return Err(format!("field names `{}.{param}`, which is not a setting", field.tool));
+                }
             }
         }
     }

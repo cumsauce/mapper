@@ -53,7 +53,8 @@ the plugin. Nothing in it runs Luau until someone uses a button.
 "contributes": {
   "toolbar":   [{ "tool": "terrace", "subtools": ["detached"] }],
   "strips":    [{ "id": "houses", "name": "Houses", "tools": ["terrace", "detached"] }],
-  "inspector": [{ "id": "houses", "title": "Houses", "applies_to": ["building"], "tools": ["detached"] }],
+  "inspector": [{ "id": "houses", "title": "Houses", "applies_to": ["building"],
+                 "fields": [{ "tool": "detached" }], "tools": ["detached"] }],
   "world":     [{ "id": "districts", "title": "Districts", "tools": ["fill"] }],
   "menus":     [{ "menu": "file", "label": "Add a terrace…", "tool": "terrace" }]
 }
@@ -63,11 +64,12 @@ the plugin. Nothing in it runs Luau until someone uses a button.
 | --- | --- |
 | `toolbar[]` | One button in the tool column per entry. With `subtools` (one level), the button opens a flyout of the tool and its subtools. |
 | `strips[]` | A named strip of buttons of its own in the tool column. |
-| `inspector[]`, `world[]` | A titled section of buttons in the Inspector or World tab. `applies_to` lists entity kinds (Inspector; empty means any selection). |
+| `inspector[]`, `world[]` | A titled section in the Inspector or World tab: controls for `fields`, then a button per tool in `tools`. `applies_to` lists entity kinds (Inspector; empty means any selection). |
+| `fields[]` | `{ "tool", "param" }`: a control for that setting of the tool (all of its settings if `param` is left out). A boolean toggles, a choice steps through its options, anything else is a text field kept with Enter if it is valid (a point is `x, z`). Values last until the editor closes, and every run of the tool, from any button or menu, uses them; settings never set use their defaults. |
 | `menus[]` | A File menu entry. |
 
-Plugins cannot add edit modes, and sections hold buttons for now: fields and
-parameter controls are not built, so tools run with their defaults.
+Plugins cannot add edit modes. A tool whose settings no section shows runs
+with its defaults.
 
 Parameter types are `number`, `integer`, `boolean`, `string`, `choice` (needs
 `options`) and `point` (`[x, z]`). Every parameter has a default. The script

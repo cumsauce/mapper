@@ -64,15 +64,132 @@ pub fn buttons(
                 || kind.is_some_and(|k| s.applies_to.iter().any(|a| a == k))
         }) {
             let tools: Vec<_> = section.tools.iter().filter_map(|id| entry.tool(id)).collect();
-            if tools.is_empty() {
+            if tools.is_empty() && section.fields.is_empty() {
                 continue;
             }
             text(parent, section.title.to_uppercase(), 11., ds::DIM);
+            for field in &section.fields {
+                let Some(tool) = entry.tool(&field.tool) else {
+                    continue;
+                };
+                for param in tool
+                    .params
+                    .iter()
+                    .filter(|p| field.param.as_ref().is_none_or(|n| n == &p.id))
+                {
+                    control(parent, theme, view, entry, tool, param);
+                }
+            }
             for tool in tools {
                 button(parent, theme, tool.name.clone(), action(entry, &tool.id), false);
             }
         }
     }
+}
+
+/// The value a setting has now: what was set here, else its default.
+pub fn current(view: &View, plugin: &str, tool: &plugin::Tool, param: &plugin::Param) -> serde_json::Value {
+    view.plugin_args
+        .get(&(plugin.to_owned(), tool.id.clone()))
+        .and_then(|set| set.get(&param.id))
+        .unwrap_or(&param.default)
+        .clone()
+}
+
+/// A labelled control for one tool setting: a button that toggles a boolean
+/// or steps through a choice, otherwise a text field committed with Enter.
+fn control(
+    parent: &mut ChildSpawnerCommands,
+    theme: &Theme,
+    view: &View,
+    entry: &Entry,
+    tool: &plugin::Tool,
+    param: &plugin::Param,
+) {
+    use plugin::ParamKind::*;
+    let value = current(view, &entry.plugin, tool, param);
+    text(parent, &param.label, 12., theme.dim);
+    let set = |value| Action::PluginSet(entry.plugin.clone(), tool.id.clone(), param.id.clone(), value);
+    match param.kind {
+        Boolean => {
+            let on = value.as_bool().unwrap_or(false);
+            button(parent, theme, if on { "On" } else { "Off" }, set(serde_json::Value::Bool(!on)), on);
+        }
+        Choice => {
+            let at = param.options.iter().position(|o| value.as_str() == Some(o)).unwrap_or(0);
+            let next = &param.options[(at + 1) % param.options.len()];
+            let label = format!("{}  ▾", param.options[at]);
+            button(parent, theme, label, set(serde_json::Value::String(next.clone())), false);
+        }
+        _ => {
+            let shown = match &value {
+                serde_json::Value::String(v) => v.clone(),
+                serde_json::Value::Array(p) => {
+                    p.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(", ")
+                }
+                v => v.to_string(),
+            };
+            parent.spawn((
+                PluginField {
+                    plugin: entry.plugin.clone(),
+                    tool: tool.id.clone(),
+                    param: param.clone(),
+                },
+                text_editor(),
+                EditableText::new(shown),
+                TextFont {
+                    font_size: FontSize::Px(13.),
+                    ..default()
+                },
+                TextColor(theme.fg),
+                Node {
+                    min_height: px(theme.row),
+                    width: percent(100),
+                    padding: UiRect::all(px(5)),
+                    ..default()
+                },
+                BackgroundColor(theme.field),
+            ));
+        }
+    }
+}
+
+/// A text control of a plugin tool setting.
+#[derive(Component)]
+pub struct PluginField {
+    plugin: String,
+    tool: String,
+    param: plugin::Param,
+}
+
+/// Enter in a setting's field keeps the value, if it is valid.
+pub fn commit_field(
+    keys: Res<ButtonInput<KeyCode>>,
+    focus: Res<InputFocus>,
+    inputs: Query<(&PluginField, &EditableText)>,
+    mut view: ResMut<View>,
+) {
+    let Some(focused) = focus.get() else { return };
+    let Ok((field, input)) = inputs.get(focused) else {
+        return;
+    };
+    if !keys.any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter]) {
+        return;
+    }
+    match field.param.parse(&input.value().to_string()) {
+        Ok(value) => set(&mut view, &field.plugin, &field.tool, &field.param.id, value),
+        Err(error) => view.status = error,
+    }
+    view.ui_generation = None;
+}
+
+/// Remember a setting for the next run of the tool.
+pub fn set(view: &mut View, plugin: &str, tool: &str, param: &str, value: serde_json::Value) {
+    view.plugin_args
+        .entry((plugin.to_owned(), tool.to_owned()))
+        .or_default()
+        .insert(param.to_owned(), value);
+    view.ui_generation = None;
 }
 
 /// Icon buttons under the tools, and a strip for each one a plugin names.
@@ -173,6 +290,7 @@ pub fn run(
     workspace: &mut mapper::workspace::Workspace,
     plugin: &str,
     tool: &str,
+    set: Option<&serde_json::Map<String, serde_json::Value>>,
 ) -> Result<String, String> {
     let (_, settings) = plugin::project(workspace.root()?)?;
     if !settings.plugins.contains(plugin) {
@@ -191,7 +309,10 @@ pub fn run(
     let args: serde_json::Map<_, _> = tool
         .params
         .iter()
-        .map(|p| (p.id.clone(), p.default.clone()))
+        .map(|p| {
+            let value = set.and_then(|s| s.get(&p.id)).unwrap_or(&p.default);
+            (p.id.clone(), value.clone())
+        })
         .collect();
     let op = ShapeOp::Plugin {
         plugin: Some(plugin.into()),
