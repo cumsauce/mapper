@@ -176,6 +176,6 @@ pub fn build(entity: &Entity, stunt: &Stunt, out: &mut Vec<Entity>) {
         .collect();
     let mut drawing = Drawing::default();
     slab(&grid, material, trim, &mut drawing);
-    drawing.weather(0.4, 0., &[]);
+    drawing.weather(&entity.id, 0.4, 0., &[]);
     out.extend(drawing.entities(entity));
 }

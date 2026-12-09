@@ -285,16 +285,16 @@ fn markings_are_textures_not_geometry() {
         road("b", json!([[0, 0, -60], [0, 0, 60]])),
     ]));
     let meshes = evaluate(&editor.project).unwrap().meshes;
-    // Nothing floats over the asphalt: below the curbs all is at grade.
+    // Nothing floats over the asphalt. Kerb chips stop well above this.
     for mesh in &meshes {
         for p in &mesh.positions {
-            assert!(!(0.001..0.1).contains(&p[1]), "{p:?}");
+            assert!(!(0.001..0.03).contains(&p[1]), "{p:?}");
         }
     }
     assert!(meshes.iter().any(|m| {
         m.material
             .as_deref()
-            .is_some_and(|m| m.starts_with("road:") && m.contains("#e6e6de"))
+            .is_some_and(|m| m.starts_with("road:") && m.contains("\"marks\":[{"))
     }));
 }
 
@@ -346,4 +346,38 @@ fn stunts_and_dirt_roads_build() {
         .map(|p| p[1])
         .fold(0., f32::max);
     assert!((top - 16.3).abs() < 0.5, "{top}");
+}
+
+#[test]
+fn any_road_is_a_recipe_over_shared_materials() {
+    let editor = roads(json!([
+        {"op": "road", "id": "a", "preset": "boulevard", "points": [[-150, 0, 0], [150, 0, 0]]},
+        {"op": "road", "id": "b", "preset": "cobble", "points": [[0, 0, -150], [0, 0, 150]]},
+        {"op": "road", "id": "r", "preset": "rail", "points": [[-150, 0, 80], [-20, 0, 80]]},
+        {"op": "road", "id": "x", "points": [[20, 0, 90], [150, 0, 90]], "profile": {"layers": [
+            {"across": [-2, 2], "along": [10, 30], "every_across": [1, 0.3], "slant": 1,
+             "color": "#ffcc00"},
+            {"shape": "ellipse", "across": [-0.4, 0.4], "along": [-6, -5.2], "material": "#222222",
+             "metallic": 1, "height": -0.01},
+        ], "sweeps": [{"across": 6, "height": 1}]}},
+    ]));
+    let meshes = evaluate(&editor.project).unwrap().meshes;
+    let mut pixels = std::collections::HashSet::new();
+    let mut custom = false;
+    for mesh in &meshes {
+        let surface = crate::material::surface(&editor.project, mesh, std::path::Path::new("."));
+        let Ok(Some(crate::material::Surface::Road(road))) = surface else {
+            continue;
+        };
+        for slot in &road.slots {
+            pixels.insert(slot.base.clone());
+        }
+        custom |= mesh.entity_id.starts_with('x') && road.slots.len() == 2;
+        let p = road.sample([0.3, 12.]);
+        assert!(p.color.iter().all(|c| c.is_finite() && *c >= 0.));
+        assert!((p.normal.iter().map(|v| v * v).sum::<f32>() - 1.).abs() < 1e-3);
+    }
+    assert!(custom);
+    // Only the materials' own few texels, however many roads.
+    assert!(pixels.iter().map(Vec::len).sum::<usize>() < 4096);
 }

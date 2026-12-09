@@ -9,7 +9,9 @@ pub mod road;
 pub mod route;
 pub mod stunt;
 
-pub use kinds::{Control, Facade, Furniture, Merge, RoadProfile, Side, Stunt};
+pub use kinds::{
+    Anchor, Control, Facade, Furniture, Layer, Merge, RoadProfile, Shape, Side, Stunt, Sweep,
+};
 
 use crate::{Entity, EntityKind, Project, Transform, geometry::transformed};
 use std::borrow::Cow;

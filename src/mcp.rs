@@ -1423,7 +1423,7 @@ fn describe_operation(kind: Option<&str>) -> Result<Value, String> {
                 furniture: vec![],
                 merge: None,
             },
-            "A road between two road_node entities. Prefer shape_map road, which makes the nodes and splits crossings. via are the points where the straights would meet; each becomes a clothoid, arc, clothoid curve and sets the height there. profile sets lanes (traffic keeps right), parking, bike, median, sidewalk, curb, corner_radius, markings and materials. profile.turn_lane adds turn lanes. merge makes it a one-way ramp into another road's side. furniture repeats a prefab group or glTF along either side. inspect_roads reports curves, grades, lanes and the blocks enclosed.",
+            "A road between two road_node entities. Prefer shape_map road, which makes the nodes and splits crossings. via are the points where the straights would meet; each becomes a clothoid, arc, clothoid curve and sets the height there. profile sets lanes (traffic keeps right), parking, bike, median, sidewalk, curb, corner_radius, markings and materials. profile.turn_lane adds turn lanes. merge makes it a one-way ramp into another road's side. furniture repeats a prefab group or glTF along either side. profile.layers and profile.sweeps make any other kind of road. inspect_roads reports curves, grades, lanes and the blocks enclosed.",
         ),
         "building" => (
             EntityKind::Building {

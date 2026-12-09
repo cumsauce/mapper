@@ -224,6 +224,13 @@ pub enum ShapeOp {
         #[serde(default)]
         water: Option<f32>,
     },
+    /// Age roads and buildings at once: 0 is new, 1 is badly worn.
+    Weathering {
+        amount: f32,
+        /// Roads and buildings to change. Default all of them.
+        #[serde(default)]
+        ids: Vec<String>,
+    },
     /// Level a terrain under the roads, easing back over `margin` meters.
     RoadConform {
         terrain: String,
@@ -1123,6 +1130,25 @@ fn run(project: &mut Project, op: &ShapeOp, touched: &mut BTreeSet<String>) -> R
                 drape: false,
             };
             touched.extend(crate::city::edit::draw_road(project, drawn)?);
+        }
+        ShapeOp::Weathering { amount, ids } => {
+            if !(0. ..=1.).contains(amount) {
+                return Err("amount is 0 to 1".into());
+            }
+            for id in ids {
+                entity(project, id)?;
+            }
+            for e in project.entities.values_mut() {
+                if !ids.is_empty() && !ids.contains(&e.id) {
+                    continue;
+                }
+                match &mut e.kind {
+                    EntityKind::Road { profile, .. } => profile.weather = *amount,
+                    EntityKind::Building { facade, .. } => facade.weather = *amount,
+                    _ => continue,
+                }
+                touched.insert(e.id.clone());
+            }
         }
         ShapeOp::RoadConform { terrain, margin } => {
             crate::city::edit::conform(project, terrain, margin.unwrap_or(6.))?;

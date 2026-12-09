@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 pub type V2 = [f32; 2];
 pub type V3 = [f32; 3];
 
-use super::paint::{REPEAT, Sheet};
+use super::paint::{self, Sheet};
 pub fn add(a: V2, b: V2) -> V2 {
     [a[0] + b[0], a[1] + b[1]]
 }
@@ -80,7 +80,7 @@ impl Drawing {
         part.indices.extend([base, base + 1, base + 2]);
     }
 
-    /// A quad with its own UVs, counting repeats of the texture.
+    /// A quad with its own UVs.
     pub fn textured(&mut self, material: &str, p: [V3; 4], uvs: [V2; 4], toward: V3) {
         for corners in [[0, 1, 2], [0, 2, 3]] {
             let before = self.0.get(material).map_or(0, |part| part.uvs.len());
@@ -120,7 +120,7 @@ impl Drawing {
 
     /// Ages every part, flat and upright faces apart, except the textures
     /// already made and the materials in `clean`.
-    pub fn weather(&mut self, amount: f32, grain: f32, clean: &[&str]) {
+    pub fn weather(&mut self, seed: &str, amount: f32, grain: f32, clean: &[&str]) {
         if amount <= 0. && grain <= 0. {
             return;
         }
@@ -140,13 +140,18 @@ impl Drawing {
                     e(0) * f(1) - e(1) * f(0),
                 ];
                 let upright = n[1].abs() < n[0].hypot(n[2]);
-                let name = Sheet::repeating(&material, amount, grain, upright).material();
+                let mut sheet = Sheet::new(&material);
+                sheet.recipe.age = amount;
+                sheet.recipe.grain = grain;
+                sheet.recipe.upright = upright;
+                sheet.recipe.seed = paint::seed(seed);
+                let name = sheet.material();
                 let into = self.0.entry(name).or_default();
                 let base = into.vertices.len() as u32;
                 for i in 0..3 {
                     into.vertices.push(p[i]);
                     let uv = part.uvs[t[i] as usize];
-                    into.uvs.push([uv[0] / REPEAT, uv[1] / REPEAT]);
+                    into.uvs.push(uv);
                 }
                 into.indices.extend([base, base + 1, base + 2]);
             }

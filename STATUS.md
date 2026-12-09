@@ -213,6 +213,23 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
 - Then: markings baked into road textures (`road:` materials, `city/paint.rs`),
   dirt roads, banking, stunt pieces and weathering. Checked by unit tests and
   headless renders; stunts were not driven in a game.
+- Road surfaces then moved from baked textures to a shader
+  (`crates/mapper_terrain/src/{surface.rs,road.wesl,road.rs}`): data-driven
+  layers over up to four tiling materials, plus swept sections. Checked by unit
+  tests, headless views and GPU renders of exports through the `snapshot`
+  example. The shader then got cheaper: it reads noise from a small lattice
+  texture and skips textures and detail a pixel does not need. Offscreen frame
+  times varied too much between runs to quote a figure. One earlier run with
+  Bevy's GPU diagnostics added lost the device; the cause is unknown. Not
+  checked in the editor window.
+- Sidewalks and medians have jointed kerb stones that chip, shift and lift
+  with `weather`, and the outer sidewalk edge turns ragged. Asphalt edges
+  without a sidewalk or shoulder, ramps and the outer side of intersection
+  corners are still straight.
+- Weathering now roughens paint edges, flakes paint (more under tyres) and
+  dirties road edges; `shape_map` `weathering` sets it map-wide. GPU renders at
+  0, 0.4 and 1.0 checked. There is no editor slider yet. All tests and the
+  three smoke tests passed and the build was installed.
 - **Wanted later:** editor UI for drawing and editing roads by hand. Design it
   in the HTML first (`../modeler/design/mapper/index.html`), then build it.
 

@@ -37,6 +37,13 @@ pub struct RoadProfile {
     /// Age of the surfaces: stains, tyre marks, cracks, repairs, dust and
     /// faded paint, 0 to 1.
     pub weather: f32,
+    /// Whether lanes collect tyre marks and oil.
+    pub traffic_marks: bool,
+    /// Anything else laid over the surface: more paint, patches of other
+    /// materials, kerbs, symbols, studs, cobbles. Later layers cover earlier.
+    pub layers: Vec<Layer>,
+    /// Shapes run along the road: barriers, rails, sleepers, raised kerbs.
+    pub sweeps: Vec<Sweep>,
     /// Most the road tilts into its curves, in degrees. Level at its ends.
     pub bank: f32,
     /// Prefab group to stand at each signalled approach instead of the plain
@@ -72,6 +79,9 @@ impl Default for RoadProfile {
             grain: 0.,
             wear: 0.,
             weather: 0.4,
+            traffic_marks: true,
+            layers: Vec::new(),
+            sweeps: Vec::new(),
             bank: 0.,
             signal_prefab: None,
             sign_prefab: None,
@@ -85,8 +95,8 @@ impl Default for RoadProfile {
 }
 
 impl RoadProfile {
-    /// `alley`, `street`, `avenue`, `boulevard`, `highway`, `dirt` (two-way)
-    /// or `track` (one lane).
+    /// `alley`, `street`, `avenue`, `boulevard`, `highway`, `dirt` (two-way),
+    /// `track` (one lane of dirt), `race`, `cobble` or `rail`.
     pub fn preset(name: &str) -> Option<Self> {
         let base = Self::default();
         Some(match name {
@@ -143,6 +153,85 @@ impl RoadProfile {
                 curb: "#6e5439".into(),
                 ..base
             },
+            "race" => {
+                let kerb = |from, color: &str, every| Layer {
+                    from,
+                    across: Some([0., 0.9]),
+                    every_along: every,
+                    color: Some(color.into()),
+                    height: 0.03,
+                    ..Layer::default()
+                };
+                Self {
+                    lanes_back: 0,
+                    lanes_forward: 2,
+                    lane_width: 5.,
+                    sidewalk: 0.,
+                    curb_height: 0.,
+                    markings: false,
+                    bank: 12.,
+                    layers: [Anchor::Left, Anchor::Right]
+                        .into_iter()
+                        .flat_map(|side| {
+                            [
+                                kerb(side, "#e8e8e0", None),
+                                kerb(side, "#b3261e", Some([4., 2.])),
+                            ]
+                        })
+                        .collect(),
+                    ..base
+                }
+            }
+            "cobble" => Self {
+                markings: false,
+                traffic_marks: false,
+                asphalt: "#57524b".into(),
+                layers: vec![Layer {
+                    shape: Shape::Ellipse,
+                    every_along: Some([0.13, 0.12]),
+                    every_across: Some([0.17, 0.155]),
+                    slant: 0.35,
+                    color: Some("#8b857a".into()),
+                    opacity: 0.8,
+                    height: 0.018,
+                    ..Layer::default()
+                }],
+                ..base
+            },
+            "rail" => {
+                let rail = |across| Sweep {
+                    across,
+                    width: 0.08,
+                    bottom: 0.1,
+                    height: 0.26,
+                    material: "#8f8a86".into(),
+                    ..Sweep::default()
+                };
+                Self {
+                    lanes_back: 0,
+                    lane_width: 3.4,
+                    sidewalk: 0.,
+                    curb_height: 0.,
+                    shoulder: 0.9,
+                    markings: false,
+                    traffic_marks: false,
+                    grain: 1.,
+                    asphalt: "#77716a".into(),
+                    curb: "#68635c".into(),
+                    sweeps: vec![
+                        Sweep {
+                            width: 2.6,
+                            height: 0.11,
+                            every: Some([0.65, 0.25]),
+                            material: "#4a3826".into(),
+                            ..Sweep::default()
+                        },
+                        rail(-0.7175),
+                        rail(0.7175),
+                    ],
+                    ..base
+                }
+            }
             _ => return None,
         })
     }
@@ -172,6 +261,10 @@ impl RoadProfile {
                 .iter()
                 .all(|v| (0. ..=1.).contains(v))
             && (0. ..=60.).contains(&self.bank)
+            && self.layers.len() <= 64
+            && self.layers.iter().all(Layer::is_valid)
+            && self.sweeps.len() <= 32
+            && self.sweeps.iter().all(Sweep::is_valid)
     }
 }
 
@@ -300,6 +393,144 @@ impl Stunt {
                 ..
             } => ok(length) && ok(radius) && (0. ..=200.).contains(&flat),
         }
+    }
+}
+
+/// Where a layer's `across` meters are measured from.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum Anchor {
+    /// The road's middle, positive to the right.
+    #[default]
+    Center,
+    /// The left edge, positive inwards.
+    Left,
+    /// The right edge, positive inwards.
+    Right,
+}
+
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum Shape {
+    #[default]
+    Rect,
+    Ellipse,
+    Triangle,
+}
+
+/// Something laid over a road's surface.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Layer {
+    pub shape: Shape,
+    pub from: Anchor,
+    /// Meters across. Default the whole width.
+    pub across: Option<[f32; 2]>,
+    /// Meters along, negative counting back from the far end. Default whole.
+    pub along: Option<[f32; 2]>,
+    /// A triangle's `[across, along]` corners.
+    pub points: Option<[[f32; 2]; 3]>,
+    /// `[period, length]` to repeat along.
+    pub every_along: Option<[f32; 2]>,
+    /// `[period, width]` to repeat across.
+    pub every_across: Option<[f32; 2]>,
+    /// Meters the across repeat shifts per meter along, for hatching.
+    pub slant: f32,
+    /// `#RRGGBB` painted on.
+    pub color: Option<String>,
+    pub opacity: f32,
+    /// `#RRGGBB` or `mat:NAME` laid here. A road holds four materials.
+    pub material: Option<String>,
+    /// Meters raised, or sunk if negative, in shading only.
+    pub height: f32,
+    pub roughness: Option<f32>,
+    pub metallic: f32,
+    /// Whether weathering wears it like paint.
+    pub wears: bool,
+}
+
+impl Default for Layer {
+    fn default() -> Self {
+        Self {
+            shape: Shape::Rect,
+            from: Anchor::Center,
+            across: None,
+            along: None,
+            points: None,
+            every_along: None,
+            every_across: None,
+            slant: 0.,
+            color: None,
+            opacity: 1.,
+            material: None,
+            height: 0.,
+            roughness: None,
+            metallic: 0.,
+            wears: true,
+        }
+    }
+}
+
+impl Layer {
+    pub(crate) fn is_valid(&self) -> bool {
+        let finite = [self.across, self.along]
+            .iter()
+            .flatten()
+            .flatten()
+            .chain(self.points.iter().flatten().flatten())
+            .chain([&self.slant, &self.height, &self.metallic, &self.opacity])
+            .all(|v| v.is_finite());
+        finite
+            && [self.every_along, self.every_across]
+                .iter()
+                .flatten()
+                .all(|[period, on]| (0.05..=1000.).contains(period) && *on > 0. && on <= period)
+            && (self.shape != Shape::Triangle || self.points.is_some())
+    }
+}
+
+/// A box section run along a road, solid in a game.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Sweep {
+    /// Its middle, in meters right of the road's.
+    pub across: f32,
+    pub width: f32,
+    /// Top and bottom above the road surface.
+    pub height: f32,
+    pub bottom: f32,
+    pub material: String,
+    /// `[period, length]` to break it into pieces.
+    pub every: Option<[f32; 2]>,
+}
+
+impl Default for Sweep {
+    fn default() -> Self {
+        Self {
+            across: 0.,
+            width: 0.3,
+            height: 0.8,
+            bottom: 0.,
+            material: "#9a9a94".into(),
+            every: None,
+        }
+    }
+}
+
+impl Sweep {
+    pub(crate) fn is_valid(&self) -> bool {
+        self.across.abs() <= 100.
+            && (0.01..=50.).contains(&self.width)
+            && (-5. ..=50.).contains(&self.bottom)
+            && self.height > self.bottom
+            && self.height <= 50.
+            && self.every.is_none_or(|[period, on]| {
+                (0.2..=1000.).contains(&period) && on > 0. && on <= period
+            })
     }
 }
 

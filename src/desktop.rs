@@ -4523,9 +4523,10 @@ fn rebuild_scene(
     parents: Query<&ChildOf>,
     mut studio_lights: Query<(&StudioLight, &mut DirectionalLight)>,
     mut ambient: Option<ResMut<GlobalAmbientLight>>,
-    (mut materials, mut terrains): (
+    (mut materials, mut terrains, mut road_materials): (
         ResMut<Assets<StandardMaterial>>,
         ResMut<Assets<materials::TerrainMaterial>>,
+        ResMut<Assets<materials::RoadMaterial>>,
     ),
     (mut images, mut textures): (ResMut<Assets<Image>>, Local<materials::Textures>),
 ) {
@@ -4696,6 +4697,14 @@ fn rebuild_scene(
                     base: StandardMaterial { unlit, ..default() },
                     extension,
                 })));
+            }
+            Some(materials::Look::Road(extension)) => {
+                draw.insert(MeshMaterial3d(road_materials.add(
+                    materials::RoadMaterial {
+                        base: StandardMaterial { unlit, ..default() },
+                        extension: *extension,
+                    },
+                )));
             }
             look => {
                 let standard = match look {
@@ -6004,6 +6013,7 @@ mod tests {
             .init_resource::<Assets<Mesh>>()
             .init_resource::<Assets<StandardMaterial>>()
             .init_resource::<Assets<materials::TerrainMaterial>>()
+            .init_resource::<Assets<materials::RoadMaterial>>()
             .init_resource::<Assets<Image>>()
             .insert_resource(Session(session.0.clone()))
             .insert_resource(View::default())
@@ -6176,6 +6186,7 @@ mod tests {
             .init_resource::<Assets<Mesh>>()
             .init_resource::<Assets<StandardMaterial>>()
             .init_resource::<Assets<materials::TerrainMaterial>>()
+            .init_resource::<Assets<materials::RoadMaterial>>()
             .init_resource::<Assets<Image>>()
             .insert_resource(Session(std::sync::Arc::new(Mutex::new(workspace))))
             .insert_resource(View::default())

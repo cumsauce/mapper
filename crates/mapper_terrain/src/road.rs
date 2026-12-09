@@ -1,0 +1,120 @@
+//! The road material on the GPU.
+use super::{Kind, Layer};
+use crate::surface::*;
+use bevy::{
+    asset::{AssetPath, embedded_path},
+    pbr::{ExtendedMaterial, MaterialExtension},
+    prelude::*,
+    render::render_resource::{AsBindGroup, ShaderType},
+    shader::ShaderRef,
+};
+
+pub type RoadMaterial = ExtendedMaterial<StandardMaterial, RoadSurface>;
+
+#[derive(Asset, AsBindGroup, Reflect, Debug, Clone)]
+pub struct RoadSurface {
+    #[uniform(100)]
+    params: Params,
+    #[texture(101, dimension = "2d_array")]
+    #[sampler(102)]
+    base: Handle<Image>,
+    #[texture(103, dimension = "2d_array")]
+    normal: Handle<Image>,
+    #[texture(104, dimension = "2d_array")]
+    metal_rough: Handle<Image>,
+    #[texture(105)]
+    noise: Handle<Image>,
+}
+
+#[derive(ShaderType, Reflect, Debug, Clone, Copy, Default)]
+struct GpuMark {
+    rect: Vec4,
+    repeats: Vec4,
+    color: Vec4,
+    look: Vec4,
+    more: Vec4,
+}
+
+#[derive(ShaderType, Reflect, Debug, Clone)]
+struct Params {
+    shape: Vec4,
+    state: Vec4,
+    tiles: Vec4,
+    lanes: [Vec4; 3],
+    seed: u32,
+    marks: [GpuMark; MARKS],
+}
+
+impl RoadSurface {
+    /// `slots` are the recipe's materials, square and all `size` texels a
+    /// side. `add` stores each texture, so a caller can share them between
+    /// roads: they are the only pixels a road uses.
+    pub fn new(
+        recipe: &Recipe,
+        size: u32,
+        slots: &[Layer],
+        mut add: impl FnMut([u32; 3], &[u8], Kind) -> Handle<Image>,
+    ) -> Self {
+        let mut marks = [GpuMark::default(); MARKS];
+        for (to, mark) in marks.iter_mut().zip(&recipe.marks) {
+            *to = GpuMark {
+                rect: mark.rect.into(),
+                repeats: mark.repeat.into(),
+                color: mark.color.into(),
+                look: Vec4::new(
+                    mark.kind as f32,
+                    mark.height,
+                    mark.roughness,
+                    mark.slot as f32,
+                ),
+                more: Vec4::new(
+                    mark.metallic,
+                    mark.slant,
+                    f32::from(u8::from(mark.wears)),
+                    0.,
+                ),
+            };
+        }
+        let mut lanes = [Vec4::ZERO; 3];
+        for (i, &lane) in recipe.lanes.iter().take(LANES).enumerate() {
+            lanes[i / 4][i % 4] = lane;
+        }
+        let mut tiles = Vec4::ONE;
+        for (i, slot) in slots.iter().take(SLOTS).enumerate() {
+            tiles[i] = slot.tile_m;
+        }
+        let bytes = (size * size * 4) as usize * SLOTS;
+        let mut stack = |maps: Vec<&[u8]>, kind| {
+            let mut all = maps.concat();
+            all.resize(bytes, 0);
+            add([size, size, SLOTS as u32], &all, kind)
+        };
+        RoadSurface {
+            params: Params {
+                shape: Vec4::new(recipe.width, recipe.age, recipe.grain, recipe.rut),
+                state: Vec4::new(
+                    recipe.wear,
+                    f32::from(u8::from(recipe.upright)),
+                    recipe.lanes.len().min(LANES) as f32,
+                    recipe.marks.len().min(MARKS) as f32,
+                ),
+                tiles,
+                lanes,
+                seed: recipe.seed,
+                marks,
+            },
+            base: stack(slots.iter().map(|l| l.base).collect(), Kind::Color),
+            normal: stack(slots.iter().map(|l| l.normal).collect(), Kind::Data),
+            metal_rough: stack(slots.iter().map(|l| l.metal_rough).collect(), Kind::Data),
+            noise: add([LATTICE, LATTICE, 1], &noise_pixels(), Kind::Data),
+        }
+    }
+}
+
+impl MaterialExtension for RoadSurface {
+    fn fragment_shader() -> ShaderRef {
+        AssetPath::from_path_buf(embedded_path!("road.wesl"))
+            .with_source("embedded")
+            .into()
+    }
+}

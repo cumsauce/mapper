@@ -235,17 +235,34 @@ cuts stay inside the copy.
  "radius":40,"furniture":[{"prefab":"lamp","spacing":18,"offset":0.5}]}
 ```
 
-- Presets: `alley`, `street`, `avenue`, `boulevard`, `highway`, `dirt` and
-  `track` (one lane of dirt). `profile` overrides any field: 1 to 12 lanes of
+- Presets: `alley`, `street`, `avenue`, `boulevard`, `highway`, `dirt`,
+  `track` (one lane of dirt), `race`, `cobble` and `rail`. `profile` overrides any field: 1 to 12 lanes of
   1 to 10 m, parking, bike lanes, median, sidewalk. Traffic keeps right.
-- Lane lines, arrows, stop lines and crosswalks are baked into the road's
-  textures. A road whose `asphalt` is an image file gets no markings; use a
-  `#RRGGBB` color or a `mat:` library material.
+- Road surfaces are drawn by shader, not stored as pictures: tiling materials
+  with lane lines, markings and weathering computed over them. A road whose
+  `asphalt` is an image file gets no markings; use a `#RRGGBB` color or a
+  `mat:` library material.
 - `profile.weather` (0 to 1, default 0.4) ages roads and intersections: tyre
-  marks, oil, dust, cracks, repairs and faded paint. `wear` fades paint alone,
-  `grain` mottles, `ruts` presses wheel tracks and `shoulder` adds a ragged
-  soft verge (run `road_conform` so the ground meets it). A building's
+  marks, oil, dust, cracks, repairs and faded paint, with matching relief and
+  shine, and chips and shifts kerb stones. `wear` fades paint alone, `grain` mottles, `ruts` presses wheel
+  tracks, `traffic_marks: false` keeps lanes unmarked and `shoulder` adds a
+  ragged soft verge (run `road_conform` so the ground meets it). A building's
   `facade.weather` (default 0.35) adds grime and rain streaks.
+- `{"op":"weathering","amount":0.8}` sets every road's and building's weathering
+  at once (or just `ids`): 0 is new, 1 badly worn, with ragged and flaking
+  paint and grimy edges.
+- `race`, `cobble` and `rail` presets are built entirely from the two
+  extension points below, as any other kind of road can be.
+- `profile.layers` lays more over the surface, later over earlier: `shape`
+  (`rect`, `ellipse`, `triangle` with `points`), `across` meters measured
+  `from` the `center`, `left` or `right` edge, `along` meters (negative from
+  the far end), `every_along` / `every_across` `[period, length]` repeats,
+  `slant`, `color`, `opacity`, `material` (a road holds four), `height` (shading
+  only), `roughness`, `metallic`, `wears`. For example hatching:
+  `{"across":[-2,2],"along":[10,30],"every_across":[1,0.3],"slant":1,"color":"#ffcc00"}`.
+- `profile.sweeps` runs solid box sections along the road (barriers, rails,
+  sleepers, kerbs): `across`, `width`, `bottom`, `height`, `material`, and
+  `every` `[period, length]` to break them up.
 - `profile.bank` tilts the road into its curves by up to that many degrees.
 - `profile.signal_prefab` and `sign_prefab` stand your own group at each
   approach in place of the plain signal or stop sign, facing local +Z towards
@@ -320,12 +337,14 @@ The window listens on a socket only the current user can reach. For an agent on
 another machine, use **Settings > Invite agent…** and `join_map`; the invite is
 a credential.
 
-## Painted terrain in a game
+## Painted terrain and roads in a game
 
 Add `mapper_terrain = { path = "../mapper/crates/mapper_terrain" }` and
 `MapperTerrainPlugin` to a Bevy 0.20 app, then load the exported scene as usual.
-Meshes with splat data replace their baked fallback material once the layer
-textures load. `cargo run -p mapper_terrain --example snapshot -- x.mapper.glb
+Meshes with splat or road data replace their fallback material once the
+textures load; without the plugin a road shows its surface material with no
+markings or weathering. The shader (`road.wesl`) and the headless viewer
+(`surface.rs`) compute the same surface. `cargo run -p mapper_terrain --example snapshot -- x.mapper.glb
 out.png` draws an export without opening a window.
 
 ## World settings

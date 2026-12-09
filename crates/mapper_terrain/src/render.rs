@@ -1,0 +1,262 @@
+//! The Bevy materials and the plugin.
+use bevy::{
+    asset::{AssetPath, RenderAssetUsages, embedded_asset, embedded_path},
+    image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor},
+    pbr::{ExtendedMaterial, MaterialExtension},
+    prelude::*,
+    render::render_resource::{
+        AsBindGroup, Extent3d, ShaderType, TextureDimension, TextureFormat, TextureViewDescriptor,
+        TextureViewDimension,
+    },
+    shader::ShaderRef,
+};
+
+#[path = "gltf.rs"]
+mod gltf;
+#[path = "road.rs"]
+mod road;
+pub use road::{RoadMaterial, RoadSurface};
+
+/// Registers the terrain material and applies it to exported Mapper scenes.
+pub struct MapperTerrainPlugin;
+
+impl Plugin for MapperTerrainPlugin {
+    fn build(&self, app: &mut App) {
+        embedded_asset!(app, "terrain.wesl");
+        embedded_asset!(app, "road.wesl");
+        app.add_plugins((
+            MaterialPlugin::<TerrainMaterial>::default(),
+            MaterialPlugin::<RoadMaterial>::default(),
+        ))
+        .add_systems(
+            Update,
+            (gltf::find, gltf::apply, gltf::find_roads, gltf::apply_roads).chain(),
+        );
+    }
+}
+
+/// One tiling layer: RGBA8 maps of [`SplatMaps::size`] texels a side.
+pub struct Layer<'a> {
+    /// Meters one repeat covers.
+    pub tile_m: f32,
+    pub base: &'a [u8],
+    pub normal: &'a [u8],
+    /// Roughness in green, metalness in blue, as in glTF.
+    pub metal_rough: &'a [u8],
+}
+
+/// A painted terrain's textures. Layer 0 covers everything; channel `n` of
+/// the weight maps blends layer `n + 1` over the ones before it.
+pub struct SplatMaps<'a> {
+    pub size: u32,
+    /// One to nine of them.
+    pub layers: Vec<Layer<'a>>,
+    /// Height samples across and down, one weight texel each.
+    pub grid: [u32; 2],
+    pub spacing_m: f32,
+    /// One or two RGBA8 maps of `grid` texels, one after the other.
+    pub weights: &'a [u8],
+}
+
+impl SplatMaps<'_> {
+    /// The material extension. `add` stores each texture, which lets a caller
+    /// reuse unchanged ones; `uv_meters` is how far one UV unit reaches.
+    pub fn extension(
+        &self,
+        uv_meters: Vec2,
+        mut add: impl FnMut([u32; 3], &[u8], Kind) -> Handle<Image>,
+    ) -> TerrainSplat {
+        // An array view needs two layers to be unambiguous on every GPU.
+        let count = self.layers.len().max(2);
+        let array = [self.size, self.size, count as u32];
+        let bytes = (self.size * self.size * 4) as usize * count;
+        let stack = |maps: Vec<&[u8]>| {
+            let mut out = maps.concat();
+            out.resize(bytes, 0);
+            out
+        };
+        let mut tiles = [Vec4::ONE; 9];
+        for (tile, layer) in tiles.iter_mut().zip(&self.layers) {
+            tile.x = layer.tile_m;
+        }
+        let mut weights = self.weights.to_vec();
+        weights.resize((self.grid[0] * self.grid[1] * 8) as usize, 0);
+        TerrainSplat {
+            params: SplatParams {
+                grid: Vec2::new(self.grid[0] as f32, self.grid[1] as f32),
+                spacing: self.spacing_m,
+                count: self.layers.len().min(9) as u32,
+                tiles,
+                uv_meters,
+            },
+            base: add(
+                array,
+                &stack(self.layers.iter().map(|l| l.base).collect()),
+                Kind::Color,
+            ),
+            normal: add(
+                array,
+                &stack(self.layers.iter().map(|l| l.normal).collect()),
+                Kind::Data,
+            ),
+            metal_rough: add(
+                array,
+                &stack(self.layers.iter().map(|l| l.metal_rough).collect()),
+                Kind::Data,
+            ),
+            weights: add([self.grid[0], self.grid[1], 2], &weights, Kind::Weights),
+        }
+    }
+}
+
+pub type TerrainMaterial = ExtendedMaterial<StandardMaterial, TerrainSplat>;
+
+/// A painted terrain's splat map, blended on the GPU by `terrain.wesl`.
+#[derive(Asset, AsBindGroup, Reflect, Debug, Clone)]
+pub struct TerrainSplat {
+    #[uniform(100)]
+    params: SplatParams,
+    #[texture(101, dimension = "2d_array")]
+    #[sampler(102)]
+    base: Handle<Image>,
+    #[texture(103, dimension = "2d_array")]
+    normal: Handle<Image>,
+    #[texture(104, dimension = "2d_array")]
+    metal_rough: Handle<Image>,
+    #[texture(105, dimension = "2d_array")]
+    #[sampler(106)]
+    weights: Handle<Image>,
+}
+
+#[derive(ShaderType, Reflect, Debug, Clone)]
+struct SplatParams {
+    grid: Vec2,
+    spacing: f32,
+    count: u32,
+    /// Meters per repeat of each layer, in x.
+    tiles: [Vec4; 9],
+    /// Meters one UV unit covers.
+    uv_meters: Vec2,
+}
+
+impl MaterialExtension for TerrainSplat {
+    fn fragment_shader() -> ShaderRef {
+        AssetPath::from_path_buf(embedded_path!("terrain.wesl"))
+            .with_source("embedded")
+            .into()
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Kind {
+    /// sRGB-encoded color.
+    Color,
+    /// Normals, roughness and metalness.
+    Data,
+    /// Splat coverage: one level, clamped at the terrain's edge.
+    Weights,
+}
+
+/// Every mip level of one layer, each a box filter of the one above. Color is
+/// averaged as light, not as encoded bytes.
+fn mips(width: u32, height: u32, pixels: &[u8], color: bool) -> (Vec<u8>, u32) {
+    let linear: [f32; 256] = std::array::from_fn(|v| {
+        let v = v as f32 / 255.;
+        if color { Srgba::gamma_function(v) } else { v }
+    });
+    let encode = |v: f32| {
+        let v = if color {
+            Srgba::gamma_function_inverse(v)
+        } else {
+            v
+        };
+        (v * 255. + 0.5) as u8
+    };
+    let (mut out, mut levels) = (pixels.to_vec(), 1);
+    let (mut w, mut h, mut from) = (width as usize, height as usize, 0);
+    while w > 1 || h > 1 {
+        let (next_w, next_h) = ((w / 2).max(1), (h / 2).max(1));
+        let next = out.len();
+        for y in 0..next_h {
+            for x in 0..next_w {
+                for channel in 0..4 {
+                    let mut sum = 0.;
+                    for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                        let i = ((y * 2 + dy).min(h - 1) * w + (x * 2 + dx).min(w - 1)) * 4;
+                        let byte = out[from + i + channel];
+                        sum += if channel == 3 {
+                            f32::from(byte) / 255.
+                        } else {
+                            linear[usize::from(byte)]
+                        };
+                    }
+                    out.push(if channel == 3 {
+                        (sum / 4. * 255. + 0.5) as u8
+                    } else {
+                        encode(sum / 4.)
+                    });
+                }
+            }
+        }
+        (w, h, from, levels) = (next_w, next_h, next, levels + 1);
+    }
+    (out, levels)
+}
+
+/// A texture from RGBA8 `layers` of one size packed after each other, with
+/// mip levels and the matching sampler. Two or more layers make an array.
+pub fn texture([width, height, layers]: [u32; 3], pixels: &[u8], kind: Kind) -> Image {
+    let mut data = Vec::new();
+    let mut levels = 1;
+    for layer in pixels.chunks_exact((width * height * 4) as usize) {
+        if kind == Kind::Weights {
+            data.extend_from_slice(layer);
+        } else {
+            let (chain, count) = mips(width, height, layer, kind == Kind::Color);
+            data.extend(chain);
+            levels = count;
+        }
+    }
+    let mut image = Image::new_uninit(
+        Extent3d {
+            width,
+            height,
+            depth_or_array_layers: layers,
+        },
+        TextureDimension::D2,
+        if kind == Kind::Color {
+            TextureFormat::Rgba8UnormSrgb
+        } else {
+            TextureFormat::Rgba8Unorm
+        },
+        RenderAssetUsages::default(),
+    );
+    image.texture_descriptor.mip_level_count = levels;
+    image.data = Some(data);
+    if layers > 1 {
+        image.texture_view_descriptor = Some(TextureViewDescriptor {
+            dimension: Some(TextureViewDimension::D2Array),
+            ..default()
+        });
+    }
+    image.sampler = ImageSampler::Descriptor(if kind == Kind::Weights {
+        ImageSamplerDescriptor::linear()
+    } else {
+        repeating()
+    });
+    image
+}
+
+/// Textures tile across faces rather than stretching their edge pixels, with
+/// trilinear and anisotropic filtering at a distance.
+pub fn repeating() -> ImageSamplerDescriptor {
+    ImageSamplerDescriptor {
+        address_mode_u: ImageAddressMode::Repeat,
+        address_mode_v: ImageAddressMode::Repeat,
+        mag_filter: ImageFilterMode::Linear,
+        min_filter: ImageFilterMode::Linear,
+        mipmap_filter: ImageFilterMode::Linear,
+        anisotropy_clamp: 16,
+        ..default()
+    }
+}

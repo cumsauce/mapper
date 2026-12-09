@@ -299,6 +299,8 @@ pub enum Surface {
     One(Arc<Baked>),
     /// A painted terrain's splat map, read at UVs counting local meters.
     Blend(Box<Splat>),
+    /// Layers and weathering over tiling materials, at UVs counting meters.
+    Road(Box<crate::city::paint::Road>),
 }
 
 /// The layers of a painted terrain, the standard splat-map arrangement: tiled
@@ -315,6 +317,7 @@ pub struct Splat {
     pub weights: Vec<u8>,
 }
 
+#[derive(Clone)]
 pub struct Layer {
     pub name: String,
     /// Meters one repeat covers.
@@ -439,10 +442,33 @@ impl Splat {
     }
 }
 
+impl Layer {
+    /// The maps of `size` texels a side at `uv` repeats.
+    pub(crate) fn sample(&self, size: u32, [u, v]: [f32; 2]) -> mapper_terrain::surface::Point {
+        let [_, rough, metal] = read_map(&self.metal_rough, size, u, v);
+        mapper_terrain::surface::Point {
+            color: read_map(&self.base, size, u, v).map(linear),
+            roughness: f32::from(rough) / 255.,
+            metallic: f32::from(metal) / 255.,
+            normal: read_map(&self.normal, size, u, v).map(|c| f32::from(c) / 255. * 2. - 1.),
+        }
+    }
+}
+
 impl Surface {
     pub fn sample(&self, uv: [f32; 2]) -> Texel {
         match self {
             Self::Blend(splat) => splat.sample(uv[0], uv[1]),
+            Self::Road(road) => {
+                let p = road.sample(uv);
+                Texel {
+                    color: p.color,
+                    roughness: p.roughness,
+                    metallic: p.metallic,
+                    normal: p.normal,
+                    emissive: [0.; 3],
+                }
+            }
             Self::One(baked) => {
                 let at = |map: &[u8]| read_map(map, baked.size, uv[0], uv[1]);
                 let [_, rough, metal] = at(&baked.metal_rough);
@@ -482,7 +508,8 @@ pub fn surface(
         return Ok(None);
     };
     if let Some(sheet) = material.strip_prefix(crate::city::paint::NAME) {
-        return crate::city::paint::load(root, sheet).map(|baked| Some(Surface::One(baked)));
+        return crate::city::paint::load(root, sheet)
+            .map(|road| Some(Surface::Road(Box::new(road))));
     }
     material
         .strip_prefix(PREFIX)
@@ -491,7 +518,7 @@ pub fn surface(
 }
 
 /// A material as a splat layer of `size` texels a side.
-fn layer(name: Option<&str>, size: u32, root: &Path) -> Result<Layer, String> {
+pub(crate) fn layer(name: Option<&str>, size: u32, root: &Path) -> Result<Layer, String> {
     let fill = |rgb: [u8; 3]| [rgb[0], rgb[1], rgb[2], 255].repeat((size * size) as usize);
     let flat = |color: [u8; 3]| Layer {
         name: name.unwrap_or("default").into(),

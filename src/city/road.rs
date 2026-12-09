@@ -4,8 +4,13 @@
 //! straight grades joined by parabolas. Where roads meet, each leg is cut
 //! back until the corners fit a curb return of the wanted radius, as in
 //! Cura et al., "StreetGen" (2018, arXiv 1801.05741).
-use super::{Control, Furniture, Merge, Placement, RoadProfile, Side, draw::*, paint::Sheet};
+use super::{
+    Anchor, Control, Furniture, Merge, Placement, RoadProfile, Shape, Side,
+    draw::*,
+    paint::{self, Sheet},
+};
 use crate::{Entity, EntityKind, Project, Transform};
+use mapper_terrain::surface::{self, MARKS, Mark, noise};
 use serde::Serialize;
 use std::{
     collections::BTreeMap,
@@ -667,7 +672,12 @@ impl<'a> Network<'a> {
             }
             piers(project, road, &mut drawing);
             // The driving surface is already a texture of its own.
-            drawing.weather(road.profile.weather, road.profile.grain, &[]);
+            drawing.weather(
+                &road.entity.id,
+                road.profile.weather,
+                road.profile.grain,
+                &[],
+            );
             out.extend(drawing.entities(road.entity));
             furnish(road, out, placements);
         }
@@ -680,7 +690,7 @@ impl<'a> Network<'a> {
                 .map(|l| self.roads[l.road].profile)
                 .max_by(|a, b| a.width().total_cmp(&b.width()));
             if let Some(p) = worn {
-                drawing.weather(p.weather, p.grain, &[]);
+                drawing.weather(&node.entity.id, p.weather, p.grain, &[]);
             }
             self.controls(node, &mut drawing, placements);
             out.extend(drawing.entities(node.entity));
@@ -930,7 +940,30 @@ impl<'a> Network<'a> {
                 let facing = dot(side, sub(node.p, scale(add(p, q), 0.5))) >= 0.;
                 scale(side, if facing == inward { 1. } else { -1. })
             };
-            if walk {
+            if walk && a.sidewalk >= 2. * KERB && b.sidewalk >= 2. * KERB {
+                let mut along = 0.;
+                let rails: Vec<Rail> = (0..curb.len())
+                    .map(|i| {
+                        let (p, q) = (curb[i.saturating_sub(1)], curb[(i + 1).min(curb.len() - 1)]);
+                        if i > 0 {
+                            let d = sub(curb[i], curb[i - 1]);
+                            along += dot(d, d).sqrt();
+                        }
+                        let back = add(curb[i], scale(toward(p, q, false), KERB));
+                        Rail {
+                            s: along,
+                            foot: at(curb[i], y),
+                            top: at(curb[i], top),
+                            back: at(back, top),
+                        }
+                    })
+                    .collect();
+                let mut ring: Vec<V2> = rails.iter().map(|r| [r.back[0], r.back[2]]).collect();
+                ring.extend(outer.iter().rev());
+                drawing.floor(&profile.paving, &ring, top);
+                let seed = paint::seed(&self.roads[a.road].entity.id) ^ 5;
+                kerb(drawing, &profile.curb, &rails, profile.weather, seed);
+            } else if walk {
                 let mut ring = curb.clone();
                 ring.extend(outer.iter().rev());
                 drawing.floor(&profile.paving, &ring, top);
@@ -953,6 +986,162 @@ impl<'a> Network<'a> {
             .max_by(|a, b| a.half.total_cmp(&b.half))
             .unwrap();
         drawing.floor(&self.roads[widest.road].profile.asphalt, &pavement, y);
+    }
+}
+
+/// How wide the stones along a kerb are, and how long.
+const KERB: f32 = 0.15;
+const STONE: f32 = 1.2;
+
+/// A kerb's line at one place: the foot of its face, the corner above it, and
+/// the back of the stone.
+#[derive(Clone, Copy)]
+struct Rail {
+    s: f32,
+    foot: V3,
+    top: V3,
+    back: V3,
+}
+
+/// Kerb stones along the rails. Age chips their corners, shifts them out of
+/// line and lifts some; the joints between them are always there.
+fn kerb(drawing: &mut Drawing, material: &str, rails: &[Rail], weather: f32, seed: u32) {
+    let (Some(first), Some(last)) = (rails.first(), rails.last()) else {
+        return;
+    };
+    // Where to cut: the rails, the joints, and often enough to show chips.
+    let mut cuts: Vec<f32> = rails.iter().map(|r| r.s).collect();
+    let mut stone = (first.s / STONE).ceil();
+    while stone * STONE < last.s {
+        let joint = stone * STONE;
+        cuts.extend([joint - 0.015, joint, joint + 0.015]);
+        stone += 1.;
+    }
+    if weather > 0. {
+        let steps = ((last.s - first.s) / 0.25) as usize;
+        cuts.extend((1..steps).map(|k| first.s + k as f32 * 0.25));
+    }
+    cuts.retain(|&s| s >= first.s && s <= last.s);
+    cuts.sort_by(f32::total_cmp);
+    cuts.dedup_by(|a, b| (*a - *b).abs() < 0.004);
+    let mix = |a: V3, b: V3, t: f32| -> V3 { std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t) };
+    let mut rail = 0;
+    let section: Vec<[V3; 4]> = cuts
+        .iter()
+        .map(|&s| {
+            while rail + 2 < rails.len() && rails[rail + 1].s < s {
+                rail += 1;
+            }
+            let (a, b) = (rails[rail], rails[(rail + 1).min(rails.len() - 1)]);
+            let t = ((s - a.s) / (b.s - a.s).max(1e-4)).clamp(0., 1.);
+            let [foot, top, back] = [
+                mix(a.foot, b.foot, t),
+                mix(a.top, b.top, t),
+                mix(a.back, b.back, t),
+            ];
+            let across: V3 = std::array::from_fn(|i| (back[i] - top[i]) / KERB);
+            let joint = ((s / STONE).round() * STONE - s).abs() < 0.006;
+            let bump = noise([s, 0.5], [0.22, 1.], seed);
+            let chip = 0.012
+                + weather * 0.09 * (bump - 0.62).max(0.) * 2.5
+                + if joint { 0.02 } else { 0. };
+            let shift = weather * 0.02 * (noise([s, 7.5], [0.9, 1.], seed) - 0.5);
+            let lift = weather * 0.012 * noise([(s / STONE).floor(), 3.], [1., 1.], seed);
+            let at = |p: V3, over: f32, up: f32| -> V3 {
+                let mut q: V3 = std::array::from_fn(|i| p[i] + across[i] * over);
+                q[1] += up;
+                q
+            };
+            [
+                at(foot, shift, 0.),
+                at(top, shift, lift - chip),
+                at(top, shift + chip, lift),
+                at(back, 0., lift),
+            ]
+        })
+        .collect();
+    let road = {
+        let r = rails[0];
+        [r.top[0] - r.back[0], r.top[2] - r.back[2]]
+    };
+    for w in section.windows(2) {
+        for i in 0..3 {
+            let toward = [
+                [road[0], 0., road[1]],
+                [road[0], KERB, road[1]],
+                [0., 1., 0.],
+            ][i];
+            drawing.quad(
+                material,
+                [w[0][i], w[1][i], w[1][i + 1], w[0][i + 1]],
+                toward,
+            );
+        }
+    }
+}
+
+/// The paving behind a kerb along the road, from `edge` to `far`, `side` being
+/// the way from the kerb into the paving. An `outer` paving ends unevenly.
+#[allow(clippy::too_many_arguments)]
+fn paved(
+    drawing: &mut Drawing,
+    profile: &RoadProfile,
+    seed: u32,
+    stations: &[Station],
+    [edge, far]: [f32; 2],
+    side: f32,
+    outer: bool,
+) {
+    let (curb, weather) = (profile.curb_height, profile.weather);
+    let back = edge + KERB * side;
+    let rails: Vec<Rail> = stations
+        .iter()
+        .map(|x| Rail {
+            s: x.s,
+            foot: x.point(edge, 0.),
+            top: x.point(edge, curb),
+            back: x.point(back, curb),
+        })
+        .collect();
+    kerb(drawing, &profile.curb, &rails, weather, seed);
+    if !outer {
+        strip(drawing, &profile.paving, stations, [back, far], curb);
+        return;
+    }
+    let (from, to) = (stations[0].s, stations[stations.len() - 1].s);
+    // The ends stay put, to meet the intersection's corners.
+    let reach = |s: f32| {
+        let fade = ((s - from).min(to - s) / 1.5).clamp(0., 1.);
+        far + side * weather * fade * 0.16 * (noise([s, 11.5], [0.35, 1.], seed) - 0.6)
+    };
+    for w in stations.windows(2) {
+        let parts = if weather > 0. {
+            ((w[1].s - w[0].s) / 0.35).ceil().max(1.) as usize
+        } else {
+            1
+        };
+        let at = |k: usize| {
+            let t = k as f32 / parts as f32;
+            let s = w[0].s + (w[1].s - w[0].s) * t;
+            let point = |o: f32, up: f32| {
+                let (a, b) = (w[0].point(o, up), w[1].point(o, up));
+                std::array::from_fn::<f32, 3, _>(|i| a[i] + (b[i] - a[i]) * t)
+            };
+            let end = reach(s);
+            let mut base = point(end, 0.);
+            base[1] -= DEPTH;
+            (point(back, curb), point(end, curb), base)
+        };
+        let toward = scale(right(w[0].d), side);
+        for k in 0..parts {
+            let (a, b) = (at(k), at(k + 1));
+            drawing.quad(&profile.paving, [a.0, b.0, b.1, a.1], [0., 1., 0.]);
+            drawing.quad(
+                &profile.curb,
+                [a.2, b.2, b.1, a.1],
+                [toward[0], 0., toward[1]],
+            );
+        }
     }
 }
 
@@ -1034,29 +1223,27 @@ fn pocket(profile: &RoadProfile) -> Option<f32> {
 }
 
 /// A slip lane's lines: dashed beside the through lanes, solid outside.
-fn slip_surface(profile: &RoadProfile) -> String {
+fn slip_surface(road: &Road) -> String {
+    let profile = road.profile;
     if !profile.markings || !Sheet::accepts(&profile.asphalt) {
         return profile.asphalt.clone();
     }
     let half = profile.width() / 2.;
-    let rect = |x: f32, to: f32| vec![[x, 0.], [x + 0.14, 0.], [x + 0.14, to], [x, to]];
-    Sheet {
-        base: profile.asphalt.clone(),
+    let mut sheet = Sheet::new(&profile.asphalt);
+    let mut dashed = paint::paint(&profile.white, [-half + 0.1, -half + 0.24], [0., 1e5]);
+    dashed.repeat = [DASHES, 3., 0., 0.];
+    let solid = paint::paint(&profile.white, [half - 0.27, half - 0.13], [0., 1e5]);
+    sheet.recipe = surface::Recipe {
         width: profile.width(),
-        length: DASHES,
-        wear: profile.wear,
-        grain: profile.grain,
-        weather: profile.weather,
-        upright: false,
         lanes: vec![0.],
-        ruts: Vec::new(),
-        rut: 0.,
-        paint: vec![
-            (profile.white.clone(), rect(-half + 0.1, 3.)),
-            (profile.white.clone(), rect(half - 0.27, DASHES)),
-        ],
-    }
-    .material()
+        age: profile.weather,
+        grain: profile.grain,
+        wear: profile.wear,
+        seed: paint::seed(&road.entity.id) ^ 7,
+        marks: vec![dashed, solid],
+        ..Default::default()
+    };
+    sheet.material()
 }
 
 /// The lane of a ramp alongside the road it joins.
@@ -1071,15 +1258,19 @@ fn slip_lane(host: &Road, ramp: &Road, slip: Slip, drawing: &mut Drawing) {
         let point = |offset: f32| add(x.p, scale(right(x.d), slip.side * offset));
         (x.y, point(half), point(half + w), right(x.d))
     };
-    let material = slip_surface(ramp.profile);
+    let material = slip_surface(ramp);
     for i in 0..count {
         let (a, b) = (
             at_u(total * i as f32 / count as f32),
             at_u(total * (i + 1) as f32 / count as f32),
         );
-        // The outer edge is at the texture's right when traffic runs on.
-        let (inner, outer) = if slip.side > 0. { (0., 1.) } else { (1., 0.) };
-        let v = |k: usize| total * k as f32 / count as f32 / DASHES;
+        // The outer edge is the sheet's right.
+        let (inner, outer) = if slip.side > 0. {
+            (-wide / 2., wide / 2.)
+        } else {
+            (wide / 2., -wide / 2.)
+        };
+        let v = |k: usize| total * k as f32 / count as f32;
         let corners = [at(a.1, a.0), at(b.1, b.0), at(b.2, b.0), at(a.2, a.0)];
         let uvs = [
             [inner, v(i)],
@@ -1117,6 +1308,11 @@ fn section(road: &Road, ends: [End; 2], openings: &[(f32, [f32; 2])], drawing: &
         let edge = half * side;
         let outer = (half + profile.sidewalk) * side;
         let top = if profile.sidewalk > 0. { curb } else { 0. };
+        if profile.sidewalk >= 2. * KERB {
+            let seed = paint::seed(&road.entity.id) ^ if side > 0. { 1 } else { 2 };
+            paved(drawing, profile, seed, &all, [edge, outer], side, true);
+            continue;
+        }
         if profile.sidewalk > 0. {
             strip(drawing, &profile.paving, &all, [edge, outer], curb);
             face(drawing, &profile.curb, &all, edge, [0., curb], -side);
@@ -1163,12 +1359,35 @@ fn section(road: &Road, ends: [End; 2], openings: &[(f32, [f32; 2])], drawing: &
         let island = axis.span(from + cut(0), (to - cut(1)).max(from));
         if island.last().unwrap().s > island[0].s + 0.5 {
             let [left, rightward] = [divide - median, divide + median];
-            strip(drawing, &profile.paving, &island, [left, rightward], curb);
-            face(drawing, &profile.curb, &island, left, [0., curb], -1.);
-            face(drawing, &profile.curb, &island, rightward, [0., curb], 1.);
+            if median >= 2. * KERB {
+                let seed = paint::seed(&road.entity.id);
+                paved(
+                    drawing,
+                    profile,
+                    seed ^ 3,
+                    &island,
+                    [left, divide],
+                    1.,
+                    false,
+                );
+                paved(
+                    drawing,
+                    profile,
+                    seed ^ 4,
+                    &island,
+                    [rightward, divide],
+                    -1.,
+                    false,
+                );
+            } else {
+                strip(drawing, &profile.paving, &island, [left, rightward], curb);
+                face(drawing, &profile.curb, &island, left, [0., curb], -1.);
+                face(drawing, &profile.curb, &island, rightward, [0., curb], 1.);
+            }
         }
     }
-    surface(road, ends, openings, drawing);
+    surface_of(road, ends, openings, drawing);
+    sweeps(road, drawing);
     if profile.shoulder > 0. {
         verge(road, &all, drawing);
     }
@@ -1209,13 +1428,16 @@ fn verge(road: &Road, all: &[Station], drawing: &mut Drawing) {
 
 /// The driving surface, with lane lines, turn arrows, stop lines and
 /// crosswalks baked into its textures.
-fn surface(road: &Road, ends: [End; 2], openings: &[(f32, [f32; 2])], drawing: &mut Drawing) {
+fn surface_of(road: &Road, ends: [End; 2], openings: &[(f32, [f32; 2])], drawing: &mut Drawing) {
     let profile = road.profile;
     let axis = &road.axis;
     let [from, to] = [road.setback[0], axis.length - road.setback[1]];
     let half = profile.width() / 2.;
-    let plain =
-        !profile.markings && profile.ruts == 0. && profile.grain == 0. && profile.weather == 0.;
+    let plain = !profile.markings
+        && profile.ruts == 0.
+        && profile.grain == 0.
+        && profile.weather == 0.
+        && profile.layers.is_empty();
     if plain || !Sheet::accepts(&profile.asphalt) {
         strip(
             drawing,
@@ -1332,107 +1554,100 @@ fn surface(road: &Road, ends: [End; 2], openings: &[(f32, [f32; 2])], drawing: &
             }
         }
     }
-    // Where traffic runs, and the wheel tracks either side of that.
+    // Where traffic runs.
     let mut lanes = Vec::new();
     for (count, side) in [(profile.lanes_back, -1.), (profile.lanes_forward, 1.)] {
         for lane in 0..count {
             lanes.push(divide + side * (median + (lane as f32 + 0.5) * profile.lane_width));
         }
     }
-    let ruts: Vec<f32> = if profile.ruts > 0. {
-        lanes.iter().flat_map(|m| [m - 0.8, m + 0.8]).collect()
-    } else {
-        Vec::new()
-    };
-    let tile = DASHES;
-    // Ends and slip lane openings split the road into spans.
-    let mut cuts = vec![from, to];
-    for end in 0..2 {
-        if crossings[end] {
-            let zone = STOP + taken(end);
-            cuts.push(if end == 0 { from + zone } else { to - zone });
+    let mut sheet = Sheet::new(&profile.asphalt);
+    let mut all: Vec<Mark> = Vec::new();
+    for &(color, offset, width, dashed) in &lines {
+        let x = [offset - width / 2., offset + width / 2.];
+        let side = offset.signum();
+        let edge = !dashed
+            && (offset.abs() - (half - (profile.parking + profile.bike).max(0.25))).abs() < 0.01;
+        // Edge lines break where slip lanes join.
+        let mut gaps: Vec<[f32; 2]> = openings
+            .iter()
+            .filter(|o| edge && o.0 == side)
+            .map(|o| o.1)
+            .collect();
+        gaps.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        let mut s = lines_from;
+        for gap in gaps.into_iter().chain([[lines_to, lines_to]]) {
+            let stop = gap[0].min(lines_to);
+            if stop > s {
+                let mut mark = paint::paint(color, x, [s, stop]);
+                if dashed {
+                    mark.repeat = [DASHES, 3., 0., 0.];
+                }
+                all.push(mark);
+            }
+            s = s.max(gap[1]);
         }
     }
-    cuts.extend(openings.iter().flat_map(|o| o.1));
-    cuts.retain(|s| (from..=to).contains(s));
-    cuts.sort_by(f32::total_cmp);
-    cuts.dedup_by(|a, b| (*a - *b).abs() < 0.05);
-    let round = |v: f32| (v * 100.).round() / 100.;
-    for w in cuts.windows(2) {
-        let (a, b) = (w[0], w[1]);
-        let middle = (a + b) / 2.;
-        // A span with nothing but running lines repeats; others are drawn
-        // whole.
-        let once = (crossings[0] && a < from + STOP + taken(0) - 0.05)
-            || (crossings[1] && b > to - STOP - taken(1) + 0.05);
-        let (start, length) = if once { (a, b - a) } else { (0., tile) };
-        let mut paint: Vec<(String, Vec<V2>)> = Vec::new();
-        let mut put = |color: &str, ring: Vec<V2>| {
-            let ring = ring
-                .into_iter()
-                .map(|p| [round(p[0]), round((p[1] - start).clamp(0., length))])
-                .collect::<Vec<_>>();
-            if ring.iter().any(|p| p[1] != ring[0][1]) {
-                paint.push((color.to_owned(), ring));
-            }
+    for (color, ring) in &marks {
+        // Marks are rectangles or triangles.
+        let range = |k: usize| {
+            ring.iter().fold([f32::MAX, f32::MIN], |r, p| {
+                [r[0].min(p[k]), r[1].max(p[k])]
+            })
         };
-        for &(color, offset, width, dashed) in &lines {
-            let side = offset.signum();
-            let edge = !dashed
-                && (offset.abs() - (half - (profile.parking + profile.bike).max(0.25))).abs()
-                    < 0.01;
-            if edge
-                && openings
-                    .iter()
-                    .any(|o| o.0 == side && (o.1[0]..o.1[1]).contains(&middle))
-            {
-                continue;
-            }
-            let [low, high] = if once {
-                [a.max(lines_from), b.min(lines_to)]
-            } else {
-                [0., tile]
-            };
-            if high <= low {
-                continue;
-            }
-            let x = [offset - width / 2., offset + width / 2.];
-            if !dashed {
-                put(color, rect(x, [low, high]));
-                continue;
-            }
-            let mut s = (low / DASHES).floor() * DASHES;
-            while s < high {
-                let dash = [s.max(low), (s + 3.).min(high)];
-                if dash[1] > dash[0] {
-                    put(color, rect(x, dash));
-                }
-                s += DASHES;
-            }
+        let mut mark = paint::paint(color, range(0), range(1));
+        if ring.len() == 3 {
+            mark.kind = surface::TRIANGLE;
+            mark.rect = [ring[0][0], ring[0][1], ring[1][0], ring[1][1]];
+            mark.repeat = [ring[2][0], ring[2][1], 0., 0.];
         }
-        if once {
-            for (color, ring) in &marks {
-                if ring.iter().any(|p| p[1] > a) && ring.iter().any(|p| p[1] < b) {
-                    put(color, ring.clone());
-                }
-            }
+        all.push(mark);
+    }
+    all.extend(layers(profile, axis.length, &mut sheet));
+    sheet.recipe = surface::Recipe {
+        width: profile.width(),
+        lanes: if profile.traffic_marks {
+            lanes
+        } else {
+            Vec::new()
+        },
+        age: profile.weather,
+        grain: profile.grain,
+        rut: profile.ruts,
+        wear: profile.wear,
+        upright: false,
+        seed: paint::seed(&road.entity.id),
+        marks: Vec::new(),
+    };
+    // A surface holds so many layers; a long road with more is cut up.
+    let mut spans = vec![[from, to]];
+    let mut parts = Vec::new();
+    while let Some([a, b]) = spans.pop() {
+        let here: Vec<Mark> = all
+            .iter()
+            .filter(|m| {
+                let [s0, s1] = if m.kind == surface::TRIANGLE {
+                    let s = [m.rect[1], m.rect[3], m.repeat[1]];
+                    [s[0].min(s[1]).min(s[2]), s[0].max(s[1]).max(s[2])]
+                } else {
+                    [m.rect[2], m.rect[3]]
+                };
+                s1 > a && s0 < b
+            })
+            .copied()
+            .collect();
+        if here.len() > MARKS && b - a > 4. {
+            let middle = (a + b) / 2.;
+            spans.extend([[a, middle], [middle, b]]);
+        } else {
+            parts.push((a, b, here));
         }
-        let material = Sheet {
-            base: profile.asphalt.clone(),
-            width: round(profile.width()),
-            length: round(length),
-            wear: profile.wear,
-            grain: profile.grain,
-            weather: profile.weather,
-            upright: false,
-            lanes: lanes.clone(),
-            ruts: ruts.clone(),
-            rut: profile.ruts,
-            paint,
-        }
-        .material();
+    }
+    for (a, b, here) in parts {
+        let mut part = sheet.clone();
+        part.recipe.marks = here;
+        let material = part.material();
         for pair in axis.span(a, b).windows(2) {
-            let v = |x: &Station| (x.s - start) / length;
             drawing.textured(
                 &material,
                 [
@@ -1442,13 +1657,124 @@ fn surface(road: &Road, ends: [End; 2], openings: &[(f32, [f32; 2])], drawing: &
                     pair[0].point(half, 0.),
                 ],
                 [
-                    [0., v(&pair[0])],
-                    [0., v(&pair[1])],
-                    [1., v(&pair[1])],
-                    [1., v(&pair[0])],
+                    [-half, pair[0].s],
+                    [-half, pair[1].s],
+                    [half, pair[1].s],
+                    [half, pair[0].s],
                 ],
                 [0., 1., 0.],
             );
+        }
+    }
+}
+
+/// A profile's own layers, in surface meters.
+fn layers(profile: &RoadProfile, length: f32, sheet: &mut Sheet) -> Vec<Mark> {
+    let half = profile.width() / 2.;
+    profile
+        .layers
+        .iter()
+        .map(|layer| {
+            let across = |x: f32| match layer.from {
+                Anchor::Center => x,
+                Anchor::Left => x - half,
+                Anchor::Right => half - x,
+            };
+            let along = |s: f32| if s < 0. { length + s } else { s };
+            let x = layer
+                .across
+                .map_or([-half, half], |[a, b]| [across(a), across(b)]);
+            let s = layer.along.map_or([0., 1e5], |[a, b]| [along(a), along(b)]);
+            let color = layer.color.as_deref().and_then(paint::rgb);
+            let [r, g, b] = color.unwrap_or([0.; 3]);
+            let [ps, on_s] = layer.every_along.unwrap_or([0.; 2]);
+            let [px, on_x] = layer.every_across.unwrap_or([0.; 2]);
+            let mut mark = Mark {
+                kind: match layer.shape {
+                    Shape::Rect => surface::RECT,
+                    Shape::Ellipse => surface::ELLIPSE,
+                    Shape::Triangle => surface::TRIANGLE,
+                },
+                rect: [
+                    x[0].min(x[1]),
+                    x[0].max(x[1]),
+                    s[0].min(s[1]),
+                    s[0].max(s[1]),
+                ],
+                repeat: [ps, on_s, px, on_x],
+                color: [r, g, b, color.map_or(0., |_| layer.opacity.clamp(0., 1.))],
+                height: layer.height,
+                roughness: layer.roughness.unwrap_or(-1.),
+                metallic: layer.metallic,
+                slot: layer
+                    .material
+                    .as_deref()
+                    .and_then(|m| sheet.slot(m))
+                    .unwrap_or(-1),
+                slant: layer.slant,
+                wears: layer.wears,
+            };
+            if let (Shape::Triangle, Some(p)) = (layer.shape, layer.points) {
+                mark.rect = [
+                    across(p[0][0]),
+                    along(p[0][1]),
+                    across(p[1][0]),
+                    along(p[1][1]),
+                ];
+                mark.repeat = [across(p[2][0]), along(p[2][1]), 0., 0.];
+            }
+            mark
+        })
+        .collect()
+}
+
+/// The profile's box sections along the road.
+fn sweeps(road: &Road, drawing: &mut Drawing) {
+    let axis = &road.axis;
+    let [from, to] = [road.setback[0], axis.length - road.setback[1]];
+    for sweep in &road.profile.sweeps {
+        let [period, on] = sweep.every.unwrap_or([to - from, to - from]);
+        let mut start = from;
+        let mut count = 0;
+        while start < to - 0.01 && count < 5000 {
+            let stations = axis.span(start, (start + on).min(to));
+            let x = [
+                sweep.across - sweep.width / 2.,
+                sweep.across + sweep.width / 2.,
+            ];
+            let corner = |s: &Station, (i, up): (usize, f32)| s.point(x[i], up);
+            let (low, high) = (sweep.bottom, sweep.height);
+            let material = &sweep.material;
+            for w in stations.windows(2) {
+                let side = right(w[0].d);
+                let faces = [
+                    ([(0, high), (1, high)], [0., 1., 0.]),
+                    ([(0, low), (1, low)], [0., -1., 0.]),
+                    ([(0, low), (0, high)], [-side[0], 0., -side[1]]),
+                    ([(1, low), (1, high)], [side[0], 0., side[1]]),
+                ];
+                for ([a, b], toward) in faces {
+                    drawing.quad(
+                        material,
+                        [
+                            corner(&w[0], a),
+                            corner(&w[0], b),
+                            corner(&w[1], b),
+                            corner(&w[1], a),
+                        ],
+                        toward,
+                    );
+                }
+            }
+            for (station, way) in [(stations[0], -1.), (stations[stations.len() - 1], 1.)] {
+                drawing.quad(
+                    material,
+                    [(0, low), (1, low), (1, high), (0, high)].map(|c| corner(&station, c)),
+                    [station.d[0] * way, 0., station.d[1] * way],
+                );
+            }
+            start += period.max(0.2);
+            count += 1;
         }
     }
 }

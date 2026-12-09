@@ -2,7 +2,9 @@
 use super::*;
 use mapper::{Face, FaceStyle, Mapping, material};
 use mapper_terrain::{Kind, Layer, SplatMaps, texture};
-pub(super) use mapper_terrain::{TerrainMaterial, TerrainSplat, repeating};
+pub(super) use mapper_terrain::{
+    RoadMaterial, RoadSurface, TerrainMaterial, TerrainSplat, repeating,
+};
 use std::{
     collections::HashMap,
     hash::{DefaultHasher, Hash, Hasher},
@@ -390,6 +392,7 @@ impl Textures {
 pub(super) enum Look {
     Standard(Box<StandardMaterial>),
     Terrain(TerrainSplat),
+    Road(Box<RoadSurface>),
 }
 
 /// The textured look of a mesh, or `None` for plain colors and images or
@@ -427,6 +430,23 @@ pub(super) fn surface(
                 },
                 ..default()
             })))
+        }
+        material::Surface::Road(road) => {
+            let slots: Vec<Layer> = road
+                .slots
+                .iter()
+                .map(|l| Layer {
+                    tile_m: l.tile,
+                    base: &l.base,
+                    normal: &l.normal,
+                    metal_rough: &l.metal_rough,
+                })
+                .collect();
+            let surface =
+                RoadSurface::new(&road.recipe, road.size, &slots, |size, pixels, kind| {
+                    textures.get(images, size, pixels, kind)
+                });
+            Some(Look::Road(Box::new(surface)))
         }
         material::Surface::Blend(splat) => {
             let maps = SplatMaps {

@@ -2,6 +2,9 @@
 //! without opening a window.
 //!
 //! cargo run -p mapper_terrain --example snapshot -- map.mapper.glb out.png [meters]
+//! or, for a perspective picture: ... out.png eye_x,y,z target_x,y,z
+//!
+//! SNAPSHOT_TIME=1 draws at 2560x1440 and reports the mean time a frame took.
 use bevy::{
     app::{AppExit, ScheduleRunnerPlugin},
     camera::{RenderTarget, ScalingMode},
@@ -12,7 +15,7 @@ use bevy::{
     },
     world_serialization::WorldAssetRoot,
 };
-use mapper_terrain::{MapperTerrainPlugin, TerrainMaterial};
+use mapper_terrain::{MapperTerrainPlugin, RoadMaterial, TerrainMaterial};
 use std::path::PathBuf;
 
 #[derive(Resource)]
@@ -26,7 +29,14 @@ fn main() {
     let mut args = std::env::args().skip(1);
     let glb = std::fs::canonicalize(args.next().expect("a .glb")).expect("a readable .glb");
     let out = PathBuf::from(args.next().expect("an output .png"));
-    let meters: f32 = args.next().and_then(|v| v.parse().ok()).unwrap_or(64.);
+    let first = args.next();
+    let point = |text: &str| {
+        let v: Vec<f32> = text.split(',').filter_map(|v| v.parse().ok()).collect();
+        (v.len() == 3).then(|| Vec3::new(v[0], v[1], v[2]))
+    };
+    let eye = first.as_deref().and_then(point);
+    let aim = args.next().as_deref().and_then(point);
+    let meters: f32 = first.and_then(|v| v.parse().ok()).unwrap_or(64.);
     let folder = glb.parent().unwrap().to_string_lossy().into_owned();
     let file = glb.file_name().unwrap().to_string_lossy().into_owned();
     App::new()
@@ -49,21 +59,31 @@ fn main() {
                   assets: Res<AssetServer>,
                   mut images: ResMut<Assets<Image>>| {
                 let target = images.add(Image::new_target_texture(
-                    800,
-                    800,
+                    if timing() { 2560 } else { 800 },
+                    if timing() { 1440 } else { 800 },
                     TextureFormat::Rgba8UnormSrgb,
                     None,
                 ));
+                let (projection, place) = match (eye, aim) {
+                    (Some(eye), Some(aim)) => (
+                        Projection::from(PerspectiveProjection::default()),
+                        Transform::from_translation(eye).looking_at(aim, Vec3::Y),
+                    ),
+                    _ => (
+                        Projection::from(OrthographicProjection {
+                            scaling_mode: ScalingMode::FixedVertical {
+                                viewport_height: meters,
+                            },
+                            ..OrthographicProjection::default_3d()
+                        }),
+                        Transform::from_xyz(0., 100., 0.).looking_at(Vec3::ZERO, Vec3::NEG_Z),
+                    ),
+                };
                 commands.spawn((
                     Camera3d::default(),
                     RenderTarget::Image(target.clone().into()),
-                    Projection::from(OrthographicProjection {
-                        scaling_mode: ScalingMode::FixedVertical {
-                            viewport_height: meters,
-                        },
-                        ..OrthographicProjection::default_3d()
-                    }),
-                    Transform::from_xyz(0., 100., 0.).looking_at(Vec3::ZERO, Vec3::NEG_Z),
+                    projection,
+                    place,
                 ));
                 commands.spawn((
                     DirectionalLight::default(),
@@ -83,23 +103,39 @@ fn main() {
         .run();
 }
 
+fn timing() -> bool {
+    std::env::var_os("SNAPSHOT_TIME").is_some()
+}
+
 fn capture(
     mut commands: Commands,
     mut job: ResMut<Job>,
     terrains: Query<(), With<MeshMaterial3d<TerrainMaterial>>>,
+    roads: Query<(), With<MeshMaterial3d<RoadMaterial>>>,
     time: Res<Time>,
+    mut since: Local<f32>,
     mut exit: MessageWriter<AppExit>,
 ) {
     if time.elapsed_secs() > 90. {
-        error!("no painted terrain appeared");
+        error!("no painted terrain or road appeared");
         exit.write(AppExit::error());
     }
     // Give pipelines time to compile once the material is in place.
-    if terrains.is_empty() || time.elapsed_secs() < 1. {
+    if (terrains.is_empty() && roads.is_empty()) || time.elapsed_secs() < 3. {
         return;
     }
     job.settled += 1;
-    if job.settled == 120 {
+    if job.settled == 200 {
+        *since = time.elapsed_secs();
+    }
+    let last = if timing() { 1400 } else { 120 };
+    if job.settled == last {
+        if timing() {
+            println!(
+                "{:.2} ms a frame",
+                (time.elapsed_secs() - *since) / (last - 200) as f32 * 1000.
+            );
+        }
         commands
             .spawn(Screenshot::image(job.target.clone()))
             .observe(save_to_disk(job.out.clone()))

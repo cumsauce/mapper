@@ -1,5 +1,6 @@
 //! Replacing the baked fallback material in a loaded Mapper export.
-use crate::{Layer, SplatMaps, TerrainMaterial, texture};
+use super::{Layer, RoadMaterial, RoadSurface, SplatMaps, TerrainMaterial, texture};
+use crate::surface::Recipe;
 use bevy::{gltf::GltfMaterialExtras, prelude::*};
 use serde::Deserialize;
 
@@ -129,6 +130,115 @@ pub(crate) fn apply(
         commands
             .entity(entity)
             .remove::<(Pending, MeshMaterial3d<StandardMaterial>)>()
+            .insert(MeshMaterial3d(material));
+    }
+}
+
+#[derive(Deserialize)]
+struct RoadExtras {
+    mapper_road: Road,
+}
+
+#[derive(Deserialize)]
+struct Road {
+    recipe: Recipe,
+    slots: Vec<LayerRef>,
+}
+
+/// A road mesh waiting for its materials' textures.
+#[derive(Component)]
+pub(crate) struct PendingRoad {
+    road: Road,
+    images: Vec<Handle<Image>>,
+}
+
+pub(crate) fn find_roads(
+    mut commands: Commands,
+    meshes: Query<
+        (
+            Entity,
+            &GltfMaterialExtras,
+            &MeshMaterial3d<StandardMaterial>,
+        ),
+        Added<GltfMaterialExtras>,
+    >,
+    assets: Res<AssetServer>,
+) {
+    for (entity, extras, material) in &meshes {
+        let Ok(extras) = serde_json::from_str::<RoadExtras>(&extras.value) else {
+            continue;
+        };
+        let Some(path) = material.0.path() else {
+            continue;
+        };
+        let road = extras.mapper_road;
+        let images = road
+            .slots
+            .iter()
+            .flat_map(|l| {
+                [
+                    &l.base_color_texture,
+                    &l.normal_texture,
+                    &l.metallic_roughness_texture,
+                ]
+            })
+            .map(|texture| {
+                assets.load(
+                    GltfAssetLabel::Texture(texture.index)
+                        .from_asset(path.without_label().clone_owned()),
+                )
+            })
+            .collect();
+        commands.entity(entity).insert(PendingRoad { road, images });
+    }
+}
+
+pub(crate) fn apply_roads(
+    mut commands: Commands,
+    pending: Query<(Entity, &PendingRoad)>,
+    mut images: ResMut<Assets<Image>>,
+    mut materials: ResMut<Assets<RoadMaterial>>,
+    // Roads share their materials' textures.
+    mut shared: Local<std::collections::HashMap<u64, Handle<Image>>>,
+) {
+    for (entity, waiting) in &pending {
+        let Some(pixels) = waiting
+            .images
+            .iter()
+            .map(|handle| images.get(handle)?.data.clone())
+            .collect::<Option<Vec<_>>>()
+        else {
+            continue;
+        };
+        let size = images.get(&waiting.images[0]).map_or(1, Image::width);
+        let slots: Vec<Layer> = waiting
+            .road
+            .slots
+            .iter()
+            .zip(pixels.chunks_exact(3))
+            .map(|(slot, maps)| Layer {
+                tile_m: slot.tile_m,
+                base: &maps[0],
+                normal: &maps[1],
+                metal_rough: &maps[2],
+            })
+            .collect();
+        let extension = RoadSurface::new(&waiting.road.recipe, size, &slots, |size, data, kind| {
+            use std::hash::{DefaultHasher, Hash, Hasher};
+            let mut hasher = DefaultHasher::new();
+            (size, kind as u8, data).hash(&mut hasher);
+            shared
+                .entry(hasher.finish())
+                .or_insert_with(|| images.add(texture(size, data, kind)))
+                .clone()
+        });
+        let material = materials.add(RoadMaterial {
+            base: StandardMaterial::default(),
+            extension,
+        });
+        commands
+            .entity(entity)
+            .remove::<(PendingRoad, MeshMaterial3d<StandardMaterial>)>()
             .insert(MeshMaterial3d(material));
     }
 }

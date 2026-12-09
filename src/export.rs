@@ -857,6 +857,7 @@ fn encode_glb(
     let mut primitives = Vec::new();
     let mut materials = Vec::new();
     let mut images = Vec::new();
+    let mut shared = std::collections::HashMap::<Vec<u8>, u64>::new();
     let mut textures = Vec::new();
     let mut known: std::collections::BTreeMap<Option<String>, usize> = Default::default();
     for mesh in meshes.iter().filter(|m| !m.indices.is_empty()) {
@@ -945,8 +946,49 @@ fn encode_glb(
                 let surface = crate::material::surface(project, mesh, project_root)?;
                 // Generic viewers see a painted terrain as one baked picture;
                 // the splat map itself travels in the material's extras.
+                if let Some(crate::material::Surface::Road(road)) = &surface {
+                    let slots = road
+                        .slots
+                        .iter()
+                        .map(|layer| {
+                            let mut map = |name: &str, pixels: &[u8]| {
+                                // Roads share their materials' images.
+                                if let Some(found) = shared.get(pixels) {
+                                    return Ok::<_, String>(json!({"index": found}));
+                                }
+                                let png = scene_raster::encode_png(road.size, road.size, pixels)?;
+                                let texture = image(name, &png, "image/png");
+                                shared.insert(
+                                    pixels.to_vec(),
+                                    texture["index"].as_u64().unwrap_or(0),
+                                );
+                                Ok(texture)
+                            };
+                            Ok(json!({
+                                "tile_m": layer.tile,
+                                "baseColorTexture": map(&layer.name, &layer.base)?,
+                                "normalTexture": map(&layer.name, &layer.normal)?,
+                                "metallicRoughnessTexture": map(&layer.name, &layer.metal_rough)?,
+                            }))
+                        })
+                        .collect::<Result<Vec<_>, String>>()?;
+                    // Without Mapper's plugin: the first material alone.
+                    let mut first = slots[0]["baseColorTexture"].clone();
+                    let repeats = 1. / road.slots[0].tile;
+                    first["extensions"] =
+                        json!({"KHR_texture_transform": {"scale": [repeats, repeats]}});
+                    entry["pbrMetallicRoughness"] =
+                        json!({"baseColorTexture": first, "metallicFactor": 0.0});
+                    entry["extras"] =
+                        json!({"mapper_road": {"recipe": road.recipe, "slots": slots}});
+                    materials.push(entry);
+                    known.insert(identity.clone(), materials.len() - 1);
+                    primitives.push(json!({"attributes":{"POSITION":a,"NORMAL":a+1,"TEXCOORD_0":a+2},"indices":a+3,"material":materials.len() - 1,"mode":4}));
+                    continue;
+                }
                 let (baked, splat) = match surface {
                     Some(crate::material::Surface::One(baked)) => (Some(baked), None),
+                    Some(crate::material::Surface::Road(_)) => unreachable!("handled above"),
                     Some(crate::material::Surface::Blend(splat)) => {
                         (Some(std::sync::Arc::new(splat.composite())), Some(splat))
                     }
@@ -1028,6 +1070,13 @@ fn encode_glb(
         bin.push(0);
     }
     let json = json!({"asset":{"version":"2.0","generator":"Mapper"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],"meshes":[{"primitives":primitives}],"materials":materials,"images":images,"textures":textures,"buffers":[{"byteLength":bin.len()}],"bufferViews":views,"accessors":accessors});
+    let mut json = json;
+    if json["materials"]
+        .as_array()
+        .is_some_and(|m| m.iter().any(|m| m["extras"]["mapper_road"].is_object()))
+    {
+        json["extensionsUsed"] = json!(["KHR_texture_transform"]);
+    }
     let mut text = serde_json::to_vec(&json).map_err(|e| e.to_string())?;
     while text.len() % 4 != 0 {
         text.push(b' ');

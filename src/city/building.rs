@@ -180,6 +180,7 @@ pub(super) fn build(
     }
     drawing.floor(&facade.roof, &ring, roof);
     drawing.weather(
+        &entity.id,
         facade.weather,
         0.,
         &[facade.glass.as_str(), facade.door.as_str()],
