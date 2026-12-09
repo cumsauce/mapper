@@ -55,6 +55,8 @@ meters, Y up, and ground at y = 0.
   `../modeler/design/index.html`. For a UI change, update the design first,
   then make `src/desktop/` match it. Where the two differ, the design wins.
   Preview them with the `design` configuration in `.claude/launch.json`.
+- Keep this file a short briefing: `tests/agents_md.rs` caps it at 6 KB;
+  move reference prose into `docs/`.
 - Run `cargo fmt --all` before committing; `tests/format.rs` fails on
   unformatted code.
 - Keep agent setup client-neutral. Put shared instructions in this file and
