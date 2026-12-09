@@ -101,6 +101,8 @@ struct View {
     collapsed: std::collections::BTreeSet<String>,
     /// How far the sidebar is scrolled, kept across panel rebuilds.
     sidebar_scroll: f32,
+    /// How far the Inspector is scrolled, kept across panel rebuilds.
+    inspector_scroll: f32,
     /// The World tab's Location group is open.
     locating: bool,
     selected: Option<String>,
@@ -279,6 +281,10 @@ struct SceneVisibilityIcon(String);
 struct ProjectTitle;
 #[derive(Component)]
 struct TitlebarDragRegion;
+
+/// The scrolling Inspector panel.
+#[derive(Component)]
+struct InspectorPanel;
 
 #[derive(Component, Default)]
 struct SelectionInspector {
@@ -495,7 +501,7 @@ pub fn run(workspace: SharedWorkspace, network: Option<crate::network::Collabora
         (fill_color_swatches, materials::commit, materials::watch),
     )
     .add_systems(Update, (selection::modifiers, selection::outlines))
-    .add_systems(Update, scroll_sidebar)
+    .add_systems(Update, (scroll_sidebar, scroll_inspector))
     .add_systems(
         Update,
         (
@@ -1508,6 +1514,8 @@ fn rebuild_ui(
                                 },
                                 BackgroundColor(ds::OVERLAY),
                                 ds::overlay_shadow(),
+                                InspectorPanel,
+                                ScrollPosition(Vec2::new(0., view.inspector_scroll)),
                             ))
                             .with_children(|inspector| {
                                 text(inspector, "INSPECTOR", 11., ds::DIM);
@@ -2225,6 +2233,32 @@ fn scroll_sidebar(
     let end = (node.content_size.y - node.size.y).max(0.) * node.inverse_scale_factor;
     view.sidebar_scroll = (position.y - scroll.delta.y * step).clamp(0., end);
     position.y = view.sidebar_scroll;
+}
+
+/// The mouse wheel over the Inspector scrolls it, as `scroll_sidebar` does
+/// the outline.
+fn scroll_inspector(
+    scroll: Res<AccumulatedMouseScroll>,
+    window: Query<&Window, With<PrimaryWindow>>,
+    mut panels: Query<(&mut ScrollPosition, &ComputedNode), With<InspectorPanel>>,
+    mut view: ResMut<View>,
+) {
+    let (Ok(window), Ok((mut position, node))) = (window.single(), panels.single_mut()) else {
+        return;
+    };
+    let over = window
+        .cursor_position()
+        .is_some_and(|cursor| cursor.x > window.width() - INSPECTOR - 12. && cursor.y > HEADER);
+    if scroll.delta.y == 0. || !over {
+        return;
+    }
+    let step = match scroll.unit {
+        MouseScrollUnit::Line => 30.,
+        MouseScrollUnit::Pixel => 1.,
+    };
+    let end = (node.content_size.y - node.size.y).max(0.) * node.inverse_scale_factor;
+    view.inspector_scroll = (position.y - scroll.delta.y * step).clamp(0., end);
+    position.y = view.inspector_scroll;
 }
 
 fn over_sidebar(window: &Window) -> bool {
