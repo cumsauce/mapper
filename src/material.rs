@@ -300,7 +300,7 @@ pub enum Surface {
     /// A painted terrain's splat map, read at UVs counting local meters.
     Blend(Box<Splat>),
     /// Layers and weathering over tiling materials, at UVs counting meters
-    /// (a `road:` material; see [`crate::procedural`]).
+    /// (a `surface:` material; see [`crate::procedural`]).
     Procedural(Box<crate::procedural::Procedural>),
 }
 
@@ -464,15 +464,15 @@ impl Surface {
     pub fn sample(&self, uv: [f32; 2]) -> Texel {
         match self {
             Self::Blend(splat) => splat.sample(uv[0], uv[1]),
-            Self::Procedural(road) => {
-                let p = road.sample(uv);
+            Self::Procedural(layered) => {
+                let p = layered.sample(uv);
                 Texel {
                     color: p.color,
                     roughness: p.roughness,
                     metallic: p.metallic,
                     normal: p.normal,
                     emissive: [0.; 3],
-                    alpha: road.recipe.presence(uv),
+                    alpha: layered.recipe.presence(uv),
                 }
             }
             Self::One(baked) => {
@@ -514,9 +514,9 @@ pub fn surface(
     let Some(material) = mesh.material.as_deref() else {
         return Ok(None);
     };
-    if let Some(sheet) = material.strip_prefix(crate::procedural::NAME) {
+    if let Some(sheet) = crate::procedural::strip(material) {
         return crate::procedural::load(root, sheet)
-            .map(|road| Some(Surface::Procedural(Box::new(road))));
+            .map(|layered| Some(Surface::Procedural(Box::new(layered))));
     }
     material
         .strip_prefix(PREFIX)

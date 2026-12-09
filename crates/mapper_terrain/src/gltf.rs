@@ -1,5 +1,5 @@
 //! Replacing the baked fallback material in a loaded Mapper export.
-use super::{Layer, RoadMaterial, RoadSurface, SplatMaps, TerrainMaterial, texture};
+use super::{Layer, LayeredMaterial, LayeredSurface, SplatMaps, TerrainMaterial, texture};
 use crate::surface::Recipe;
 use bevy::{gltf::GltfMaterialExtras, prelude::*};
 use serde::Deserialize;
@@ -135,24 +135,25 @@ pub(crate) fn apply(
 }
 
 #[derive(Deserialize)]
-struct RoadExtras {
-    mapper_road: Road,
+struct SurfaceExtras {
+    #[serde(alias = "mapper_road")]
+    mapper_surface: Layered,
 }
 
 #[derive(Deserialize)]
-struct Road {
+struct Layered {
     recipe: Recipe,
     slots: Vec<LayerRef>,
 }
 
-/// A road mesh waiting for its materials' textures.
+/// A layered-surface mesh waiting for its materials' textures.
 #[derive(Component)]
-pub(crate) struct PendingRoad {
-    road: Road,
+pub(crate) struct PendingSurface {
+    layered: Layered,
     images: Vec<Handle<Image>>,
 }
 
-pub(crate) fn find_roads(
+pub(crate) fn find_surfaces(
     mut commands: Commands,
     meshes: Query<
         (
@@ -165,14 +166,14 @@ pub(crate) fn find_roads(
     assets: Res<AssetServer>,
 ) {
     for (entity, extras, material) in &meshes {
-        let Ok(extras) = serde_json::from_str::<RoadExtras>(&extras.value) else {
+        let Ok(extras) = serde_json::from_str::<SurfaceExtras>(&extras.value) else {
             continue;
         };
         let Some(path) = material.0.path() else {
             continue;
         };
-        let road = extras.mapper_road;
-        let images = road
+        let layered = extras.mapper_surface;
+        let images = layered
             .slots
             .iter()
             .flat_map(|l| {
@@ -189,29 +190,29 @@ pub(crate) fn find_roads(
                 )
             })
             .collect();
-        commands.entity(entity).insert(PendingRoad { road, images });
+        commands.entity(entity).insert(PendingSurface { layered, images });
     }
 }
 
-pub(crate) fn apply_roads(
+pub(crate) fn apply_surfaces(
     mut commands: Commands,
-    pending: Query<(Entity, &PendingRoad)>,
+    pending: Query<(Entity, &PendingSurface)>,
     mut images: ResMut<Assets<Image>>,
-    mut materials: ResMut<Assets<RoadMaterial>>,
+    mut materials: ResMut<Assets<LayeredMaterial>>,
     // Roads share their materials' textures.
     mut shared: Local<std::collections::HashMap<u64, Handle<Image>>>,
     // One material a look: meshes that match then draw together, and their
     // textures are read once.
-    mut looks: Local<std::collections::HashMap<String, Handle<RoadMaterial>>>,
+    mut looks: Local<std::collections::HashMap<String, Handle<LayeredMaterial>>>,
 ) {
     for (entity, waiting) in &pending {
         let ids: Vec<_> = waiting.images.iter().map(Handle::id).collect();
-        let tiles: Vec<f32> = waiting.road.slots.iter().map(|s| s.tile_m).collect();
-        let key = format!("{:?}{ids:?}{tiles:?}", waiting.road.recipe);
+        let tiles: Vec<f32> = waiting.layered.slots.iter().map(|s| s.tile_m).collect();
+        let key = format!("{:?}{ids:?}{tiles:?}", waiting.layered.recipe);
         if let Some(material) = looks.get(&key) {
             commands
                 .entity(entity)
-                .remove::<(PendingRoad, MeshMaterial3d<StandardMaterial>)>()
+                .remove::<(PendingSurface, MeshMaterial3d<StandardMaterial>)>()
                 .insert(MeshMaterial3d(material.clone()));
             continue;
         }
@@ -225,7 +226,7 @@ pub(crate) fn apply_roads(
         };
         let size = images.get(&waiting.images[0]).map_or(1, Image::width);
         let slots: Vec<Layer> = waiting
-            .road
+            .layered
             .slots
             .iter()
             .zip(pixels.chunks_exact(3))
@@ -236,7 +237,7 @@ pub(crate) fn apply_roads(
                 metal_rough: &maps[2],
             })
             .collect();
-        let extension = RoadSurface::new(&waiting.road.recipe, size, &slots, |size, data, kind| {
+        let extension = LayeredSurface::new(&waiting.layered.recipe, size, &slots, |size, data, kind| {
             use std::hash::{DefaultHasher, Hash, Hasher};
             let mut hasher = DefaultHasher::new();
             (size, kind as u8, data).hash(&mut hasher);
@@ -245,7 +246,7 @@ pub(crate) fn apply_roads(
                 .or_insert_with(|| images.add(texture(size, data, kind)))
                 .clone()
         });
-        let material = materials.add(RoadMaterial {
+        let material = materials.add(LayeredMaterial {
             base: StandardMaterial {
                 alpha_mode: extension.alpha_mode(),
                 ..default()
@@ -255,7 +256,7 @@ pub(crate) fn apply_roads(
         looks.insert(key, material.clone());
         commands
             .entity(entity)
-            .remove::<(PendingRoad, MeshMaterial3d<StandardMaterial>)>()
+            .remove::<(PendingSurface, MeshMaterial3d<StandardMaterial>)>()
             .insert(MeshMaterial3d(material));
     }
 }

@@ -1,9 +1,8 @@
-//! Procedural surfaces. A material named `road:{json}` is a surface drawn by
+//! Procedural surfaces. A material named `surface:{json}` is a surface drawn by
 //! shader rather than stored as pixels: a few tiling materials, and a
 //! [`Recipe`] of layers and weathering over them. UVs on such a surface count
-//! meters. Generators make them with `paint.material` and `d:weather`; the
-//! prefix is `road:` because roads were the first, and saved maps and the GPU
-//! shader keep it.
+//! meters. Generators make them with `paint.material` and `d:weather`. Maps
+//! saved when the prefix was `road:` (roads were the first user) still read.
 use crate::material::{self, PREFIX};
 use mapper_terrain::surface::{MARKS, Mark, Point, Recipe, SLOTS};
 use serde::{Deserialize, Serialize};
@@ -13,7 +12,10 @@ use std::{
     sync::{Arc, Mutex, OnceLock},
 };
 
-pub const NAME: &str = "road:";
+pub const NAME: &str = "surface:";
+
+/// The prefix maps saved before the rename carry; read as `NAME`.
+pub const LEGACY: &str = "road:";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Sheet {
@@ -90,7 +92,14 @@ impl Procedural {
 
 type Cache = HashMap<(u64, String), (u32, Arc<Vec<material::Layer>>)>;
 
-/// Reads a `road:` material, given without its prefix.
+/// A procedural material's JSON, if `material` is one (either prefix).
+pub fn strip(material: &str) -> Option<&str> {
+    material
+        .strip_prefix(NAME)
+        .or_else(|| material.strip_prefix(LEGACY))
+}
+
+/// Reads a `surface:` material, given without its prefix.
 pub fn load(root: &Path, json: &str) -> Result<Procedural, String> {
     let mut sheet: Sheet =
         serde_json::from_str(json).map_err(|e| format!("procedural surface: {e}"))?;
@@ -150,5 +159,20 @@ pub fn paint(color: &str, x: [f32; 2], s: [f32; 2]) -> Mark {
         roughness: 0.6,
         wears: true,
         ..Mark::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_map_saved_with_the_old_prefix_still_reads() {
+        let sheet = Sheet::new("#808080");
+        let json = serde_json::to_string(&sheet).unwrap();
+        assert!(sheet.material().starts_with("surface:"));
+        assert_eq!(strip(&format!("surface:{json}")), Some(json.as_str()));
+        assert_eq!(strip(&format!("road:{json}")), Some(json.as_str()));
+        assert_eq!(strip("#808080"), None);
     }
 }

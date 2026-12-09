@@ -389,7 +389,7 @@ fn markings_are_textures_not_geometry() {
     assert!(meshes.iter().any(|m| {
         m.material
             .as_deref()
-            .is_some_and(|m| m.starts_with("road:") && m.contains("\"marks\":[{"))
+            .is_some_and(|m| m.starts_with("surface:") && m.contains("\"marks\":[{"))
     }));
 }
 

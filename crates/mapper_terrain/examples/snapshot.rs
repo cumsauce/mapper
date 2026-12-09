@@ -15,7 +15,7 @@ use bevy::{
     },
     world_serialization::WorldAssetRoot,
 };
-use mapper_terrain::{MapperTerrainPlugin, RoadMaterial, TerrainMaterial};
+use mapper_terrain::{MapperTerrainPlugin, LayeredMaterial, TerrainMaterial};
 use std::path::PathBuf;
 
 #[derive(Resource)]
@@ -111,7 +111,7 @@ fn capture(
     mut commands: Commands,
     mut job: ResMut<Job>,
     terrains: Query<(), With<MeshMaterial3d<TerrainMaterial>>>,
-    roads: Query<(), With<MeshMaterial3d<RoadMaterial>>>,
+    roads: Query<(), With<MeshMaterial3d<LayeredMaterial>>>,
     time: Res<Time>,
     mut since: Local<f32>,
     mut exit: MessageWriter<AppExit>,

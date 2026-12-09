@@ -323,13 +323,13 @@ pub(crate) fn level(project: &mut Project, terrain: &str, spec: &Level) -> Resul
     let near = step[0].max(step[1]) * 1.5;
     let bores: Vec<(V3, V3, f32)> = corridors
         .iter()
-        .flat_map(|road| {
-            let deep: Vec<V3> = road
+        .flat_map(|surface| {
+            let deep: Vec<V3> = surface
                 .iter()
                 .map(|(a, ..)| *a)
                 .filter(|a| ground_at([a[0], a[2]]).is_some_and(|g| g - a[1] > tunnel))
                 .collect();
-            road.iter()
+            surface.iter()
                 .copied()
                 .filter(move |(a, ..)| deep.iter().any(|d| length(sub([a[0], a[2]], [d[0], d[2]])) <= near))
         })

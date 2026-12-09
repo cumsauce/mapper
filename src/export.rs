@@ -851,8 +851,8 @@ fn baked_uvs(
 
 /// A procedural surface's identity is its whole recipe, too long to name it by.
 fn material_name(identity: &str) -> &str {
-    if identity.starts_with(crate::procedural::NAME) {
-        "road surface"
+    if crate::procedural::strip(identity).is_some() {
+        "layered surface"
     } else {
         identity
     }
@@ -950,8 +950,8 @@ fn encode_glb(
                 let surface = crate::material::surface(project, mesh, project_root)?;
                 // Generic viewers see a painted terrain as one baked picture;
                 // the splat map itself travels in the material's extras.
-                if let Some(crate::material::Surface::Procedural(road)) = &surface {
-                    let slots = road
+                if let Some(crate::material::Surface::Procedural(layered)) = &surface {
+                    let slots = layered
                         .slots
                         .iter()
                         .map(|layer| {
@@ -960,7 +960,7 @@ fn encode_glb(
                                 if let Some(found) = shared.get(pixels) {
                                     return Ok::<_, String>(json!({"index": found}));
                                 }
-                                let png = scene_raster::encode_png(road.size, road.size, pixels)?;
+                                let png = scene_raster::encode_png(layered.size, layered.size, pixels)?;
                                 let texture = image(name, &png, "image/png");
                                 shared.insert(
                                     pixels.to_vec(),
@@ -978,13 +978,13 @@ fn encode_glb(
                         .collect::<Result<Vec<_>, String>>()?;
                     // Without Mapper's plugin: the first material alone.
                     let mut first = slots[0]["baseColorTexture"].clone();
-                    let repeats = 1. / road.slots[0].tile;
+                    let repeats = 1. / layered.slots[0].tile;
                     first["extensions"] =
                         json!({"KHR_texture_transform": {"scale": [repeats, repeats]}});
                     entry["pbrMetallicRoughness"] =
                         json!({"baseColorTexture": first, "metallicFactor": 0.0});
                     entry["extras"] =
-                        json!({"mapper_road": {"recipe": road.recipe, "slots": slots}});
+                        json!({"mapper_surface": {"recipe": layered.recipe, "slots": slots}});
                     materials.push(entry);
                     known.insert(identity.clone(), materials.len() - 1);
                     primitives.push(json!({"attributes":{"POSITION":a,"NORMAL":a+1,"TEXCOORD_0":a+2},"indices":a+3,"material":materials.len() - 1,"mode":4}));
@@ -1081,7 +1081,11 @@ fn encode_glb(
     let mut json = json;
     if json["materials"]
         .as_array()
-        .is_some_and(|m| m.iter().any(|m| m["extras"]["mapper_road"].is_object()))
+        .is_some_and(|m| {
+            m.iter().any(|m| {
+                m["extras"]["mapper_surface"].is_object() || m["extras"]["mapper_road"].is_object()
+            })
+        })
     {
         json["extensionsUsed"] = json!(["KHR_texture_transform"]);
     }

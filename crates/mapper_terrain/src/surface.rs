@@ -1,6 +1,6 @@
 //! A road (or any worn surface) as data: tiling materials, layers laid over
 //! them and weathering, all in surface coordinates `[x across, s along]` in
-//! meters. [`Recipe::shade`] and `road.wesl` compute the same thing, for
+//! meters. [`Recipe::shade`] and `layered.wesl` compute the same thing, for
 //! pictures without a GPU and for games; change them together.
 use serde::{Deserialize, Serialize};
 

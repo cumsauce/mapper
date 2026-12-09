@@ -1,4 +1,4 @@
-//! The road material on the GPU.
+//! The layered-surface material on the GPU: tiling materials under a recipe of layers.
 use super::{Kind, Layer};
 use crate::surface::*;
 use bevy::{
@@ -9,10 +9,10 @@ use bevy::{
     shader::ShaderRef,
 };
 
-pub type RoadMaterial = ExtendedMaterial<StandardMaterial, RoadSurface>;
+pub type LayeredMaterial = ExtendedMaterial<StandardMaterial, LayeredSurface>;
 
 #[derive(Asset, AsBindGroup, Reflect, Debug, Clone)]
-pub struct RoadSurface {
+pub struct LayeredSurface {
     #[uniform(100)]
     params: Params,
     #[texture(101, dimension = "2d_array")]
@@ -46,10 +46,10 @@ struct Params {
     marks: [GpuMark; MARKS],
 }
 
-impl RoadSurface {
+impl LayeredSurface {
     /// `slots` are the recipe's materials, square and all `size` texels a
     /// side. `add` stores each texture, so a caller can share them between
-    /// roads: they are the only pixels a road uses.
+    /// surfaces: they are the only pixels a layered surface uses.
     pub fn new(
         recipe: &Recipe,
         size: u32,
@@ -90,7 +90,7 @@ impl RoadSurface {
             all.resize(bytes, 0);
             add([size, size, SLOTS as u32], &all, kind)
         };
-        RoadSurface {
+        LayeredSurface {
             params: Params {
                 shape: Vec4::new(recipe.width, recipe.age, recipe.grain, recipe.rut),
                 state: Vec4::new(
@@ -113,7 +113,7 @@ impl RoadSurface {
     }
 }
 
-impl RoadSurface {
+impl LayeredSurface {
     /// What the base material must use: a feathered surface blends.
     pub fn alpha_mode(&self) -> AlphaMode {
         if self.params.feather.y > self.params.feather.x {
@@ -124,9 +124,9 @@ impl RoadSurface {
     }
 }
 
-impl MaterialExtension for RoadSurface {
+impl MaterialExtension for LayeredSurface {
     fn fragment_shader() -> ShaderRef {
-        AssetPath::from_path_buf(embedded_path!("road.wesl"))
+        AssetPath::from_path_buf(embedded_path!("layered.wesl"))
             .with_source("embedded")
             .into()
     }

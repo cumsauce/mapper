@@ -13,9 +13,9 @@ use bevy::{
 
 #[path = "gltf.rs"]
 mod gltf;
-#[path = "road.rs"]
-mod road;
-pub use road::{RoadMaterial, RoadSurface};
+#[path = "layered.rs"]
+mod layered;
+pub use layered::{LayeredMaterial, LayeredSurface};
 
 /// Registers the terrain material and applies it to exported Mapper scenes.
 pub struct MapperTerrainPlugin;
@@ -23,14 +23,14 @@ pub struct MapperTerrainPlugin;
 impl Plugin for MapperTerrainPlugin {
     fn build(&self, app: &mut App) {
         embedded_asset!(app, "terrain.wesl");
-        embedded_asset!(app, "road.wesl");
+        embedded_asset!(app, "layered.wesl");
         app.add_plugins((
             MaterialPlugin::<TerrainMaterial>::default(),
-            MaterialPlugin::<RoadMaterial>::default(),
+            MaterialPlugin::<LayeredMaterial>::default(),
         ))
         .add_systems(
             Update,
-            (gltf::find, gltf::apply, gltf::find_roads, gltf::apply_roads).chain(),
+            (gltf::find, gltf::apply, gltf::find_surfaces, gltf::apply_surfaces).chain(),
         );
     }
 }

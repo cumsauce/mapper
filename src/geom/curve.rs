@@ -308,8 +308,8 @@ fn handle(axis: &Table) -> mlua::Result<AnyUserData> {
 }
 
 pub(super) fn install(lua: &Lua) -> mlua::Result<()> {
-    let road = lua.create_table()?;
-    road.set(
+    let curve_table = lua.create_table()?;
+    curve_table.set(
         "new",
         lua.create_function(|lua, (points, radius, spiral): (Vec<V2>, f32, f32)| {
             if points.is_empty() {
@@ -318,7 +318,7 @@ pub(super) fn install(lua: &Lua) -> mlua::Result<()> {
             table(lua, Curve::new(&points, radius, spiral))
         })?,
     )?;
-    road.set(
+    curve_table.set(
         "sample",
         lua.create_function(|lua, (axis, s): (Table, f32)| {
             let line = handle(&axis)?;
@@ -326,7 +326,7 @@ pub(super) fn install(lua: &Lua) -> mlua::Result<()> {
             station(lua, &line.sample(s))
         })?,
     )?;
-    road.set(
+    curve_table.set(
         "span",
         lua.create_function(|lua, (axis, from, to): (Table, f32, f32)| {
             let line = handle(&axis)?;
@@ -334,7 +334,7 @@ pub(super) fn install(lua: &Lua) -> mlua::Result<()> {
             stations(lua, &line.span(from, to))
         })?,
     )?;
-    road.set(
+    curve_table.set(
         "grade",
         lua.create_function(|lua, (axis, heights, ends): (Table, Vec<f32>, [f32; 2])| {
             if heights.is_empty() {
@@ -346,7 +346,7 @@ pub(super) fn install(lua: &Lua) -> mlua::Result<()> {
             axis.set("stations", stations(lua, &line.stations)?)
         })?,
     )?;
-    road.set(
+    curve_table.set(
         "bank",
         lua.create_function(
             |lua, (axis, degrees, reach, ends): (Table, f32, f32, [f32; 2])| {
@@ -357,7 +357,7 @@ pub(super) fn install(lua: &Lua) -> mlua::Result<()> {
             },
         )?,
     )?;
-    road.set(
+    curve_table.set(
         "clone",
         lua.create_function(|lua, axis: Table| {
             let line = handle(&axis)?;
@@ -365,7 +365,7 @@ pub(super) fn install(lua: &Lua) -> mlua::Result<()> {
             table(lua, copy)
         })?,
     )?;
-    road.set(
+    curve_table.set(
         "max_grade",
         lua.create_function(|_, axis: Table| {
             let line = handle(&axis)?;
@@ -373,5 +373,5 @@ pub(super) fn install(lua: &Lua) -> mlua::Result<()> {
             Ok(grade)
         })?,
     )?;
-    lua.globals().set("curve", road)
+    lua.globals().set("curve", curve_table)
 }

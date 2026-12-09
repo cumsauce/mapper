@@ -33,7 +33,7 @@ IDs `owner#part`, are rebuilt on demand and are never saved.
 | `src/plugin.rs`, `src/plugin/` | Plugin format (generators with `kind_docs` and `validate`, ops, tools), installing, project settings, the JSON Schema subset (`schema.rs`) |
 | `src/generate/` | The generator runtime: `lower` (`lower.rs`), the Luau API (`api.rs`), the `draw` mesh builder, the cache, and kind checks and defaults (`check.rs`) |
 | `src/instance.rs` | Prefab instances: placing copies of a group, pivots, `owner` |
-| `src/procedural.rs` | Procedural surface materials (`road:{json}`, a recipe over tiling materials) |
+| `src/procedural.rs` | Procedural surface materials (`surface:{json}`, formerly `road:`, a recipe over tiling materials) |
 | `src/geom/` | Generic natives every script and generator gets: `geo` (rings, paths, faces), `curve` (alignments), `terrain` (level, carve, route), `grid` (flood), and for generators `stone` (chipped stone courses) |
 | `builtin/city/` | The built-in `city` plugin: kind schemas (`plugin.json`), `validate.luau`, Luau generators for roads, buildings, interiors, grounds and stunts, and the ops that author them (`ops/`) |
 | `src/mcp.rs` | MCP tools and `describe_op` text |

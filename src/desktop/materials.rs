@@ -3,7 +3,7 @@ use super::*;
 use mapper::{Face, FaceStyle, Mapping, material};
 use mapper_terrain::{Kind, Layer, SplatMaps, texture};
 pub(super) use mapper_terrain::{
-    RoadMaterial, RoadSurface, TerrainMaterial, TerrainSplat, repeating,
+    LayeredMaterial, LayeredSurface, TerrainMaterial, TerrainSplat, repeating,
 };
 use std::{
     collections::HashMap,
@@ -392,8 +392,8 @@ impl Textures {
 pub(super) enum Look {
     Standard(Box<StandardMaterial>),
     Terrain(TerrainSplat),
-    /// A procedural (`road:`) surface, drawn by the road shader.
-    Procedural(Box<RoadSurface>),
+    /// A procedural (`surface:`) surface, drawn by the layered-surface shader.
+    Procedural(Box<LayeredSurface>),
 }
 
 /// The textured look of a mesh, or `None` for plain colors and images or
@@ -432,8 +432,8 @@ pub(super) fn surface(
                 ..default()
             })))
         }
-        material::Surface::Procedural(road) => {
-            let slots: Vec<Layer> = road
+        material::Surface::Procedural(layered) => {
+            let slots: Vec<Layer> = layered
                 .slots
                 .iter()
                 .map(|l| Layer {
@@ -444,7 +444,7 @@ pub(super) fn surface(
                 })
                 .collect();
             let surface =
-                RoadSurface::new(&road.recipe, road.size, &slots, |size, pixels, kind| {
+                LayeredSurface::new(&layered.recipe, layered.size, &slots, |size, pixels, kind| {
                     textures.get(images, size, pixels, kind)
                 });
             Some(Look::Procedural(Box::new(surface)))

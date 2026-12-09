@@ -4592,7 +4592,7 @@ fn rebuild_scene(
     (mut materials, mut terrains, mut road_materials): (
         ResMut<Assets<StandardMaterial>>,
         ResMut<Assets<materials::TerrainMaterial>>,
-        ResMut<Assets<materials::RoadMaterial>>,
+        ResMut<Assets<materials::LayeredMaterial>>,
     ),
     (mut images, mut textures): (ResMut<Assets<Image>>, Local<materials::Textures>),
 ) {
@@ -4772,7 +4772,7 @@ fn rebuild_scene(
             }
             Some(materials::Look::Procedural(extension)) => {
                 draw.insert(MeshMaterial3d(road_materials.add(
-                    materials::RoadMaterial {
+                    materials::LayeredMaterial {
                         base: StandardMaterial {
                             unlit,
                             alpha_mode: extension.alpha_mode(),
@@ -6095,7 +6095,7 @@ mod tests {
             .init_resource::<Assets<Mesh>>()
             .init_resource::<Assets<StandardMaterial>>()
             .init_resource::<Assets<materials::TerrainMaterial>>()
-            .init_resource::<Assets<materials::RoadMaterial>>()
+            .init_resource::<Assets<materials::LayeredMaterial>>()
             .init_resource::<Assets<Image>>()
             .insert_resource(Session(session.0.clone()))
             .insert_resource(View::default())
@@ -6268,7 +6268,7 @@ mod tests {
             .init_resource::<Assets<Mesh>>()
             .init_resource::<Assets<StandardMaterial>>()
             .init_resource::<Assets<materials::TerrainMaterial>>()
-            .init_resource::<Assets<materials::RoadMaterial>>()
+            .init_resource::<Assets<materials::LayeredMaterial>>()
             .init_resource::<Assets<Image>>()
             .insert_resource(Session(std::sync::Arc::new(Mutex::new(workspace))))
             .insert_resource(View::default())

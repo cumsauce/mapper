@@ -14,8 +14,8 @@ use mlua::{AnyUserData, Lua, Table};
 
 type V3 = [f32; 3];
 
-/// Stone width and length.
-const KERB: f32 = 0.15;
+/// Stone depth into the course, and length.
+const DEPTH: f32 = 0.15;
 const STONE: f32 = 1.2;
 
 #[derive(Clone, Copy)]
@@ -60,7 +60,7 @@ fn course(drawing: &mut Drawing, material: &str, rails: &[Rail], weather: f32, s
                 mix(a.top, b.top, t),
                 mix(a.back, b.back, t),
             ];
-            let across: V3 = std::array::from_fn(|i| (back[i] - top[i]) / KERB);
+            let across: V3 = std::array::from_fn(|i| (back[i] - top[i]) / DEPTH);
             let joint = ((s / STONE).round() * STONE - s).abs() < 0.006;
             let bump = noise([s, 0.5], [0.22, 1.], seed);
             let chip = 0.012
@@ -82,15 +82,15 @@ fn course(drawing: &mut Drawing, material: &str, rails: &[Rail], weather: f32, s
             ]
         })
         .collect();
-    let road = {
+    let face = {
         let r = rails[0];
         [r.top[0] - r.back[0], r.top[2] - r.back[2]]
     };
     for w in section.windows(2) {
         for i in 0..3 {
             let toward = [
-                [road[0], 0., road[1]],
-                [road[0], KERB, road[1]],
+                [face[0], 0., face[1]],
+                [face[0], DEPTH, face[1]],
                 [0., 1., 0.],
             ][i];
             drawing.quad(
