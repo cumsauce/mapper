@@ -82,6 +82,7 @@ mod cuts;
 mod dialog;
 mod materials;
 mod plugin_icon;
+mod plugin_ui;
 mod plugins;
 mod runs;
 mod selection;

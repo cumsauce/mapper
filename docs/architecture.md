@@ -30,7 +30,7 @@ IDs `owner#part`, are rebuilt on demand and are never saved.
 | `src/lib.rs` | Entity types, commands, validation (plugin kinds through `generate::check`), the editor |
 | `src/shaping.rs` | `ShapeOp`: operations that write entities; plugin ops run as `Custom` |
 | `src/script.rs` | Sandboxed Luau over the same operations |
-| `src/plugin.rs`, `src/plugin/` | Plugin format (generators with `kind_docs` and `validate`, ops, tools), installing, project settings, the JSON Schema subset (`schema.rs`) |
+| `src/plugin.rs`, `src/plugin/` | Plugin format (generators with `kind_docs` and `validate`, ops, tools), installing, project settings, the JSON Schema subset (`schema.rs`); `ui.rs` is the map-free UI schema (tools, `contributes`), meant to move to slopkit |
 | `src/generate/` | The generator runtime: `lower` (`lower.rs`), the Luau API (`api.rs`), the `draw` mesh builder, the cache, and kind checks and defaults (`check.rs`) |
 | `src/instance.rs` | Prefab instances: placing copies of a group, pivots, `owner` |
 | `src/procedural.rs` | Procedural surface materials (`surface:{json}`, formerly `road:`, a recipe over tiling materials) |
@@ -39,7 +39,7 @@ IDs `owner#part`, are rebuilt on demand and are never saved.
 | `src/mcp.rs` | MCP tools and `describe_op` text |
 | `src/diagnostics/` | Headless senses: views, audit, probes |
 | `src/export.rs` | BSN, glTF, collision, lanes, heightfields |
-| `src/desktop.rs`, `src/desktop/` | The editor window |
+| `src/desktop.rs`, `src/desktop/` | The editor window; `plugin_ui.rs` draws plugin tools from view state only, `plugins.rs` is the map's side (entity sections, bound fields, running tools) |
 | `crates/mapper_terrain/` | The Bevy plugin games use, and its shaders |
 | `../modeler/crates/` | Shared UI, rasterizer and walkability |
 
