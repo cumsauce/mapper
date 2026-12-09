@@ -268,9 +268,11 @@ impl Proxy {
                         Err(_) => {
                             self.window = None;
                             Ok(vec![
-                                json!({"jsonrpc": "2.0", "id": id, "error": {
-                                    "code": -32000,
-                                    "message": "the Mapper window closed; open_map its file to continue",
+                                // A failed call, not a protocol fault: the model reads it.
+                                json!({"jsonrpc": "2.0", "id": id, "result": {
+                                    "isError": true,
+                                    "content": [{"type": "text", "text": "the Mapper window closed; open_map its file to continue"}],
+                                    "structuredContent": {"error": "the Mapper window closed; open_map its file to continue"},
                                 }})
                                 .to_string(),
                             ])

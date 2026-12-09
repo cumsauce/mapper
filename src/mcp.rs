@@ -29,7 +29,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     path::PathBuf,
-    sync::{Arc, Mutex, MutexGuard},
+    sync::{
+        Arc, Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
 };
 use uuid::Uuid;
 
@@ -45,12 +49,14 @@ pub struct Server {
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct DescribeOp {
     /// Omit to list operations and entity kinds, or provide put, delete, or an entity kind.
     kind: Option<String>,
 }
 
 #[derive(Deserialize, JsonSchema, Default)]
+#[serde(deny_unknown_fields)]
 struct Inspect {
     /// List each entity as id, name, kind, group, position and hidden only.
     #[serde(default)]
@@ -68,6 +74,7 @@ struct Inspect {
 }
 
 #[derive(Deserialize, JsonSchema, Clone, Copy)]
+#[serde(deny_unknown_fields)]
 struct Area {
     /// [x, z]
     min: [f32; 2],
@@ -196,6 +203,7 @@ fn ignored(patch: &Value, kept: &Value) -> Option<String> {
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct ListAssets {
     doc: u64,
     /// Only paths containing this, ignoring case.
@@ -203,6 +211,7 @@ struct ListAssets {
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct Document {
     /// Active document ID as returned by inspect_map.
     doc: u64,
@@ -229,6 +238,7 @@ enum MapSectionAxis {
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct SectionMap {
     doc: u64,
     /// Normal axis of the cutting plane.
@@ -268,6 +278,7 @@ impl From<MapGeometryScope> for GeometryScope {
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct MeasureGeometry {
     doc: u64,
     /// First visible entity ID.
@@ -323,6 +334,7 @@ struct MapCamera {
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct ViewMap {
     doc: u64,
     /// Auto-framed orthographic view direction. Give this or camera.
@@ -361,6 +373,7 @@ enum MapProbe {
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct AuditMap {
     doc: u64,
     /// Check BSN export constraints at this destination without writing to it.
@@ -369,6 +382,7 @@ struct AuditMap {
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct InspectGeometry {
     doc: u64,
     /// Restrict the query to these visible entity IDs if supplied.
@@ -396,6 +410,7 @@ impl MapWaypoint {
 }
 
 #[derive(Deserialize, JsonSchema, Default)]
+#[serde(deny_unknown_fields)]
 struct RouteAgent {
     /// Player capsule radius in meters. Defaults to 0.3.
     radius_m: Option<f32>,
@@ -408,6 +423,7 @@ struct RouteAgent {
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct CheckRoute {
     doc: u64,
     /// Start position or the ID of a visible marker.
@@ -424,6 +440,7 @@ struct CheckRoute {
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct CheckSpawns {
     doc: u64,
     /// Stable spawn marker ID. Omit to check all visible spawn markers.
@@ -435,6 +452,7 @@ struct CheckSpawns {
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct OpenMap {
     /// Path to a saved Mapper project. Omit to create a blank map.
     path: Option<PathBuf>,
@@ -443,6 +461,7 @@ struct OpenMap {
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct SaveMap {
     doc: u64,
     /// Destination file. Omit to save to the current file.
@@ -450,6 +469,7 @@ struct SaveMap {
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct JoinMap {
     /// The invite file. It is a credential for editing that map.
     invite: PathBuf,
@@ -459,6 +479,7 @@ struct JoinMap {
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct SetWorld {
     doc: u64,
     author: String,
@@ -467,6 +488,7 @@ struct SetWorld {
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct EditMap {
     doc: u64,
     author: String,
@@ -487,6 +509,7 @@ struct EditMap {
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct ShapeMap {
     doc: u64,
     author: String,
@@ -502,6 +525,7 @@ struct ShapeMap {
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct Selection {
     doc: u64,
     author: String,
@@ -509,6 +533,7 @@ struct Selection {
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct History {
     doc: u64,
     author: String,
@@ -517,6 +542,7 @@ struct History {
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct Export {
     doc: u64,
     /// Output .bsn path inside the consuming game's assets tree.
@@ -553,10 +579,14 @@ impl Server {
             .filter(|collaboration| !collaboration.is_host())
     }
 
+    /// The workspace. A call that panicked while holding it leaves the lock
+    /// poisoned; later calls go on rather than failing for good. A call whose
+    /// caller already gave up (see [`guarded`]) does not start.
     fn session(&self) -> Result<MutexGuard<'_, Workspace>, ErrorData> {
-        self.session
-            .lock()
-            .map_err(|_| ErrorData::internal_error("Workspace unavailable", None))
+        check_abandoned()?;
+        let session = self.session.lock().unwrap_or_else(PoisonError::into_inner);
+        check_abandoned()?;
+        Ok(session)
     }
 
     fn snapshot(&self, doc: u64) -> Result<(Project, Vec<String>, Option<PathBuf>), ErrorData> {
@@ -1266,8 +1296,92 @@ impl Server {
     }
 }
 
+/// How long a call may run before it answers that its outcome is unknown.
+const CALL_TIMEOUT: Duration = Duration::from_secs(300);
+
+thread_local! {
+    /// Set on the worker thread of a call whose caller gave up waiting.
+    static ABANDONED: std::cell::RefCell<Option<Arc<AtomicBool>>> = const { std::cell::RefCell::new(None) };
+}
+
+fn check_abandoned() -> Result<(), ErrorData> {
+    let gone = ABANDONED.with(|a| a.borrow().as_ref().is_some_and(|f| f.load(Ordering::Relaxed)));
+    if gone {
+        Err(ErrorData::internal_error(
+            "not run: the call timed out before it started",
+            None,
+        ))
+    } else {
+        Ok(())
+    }
+}
+
+/// A domain failure as the model should see it: a tool result with the
+/// reason as text, flagged as an error, not a protocol error.
+fn failure(message: impl Into<String>) -> CallToolResult {
+    CallToolResult::structured_error(json!({ "error": message.into() }))
+}
+
+/// Runs one tool call off the async workers, so a slow or stuck call cannot
+/// hold them, and answers every outcome as a tool result: success, a domain
+/// error, a panic (the server carries on), or a timeout (the outcome is then
+/// unknown; the call is cancelled only if it has not started).
+async fn guarded(
+    timeout: Duration,
+    work: impl FnOnce() -> Result<CallToolResult, ErrorData> + Send + 'static,
+) -> Result<CallToolResult, ErrorData> {
+    let abandoned = Arc::new(AtomicBool::new(false));
+    let flag = Arc::clone(&abandoned);
+    let task = tokio::task::spawn_blocking(move || {
+        ABANDONED.with(|a| *a.borrow_mut() = Some(flag));
+        let result = work();
+        ABANDONED.with(|a| *a.borrow_mut() = None);
+        result
+    });
+    match tokio::time::timeout(timeout, task).await {
+        Ok(Ok(Ok(result))) => Ok(result),
+        // Tool-not-found is the protocol's, not a failed call.
+        Ok(Ok(Err(error))) if error.message == "tool not found" => Err(error),
+        Ok(Ok(Err(error))) => Ok(failure(error.message.to_string())),
+        Ok(Err(joined)) => {
+            let what = match joined.try_into_panic() {
+                Ok(panic) => panic
+                    .downcast_ref::<&str>()
+                    .map(|s| s.to_string())
+                    .or_else(|| panic.downcast_ref::<String>().cloned())
+                    .unwrap_or_default(),
+                Err(_) => "the call was cancelled".into(),
+            };
+            Ok(failure(format!(
+                "internal error (a mapper bug): {what}. The server is still running; check the map with inspect_map before retrying"
+            )))
+        }
+        Err(_) => {
+            abandoned.store(true, Ordering::Relaxed);
+            Ok(failure(format!(
+                "timed out after {} s: the outcome is unknown. A call already running may still finish, so inspect_map before retrying (retrying edit_map with the same operation_id is safe); a call still waiting for its turn is cancelled",
+                timeout.as_secs()
+            )))
+        }
+    }
+}
+
 #[tool_handler(router = self.tool_router)]
 impl rmcp::ServerHandler for Server {
+    async fn call_tool(
+        &self,
+        request: rmcp::model::CallToolRequestParams,
+        context: rmcp::service::RequestContext<rmcp::RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let server = self.clone();
+        let handle = tokio::runtime::Handle::current();
+        guarded(CALL_TIMEOUT, move || {
+            let context = rmcp::handler::server::tool::ToolCallContext::new(&server, request, context);
+            handle.block_on(server.tool_router.call(context))
+        })
+        .await
+    }
+
     fn get_info(&self) -> ServerInfo {
         ServerInfo::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(rmcp::model::Implementation::new("mapper", env!("CARGO_PKG_VERSION")))
@@ -1561,5 +1675,65 @@ mod patch_tests {
             ..Default::default()
         };
         assert_eq!(inspected_project(&map(), &none).unwrap().1, 0);
+    }
+}
+
+#[cfg(test)]
+mod contract_tests {
+    use super::*;
+
+    fn run<T>(future: impl std::future::Future<Output = T>) -> T {
+        tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .expect("runtime")
+            .block_on(future)
+    }
+
+    fn text(result: &CallToolResult) -> String {
+        result.content.iter().filter_map(|c| c.as_text().map(|t| t.text.clone())).collect()
+    }
+
+    #[test]
+    fn a_domain_error_is_a_tool_result_the_model_can_read() {
+        let result = run(guarded(Duration::from_secs(5), || Err(problem("no such entity `x`".into()))))
+            .expect("a result, not a protocol error");
+        assert_eq!(result.is_error, Some(true));
+        assert!(text(&result).contains("no such entity `x`"), "{}", text(&result));
+    }
+
+    #[test]
+    fn a_panic_answers_that_call_and_the_next_one_runs() {
+        let result = run(async {
+            let first = guarded(Duration::from_secs(5), || panic!("boom")).await;
+            let second = guarded(Duration::from_secs(5), || Ok(CallToolResult::structured(json!({"ok": true})))).await;
+            (first, second)
+        });
+        let first = result.0.expect("a result");
+        assert_eq!(first.is_error, Some(true));
+        assert!(text(&first).contains("boom"), "{}", text(&first));
+        assert_eq!(result.1.expect("a result").is_error, Some(false));
+    }
+
+    #[test]
+    fn a_timeout_says_the_outcome_is_unknown_and_cancels_a_call_not_yet_started() {
+        let started = Arc::new(AtomicBool::new(false));
+        let flag = Arc::clone(&started);
+        let result = run(async move {
+            let result = guarded(Duration::from_millis(100), move || {
+                std::thread::sleep(Duration::from_millis(400));
+                // As a tool does when it finally gets the workspace.
+                check_abandoned()?;
+                flag.store(true, Ordering::Relaxed);
+                Ok(CallToolResult::structured(json!({})))
+            })
+            .await;
+            tokio::time::sleep(Duration::from_millis(600)).await;
+            result
+        })
+        .expect("a result");
+        assert_eq!(result.is_error, Some(true));
+        assert!(text(&result).contains("outcome is unknown"), "{}", text(&result));
+        assert!(!started.load(Ordering::Relaxed), "the call ran after its caller gave up");
     }
 }
