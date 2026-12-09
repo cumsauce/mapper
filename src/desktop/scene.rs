@@ -8,6 +8,40 @@ pub(super) struct ViewportGeometry {
     pub(super) inputs: Vec<MapEntity>,
 }
 
+/// What a baked mesh's draw was made from: its geometry, material and, for
+/// painted terrain, the terrain's layers. A draw with an unchanged key is
+/// kept, so an edit re-uploads only the meshes it changed.
+#[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) struct BakedKey(pub(super) u64);
+
+pub(super) fn baked_key(project: &mapper::Project, mesh: &EvaluatedMesh) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    mesh.entity_id.hash(&mut h);
+    mesh.material.hash(&mut h);
+    mesh.natural_tile.hash(&mut h);
+    for list in [&mesh.positions, &mesh.normals] {
+        list.len().hash(&mut h);
+        for p in list.iter() {
+            p.map(f32::to_bits).hash(&mut h);
+        }
+    }
+    mesh.uvs.len().hash(&mut h);
+    for uv in &mesh.uvs {
+        uv.map(f32::to_bits).hash(&mut h);
+    }
+    mesh.indices.hash(&mut h);
+    if let Some(EntityKind::Terrain { layers, .. }) =
+        project.entities.get(&mesh.entity_id).map(|e| &e.kind)
+        && !layers.is_empty()
+    {
+        serde_json::to_string(layers)
+            .unwrap_or_default()
+            .hash(&mut h);
+    }
+    h.finish()
+}
+
 pub(super) fn same_baked_geometry(a: &MapEntity, b: &MapEntity) -> bool {
     a.id == b.id && a.transform == b.transform && a.kind == b.kind
 }
@@ -29,7 +63,10 @@ pub(super) fn baked_geometry(project: &mapper::Project) -> impl Iterator<Item = 
 pub(super) fn rebuild_scene(
     mut commands: Commands,
     current: Query<Entity, With<MapDraw>>,
-    baked_draws: Query<Entity, (With<MapDraw>, Without<LinkedDraw>, Without<LightDraw>)>,
+    baked_draws: Query<
+        (Entity, Option<&BakedKey>),
+        (With<MapDraw>, Without<LinkedDraw>, Without<LightDraw>),
+    >,
     linked_draws: Query<(Entity, &MapDraw, &LinkedDraw, &Transform, &Visibility)>,
     lights: Query<Entity, (With<MapDraw>, With<LightDraw>)>,
     mut geometry: Local<ViewportGeometry>,
@@ -116,13 +153,21 @@ pub(super) fn rebuild_scene(
             .iter()
             .zip(&geometry.inputs)
             .all(|(a, b)| same_baked_geometry(a, b));
+    let mut reusable: std::collections::HashMap<u64, Vec<Entity>> = Default::default();
     let evaluated = if same_context && same_inputs {
         Default::default()
     } else {
         match evaluate(project) {
             Ok(evaluated) => {
-                for draw in &baked_draws {
-                    commands.entity(draw).despawn();
+                // Draws whose mesh comes out the same are kept below; in a
+                // new context (document, shading, library) all are replaced.
+                for (draw, key) in &baked_draws {
+                    match key {
+                        Some(key) if same_context => {
+                            reusable.entry(key.0).or_default().push(draw);
+                        }
+                        _ => commands.entity(draw).despawn(),
+                    }
                 }
                 geometry.inputs = inputs.into_iter().cloned().collect();
                 evaluated
@@ -169,6 +214,10 @@ pub(super) fn rebuild_scene(
     }
     textures.start();
     for mesh in evaluated.meshes {
+        let key = baked_key(project, &mesh);
+        if reusable.get_mut(&key).and_then(Vec::pop).is_some() {
+            continue;
+        }
         let texture = mesh
             .material
             .as_deref()
@@ -203,6 +252,7 @@ pub(super) fn rebuild_scene(
         let textured = look.is_some();
         let mut draw = commands.spawn((
             MapDraw(Some(id)),
+            BakedKey(key),
             wire,
             if view.shading == Shading::Wireframe {
                 Visibility::Hidden
@@ -262,6 +312,9 @@ pub(super) fn rebuild_scene(
                 ));
             }
         }
+    }
+    for draw in reusable.into_values().flatten() {
+        commands.entity(draw).despawn();
     }
     for entity in lowered.entities.values() {
         let transform = to_transform(entity);
