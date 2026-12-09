@@ -89,6 +89,7 @@ impl Theme {
 mod cuts;
 mod dialog;
 mod materials;
+mod plugin_icon;
 mod plugins;
 mod selection;
 mod settings;
@@ -140,6 +141,8 @@ struct View {
     settings: Option<settings::State>,
     /// Tools of the plugins this project uses, refreshed on each rebuild.
     plugin_tools: Vec<plugins::Entry>,
+    /// The plugin toolbar button whose subtools are showing.
+    plugin_flyout: Option<(String, String)>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -341,6 +344,8 @@ enum Action {
     CutTarget(String),
     /// Run a plugin tool with its default settings: plugin, tool.
     Plugin(String, String),
+    /// Open or close the subtools under a plugin's toolbar button.
+    PluginFlyout(String, String),
     Settings(settings::Do),
     New,
     Open,
@@ -468,7 +473,10 @@ pub fn run(workspace: SharedWorkspace, network: Option<crate::network::Collabora
     )
     .add_systems(Update, (selection::modifiers, selection::outlines))
     .add_systems(Update, scroll_sidebar)
-    .add_systems(Update, (settings::name_input, settings::escape))
+    .add_systems(
+        Update,
+        (settings::name_input, settings::escape, plugin_icon::load),
+    )
     .add_systems(
         Update,
         (
@@ -1266,7 +1274,7 @@ fn rebuild_ui(
                         if view.tab == SidebarTab::World {
                             let sunlit = has_sun(project);
                             world_panel(outline, &theme, &view, &project.world, sunlit);
-                            plugins::buttons(outline, &theme, &view, mapper::plugin::Place::World);
+                            plugins::buttons(outline, &theme, &view, mapper::plugin::Place::World, None);
                         }
                         if view.tab == SidebarTab::Assets {
                             text(outline, "Search project assets · Enter", 12., theme.dim);
@@ -1427,7 +1435,7 @@ fn rebuild_ui(
                                     }
                                 });
                                 tool_options(stack, &theme, &view, project.definitions.as_ref());
-                                plugins::toolbar(stack, &view);
+                                plugins::toolbar(stack, &theme, &view);
                             });
                     });
                 workbench
@@ -1667,7 +1675,16 @@ fn refresh_selection(
                 cuts::section(content, project, entity);
                 materials::section(content, &theme, &view, entity, workspace.root().ok());
                 entity_fields(content, &theme, entity, project.definitions.as_ref(), false);
-                plugins::buttons(content, &theme, &view, mapper::plugin::Place::Inspector);
+                let kind = serde_json::to_value(&entity.kind)
+                    .ok()
+                    .and_then(|v| v["type"].as_str().map(str::to_owned));
+                plugins::buttons(
+                    content,
+                    &theme,
+                    &view,
+                    mapper::plugin::Place::Inspector,
+                    kind.as_deref(),
+                );
             } else {
                 text(content, "Select an object", 13., theme.dim);
             }
@@ -3744,6 +3761,9 @@ fn run_action(
     if !matches!(action, Action::Menu(_)) {
         view.menu = None;
     }
+    if !matches!(action, Action::PluginFlyout(..)) {
+        view.plugin_flyout = None;
+    }
     match action {
         Action::Settings(_) => {}
         Action::CutTarget(solid) => {
@@ -3758,6 +3778,10 @@ fn run_action(
         }
         Action::Plugin(plugin, tool) => {
             view.status = plugins::run(&mut workspace, plugin, tool)?;
+        }
+        Action::PluginFlyout(plugin, tool) => {
+            let key = (plugin.clone(), tool.clone());
+            view.plugin_flyout = (view.plugin_flyout.as_ref() != Some(&key)).then_some(key);
         }
         Action::New => {
             workspace.create("Untitled".into())?;

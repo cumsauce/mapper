@@ -12,6 +12,10 @@ pub const MANIFEST: &str = "plugin.json";
 pub const PROJECT_FILE: &str = "mapper.project.json";
 /// All of a plugin's sources together.
 const SIZE: u64 = 4 << 20;
+/// The largest icon a plugin may ship.
+pub const ICON_SIZE: u64 = 256 << 10;
+/// The registration format this build reads.
+pub const API: u32 = 1;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -22,8 +26,17 @@ pub struct Manifest {
     pub version: String,
     #[serde(default)]
     pub about: String,
+    /// The registration format (`contributes`) the plugin is written for.
+    #[serde(default = "api")]
+    pub api: u32,
+    /// A PNG or SVG file in the plugin folder, shown in Settings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
     #[serde(default)]
     pub tools: Vec<Tool>,
+    /// Where the editor offers the tools: buttons, strips, sections, menus.
+    #[serde(default, skip_serializing_if = "Contributes::is_empty")]
+    pub contributes: Contributes,
     /// Scripts that build the entity kinds this plugin defines.
     #[serde(default)]
     pub generators: Vec<GeneratorDecl>,
@@ -34,6 +47,135 @@ pub struct Manifest {
     /// `plugin_report`.
     #[serde(default)]
     pub reports: Vec<ReportDecl>,
+}
+
+fn api() -> u32 {
+    API
+}
+
+/// Where a plugin puts its tools in the editor. Each entry names tools of the
+/// manifest by id; a tool's own `place` is a shorthand for one entry here.
+/// Everything is data, so nothing runs until a person uses it, and it all
+/// goes away when the project stops using the plugin.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Contributes {
+    /// Buttons in the tool column.
+    #[serde(default)]
+    pub toolbar: Vec<ToolbarEntry>,
+    /// Named groups of tools, each its own strip in the tool column.
+    #[serde(default)]
+    pub strips: Vec<Strip>,
+    /// Sections of the Inspector, for selections of some kinds.
+    #[serde(default)]
+    pub inspector: Vec<Section>,
+    /// Sections of the World tab.
+    #[serde(default)]
+    pub world: Vec<Section>,
+    /// Entries in the menus.
+    #[serde(default)]
+    pub menus: Vec<MenuItem>,
+}
+
+impl Contributes {
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    fn mentions(&self, tool: &str) -> bool {
+        let is = |t: &String| t == tool;
+        self.toolbar.iter().any(|e| is(&e.tool) || e.subtools.iter().any(is))
+            || self.strips.iter().any(|s| s.tools.iter().any(is))
+            || self.inspector.iter().chain(&self.world).any(|s| s.tools.iter().any(is))
+            || self.menus.iter().any(|m| is(&m.tool))
+    }
+}
+
+impl Manifest {
+    /// What the plugin puts in the editor: `contributes`, plus each tool it
+    /// does not name, placed by the tool's own `place`.
+    pub fn placements(&self) -> Contributes {
+        let mut all = self.contributes.clone();
+        let mut loose: BTreeMap<&str, Vec<&Tool>> = BTreeMap::new();
+        for tool in self.tools.iter().filter(|t| !self.contributes.mentions(&t.id)) {
+            let place = tool.place.unwrap_or_default();
+            let name = match place {
+                Place::Toolbar => "toolbar",
+                Place::Inspector => "inspector",
+                Place::World => "world",
+                Place::Menu => "menu",
+            };
+            loose.entry(name).or_default().push(tool);
+        }
+        let ids = |tools: &[&Tool]| tools.iter().map(|t| t.id.clone()).collect::<Vec<_>>();
+        for (place, tools) in loose {
+            match place {
+                "toolbar" => all.toolbar.extend(tools.iter().map(|t| ToolbarEntry {
+                    tool: t.id.clone(),
+                    subtools: Vec::new(),
+                })),
+                "menu" => all.menus.extend(tools.iter().map(|t| MenuItem {
+                    menu: "file".into(),
+                    label: format!("{}…", t.name),
+                    tool: t.id.clone(),
+                })),
+                _ => {
+                    let section = Section {
+                        id: "tools".into(),
+                        title: "PLUGINS".into(),
+                        applies_to: Vec::new(),
+                        tools: ids(&tools),
+                    };
+                    if place == "inspector" {
+                        all.inspector.push(section);
+                    } else {
+                        all.world.push(section);
+                    }
+                }
+            }
+        }
+        all
+    }
+}
+
+/// One button in the tool column. `subtools` are tools a flyout under it
+/// offers (one level).
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct ToolbarEntry {
+    pub tool: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub subtools: Vec<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Strip {
+    pub id: String,
+    pub name: String,
+    pub tools: Vec<String>,
+}
+
+/// A titled group of tool buttons in the Inspector or the World tab.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Section {
+    pub id: String,
+    pub title: String,
+    /// Entity kinds this section is for (Inspector only); empty means any.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub applies_to: Vec<String>,
+    pub tools: Vec<String>,
+}
+
+/// An entry in a menu that runs a tool.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct MenuItem {
+    /// `file`.
+    pub menu: String,
+    pub label: String,
+    pub tool: String,
 }
 
 /// A report written in Luau: `script` returns `function(args)`, which reads
@@ -137,9 +279,10 @@ pub struct Tool {
     pub script: String,
     #[serde(default)]
     pub params: Vec<Param>,
-    /// Where the editor offers the tool.
-    #[serde(default)]
-    pub place: Place,
+    /// Where the editor offers the tool, when `contributes` does not place it:
+    /// the World tab if left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<Place>,
 }
 
 /// A part of the editor that can hold a plugin tool.
@@ -244,6 +387,12 @@ pub fn read(folder: &Path) -> Result<Manifest, String> {
     if !plain_id(&manifest.id) {
         return Err("a plugin id is lowercase letters, digits, `-`, `_` and `.`".into());
     }
+    if manifest.api != API {
+        return Err(format!("this Mapper reads plugin api {API}, not {}", manifest.api));
+    }
+    if let Some(icon) = &manifest.icon {
+        check_icon(folder, icon)?;
+    }
     let mut ops = BTreeSet::new();
     for op in &manifest.ops {
         if !plain_id(&op.id) || op.id.contains(['-', '.']) || !ops.insert(&op.id) {
@@ -304,7 +453,90 @@ pub fn read(folder: &Path) -> Result<Manifest, String> {
                 .map_err(|e| format!("tool `{}` default: {e}", tool.id))?;
         }
     }
+    check_contributes(&manifest)?;
     Ok(manifest)
+}
+
+/// Whether `name` is an image a plugin may ship as its icon.
+fn image_ext(name: &Path) -> bool {
+    name.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("png") || e.eq_ignore_ascii_case("svg"))
+}
+
+fn check_icon(folder: &Path, icon: &str) -> Result<(), String> {
+    let path = Path::new(icon);
+    if !path
+        .components()
+        .all(|part| matches!(part, Component::Normal(_)))
+        || !image_ext(path)
+    {
+        return Err(format!("icon `{icon}` is a .png or .svg file in the plugin"));
+    }
+    let meta = std::fs::metadata(folder.join(path))
+        .ok()
+        .filter(|m| m.is_file())
+        .ok_or_else(|| format!("no icon file `{icon}`"))?;
+    if meta.len() > ICON_SIZE {
+        return Err(format!("icon `{icon}` is over {} KB", ICON_SIZE >> 10));
+    }
+    Ok(())
+}
+
+/// Every name in `contributes` must be a tool of the plugin, ids must not
+/// repeat, and a flyout is one level deep.
+fn check_contributes(manifest: &Manifest) -> Result<(), String> {
+    let c = &manifest.contributes;
+    let tools: BTreeSet<&str> = manifest.tools.iter().map(|t| t.id.as_str()).collect();
+    let known = |at: &str, tool: &String| {
+        if tools.contains(tool.as_str()) {
+            Ok(())
+        } else {
+            Err(format!("{at} names `{tool}`, which is not a tool of this plugin"))
+        }
+    };
+    let mut seen = BTreeSet::new();
+    for entry in &c.toolbar {
+        known("toolbar", &entry.tool)?;
+        if !seen.insert(&entry.tool) {
+            return Err(format!("toolbar offers `{}` twice", entry.tool));
+        }
+        for sub in &entry.subtools {
+            known("subtools", sub)?;
+            if sub == &entry.tool {
+                return Err(format!("`{sub}` is a subtool of itself"));
+            }
+            if c.toolbar.iter().any(|e| &e.tool == sub && !e.subtools.is_empty()) {
+                return Err(format!("subtool `{sub}` has subtools: a flyout is one level"));
+            }
+        }
+    }
+    let mut ids = BTreeSet::new();
+    for strip in &c.strips {
+        if !plain_id(&strip.id) || !ids.insert(("strip", &strip.id)) {
+            return Err(format!("strip id `{}` is invalid or repeated", strip.id));
+        }
+        for tool in &strip.tools {
+            known("a strip", tool)?;
+        }
+    }
+    for (place, sections) in [("inspector", &c.inspector), ("world", &c.world)] {
+        for section in sections {
+            if !plain_id(&section.id) || !ids.insert((place, &section.id)) {
+                return Err(format!("{place} section id `{}` is invalid or repeated", section.id));
+            }
+            for tool in &section.tools {
+                known("a section", tool)?;
+            }
+        }
+    }
+    for item in &c.menus {
+        if item.menu != "file" {
+            return Err(format!("menu `{}` is not one a plugin can extend (file)", item.menu));
+        }
+        known("a menu entry", &item.tool)?;
+    }
+    Ok(())
 }
 
 /// Where this user's plugins are installed.
@@ -348,7 +580,8 @@ pub fn installed(library: &Path) -> (BTreeMap<String, Manifest>, Vec<String>) {
     (found, problems)
 }
 
-/// Copies the manifest and scripts. Links and other files are left behind.
+/// Copies the manifest, scripts, data files and small images. Links and other
+/// files are left behind.
 fn copy(from: &Path, to: &Path, room: &mut u64) -> Result<(), String> {
     let fail = |e: std::io::Error| format!("{}: {e}", from.display());
     std::fs::create_dir_all(to).map_err(fail)?;
@@ -363,7 +596,9 @@ fn copy(from: &Path, to: &Path, room: &mut u64) -> Result<(), String> {
         if kind.is_dir() {
             copy(&path, &to.join(&name), room)?;
         } else if kind.is_file()
-            && (name == MANIFEST || path.extension().is_some_and(|e| e == "luau" || e == "json"))
+            && (name == MANIFEST
+                || path.extension().is_some_and(|e| e == "luau" || e == "json")
+                || (image_ext(&path) && entry.metadata().map_err(fail)?.len() <= ICON_SIZE))
         {
             let size = entry.metadata().map_err(fail)?.len();
             *room = room
@@ -395,7 +630,8 @@ fn unpack(library: &Path, zip: &Path) -> Result<PathBuf, String> {
             let wanted = path
                 .file_name()
                 .is_some_and(|n| n == MANIFEST || Path::new(n).extension().is_some_and(|e| e == "json"))
-                || path.extension().is_some_and(|e| e == "luau");
+                || path.extension().is_some_and(|e| e == "luau")
+                || (image_ext(&path) && entry.size() <= ICON_SIZE);
             if entry.is_dir() || hidden || !wanted || path.to_string_lossy().starts_with("__MACOSX")
             {
                 continue;

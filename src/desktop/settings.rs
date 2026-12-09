@@ -328,6 +328,7 @@ fn plugins_page(body: &mut ChildSpawnerCommands, state: &State) {
             meta: m.version.clone(),
             selected: state.selected.as_deref() == Some(&m.id),
             select: Action::Settings(Do::Select(m.id.clone())),
+            icon: Some(icon_file(state, m)),
             check: state.folder.as_ref().map(|_| {
                 (
                     state.enabled.contains(&m.id),
@@ -362,7 +363,15 @@ fn plugins_page(body: &mut ChildSpawnerCommands, state: &State) {
         .as_ref()
         .and_then(|id| state.installed.get(id))
     {
-        text(body, plugin.name.to_uppercase(), 11., ds::DIM);
+        body.spawn(Node {
+            align_items: AlignItems::Center,
+            column_gap: px(8),
+            ..default()
+        })
+        .with_children(|head| {
+            super::plugin_icon::spawn(head, icon_file(state, plugin), 32.);
+            text(head, plugin.name.to_uppercase(), 11., ds::DIM);
+        });
         if !plugin.about.is_empty() {
             text(body, &plugin.about, 12., ds::FG);
         }
@@ -372,6 +381,14 @@ fn plugins_page(body: &mut ChildSpawnerCommands, state: &State) {
     for problem in &state.problems {
         text(body, problem, 11., ds::BAD);
     }
+}
+
+/// The plugin's icon file in the library, if it names one.
+fn icon_file(state: &State, plugin: &plugin::Manifest) -> Option<PathBuf> {
+    plugin
+        .icon
+        .as_ref()
+        .map(|icon| state.library.join(&plugin.id).join(icon))
 }
 
 /// Keeps the staged name in step with the field.

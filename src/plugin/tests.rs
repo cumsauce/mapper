@@ -74,6 +74,50 @@ fn a_bad_plugin_is_refused() {
 }
 
 #[test]
+fn icons_and_placements_are_checked() {
+    let (library, source) = (Temp::new(), Temp::new());
+    std::fs::write(source.0.join("t.luau"), "").unwrap();
+    std::fs::write(source.0.join("a.svg"), "<svg/>").unwrap();
+    std::fs::write(source.0.join("big.png"), vec![0; (ICON_SIZE + 1) as usize]).unwrap();
+    let write = |extra: Value| {
+        let mut manifest = json!({"id": "p", "name": "P", "version": "1",
+            "tools": [{"id": "t", "name": "T", "script": "t.luau"},
+                      {"id": "u", "name": "U", "script": "t.luau"}]});
+        manifest.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        std::fs::write(source.0.join(MANIFEST), manifest.to_string()).unwrap();
+        install(&library.0, &source.0)
+    };
+    let refused = [
+        json!({"icon": "missing.svg"}),
+        json!({"icon": "../a.svg"}),
+        json!({"icon": "t.luau"}),
+        json!({"icon": "big.png"}),
+        json!({"api": 2}),
+        json!({"contributes": {"toolbar": [{"tool": "nope"}]}}),
+        json!({"contributes": {"toolbar": [{"tool": "t"}, {"tool": "t"}]}}),
+        json!({"contributes": {"toolbar": [{"tool": "t", "subtools": ["u"]},
+                                           {"tool": "u", "subtools": ["t"]}]}}),
+        json!({"contributes": {"strips": [{"id": "s", "name": "S", "tools": ["x"]}]}}),
+        json!({"contributes": {"menus": [{"menu": "view", "label": "L", "tool": "t"}]}}),
+        json!({"contributes": {"world": [{"id": "w", "title": "W", "tools": ["t"]},
+                                         {"id": "w", "title": "W", "tools": ["u"]}]}}),
+    ];
+    for bad in refused {
+        assert!(write(bad.clone()).is_err(), "{bad}");
+    }
+    let made = write(json!({"icon": "a.svg", "contributes": {
+        "toolbar": [{"tool": "t", "subtools": ["u"]}]}}))
+    .unwrap();
+    assert!(library.0.join("p/a.svg").is_file());
+    // A tool no entry names falls back to its own `place`.
+    let placed = made.placements();
+    assert_eq!(placed.toolbar.len(), 1);
+    assert!(placed.world.is_empty());
+    let loose = write(json!({})).unwrap().placements();
+    assert_eq!(loose.world[0].tools, ["t", "u"]);
+}
+
+#[test]
 fn every_example_tool_runs_with_its_defaults() {
     let (library, folder) = (Temp::new(), Temp::new());
     let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/plugins");
@@ -184,6 +228,8 @@ fn a_zip_installs_like_a_folder() {
     for (inside, name) in [
         ("plugin.json", "plugin.json"),
         ("terrace.luau", "terrace.luau"),
+        ("detached.luau", "detached.luau"),
+        ("icon.svg", "icon.svg"),
         ("lib/palette.luau", "lib/palette.luau"),
     ] {
         add(
@@ -198,6 +244,7 @@ fn a_zip_installs_like_a_folder() {
     let manifest = install(&library.0, &zip_path).unwrap();
     assert_eq!(manifest.id, "houses");
     assert!(library.0.join("houses/lib/palette.luau").is_file());
+    assert!(library.0.join("houses/icon.svg").is_file());
     assert!(!library.0.join("houses/notes.txt").exists());
     assert!(!work.0.join("escape.luau").exists() && !library.0.join("escape.luau").exists());
     // No unpacking leftovers.

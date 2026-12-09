@@ -5,13 +5,21 @@ use super::*;
 use mapper::plugin::{self, Place};
 use mapper::shaping::{self, ShapeOp};
 
+/// One enabled plugin: its tools and where it places them.
 #[derive(Clone)]
 pub struct Entry {
     plugin: String,
-    tool: plugin::Tool,
+    tools: Vec<plugin::Tool>,
+    at: plugin::Contributes,
 }
 
-/// The tools of the plugins this map's project uses.
+impl Entry {
+    fn tool(&self, id: &str) -> Option<&plugin::Tool> {
+        self.tools.iter().find(|t| t.id == id)
+    }
+}
+
+/// The plugins this map's project uses.
 pub fn enabled(workspace: &mapper::workspace::Workspace) -> Vec<Entry> {
     let Ok(folder) = workspace.root() else {
         return Vec::new();
@@ -24,60 +32,139 @@ pub fn enabled(workspace: &mapper::workspace::Workspace) -> Vec<Entry> {
         .plugins
         .iter()
         .filter_map(|id| installed.get(id))
-        .flat_map(|manifest| {
-            manifest.tools.iter().map(|tool| Entry {
-                plugin: manifest.id.clone(),
-                tool: tool.clone(),
-            })
+        .map(|manifest| Entry {
+            plugin: manifest.id.clone(),
+            tools: manifest.tools.clone(),
+            at: manifest.placements(),
         })
         .collect()
 }
 
-fn placed(view: &View, place: Place) -> impl Iterator<Item = &Entry> {
-    view.plugin_tools
+fn action(entry: &Entry, tool: &str) -> Action {
+    Action::Plugin(entry.plugin.clone(), tool.to_owned())
+}
+
+/// Sections of the Inspector (for an entity of `kind`) or the World tab: a
+/// label and one button per tool.
+pub fn buttons(
+    parent: &mut ChildSpawnerCommands,
+    theme: &Theme,
+    view: &View,
+    place: Place,
+    kind: Option<&str>,
+) {
+    for entry in &view.plugin_tools {
+        let sections = match place {
+            Place::Inspector => &entry.at.inspector,
+            _ => &entry.at.world,
+        };
+        for section in sections.iter().filter(|s| {
+            place != Place::Inspector
+                || s.applies_to.is_empty()
+                || kind.is_some_and(|k| s.applies_to.iter().any(|a| a == k))
+        }) {
+            let tools: Vec<_> = section.tools.iter().filter_map(|id| entry.tool(id)).collect();
+            if tools.is_empty() {
+                continue;
+            }
+            text(parent, section.title.to_uppercase(), 11., ds::DIM);
+            for tool in tools {
+                button(parent, theme, tool.name.clone(), action(entry, &tool.id), false);
+            }
+        }
+    }
+}
+
+/// Icon buttons under the tools, and a strip for each one a plugin names.
+pub fn toolbar(column: &mut ChildSpawnerCommands, theme: &Theme, view: &View) {
+    let toolbar: Vec<_> = view
+        .plugin_tools
         .iter()
-        .filter(move |e| e.tool.place == place)
+        .flat_map(|e| e.at.toolbar.iter().map(move |t| (e, t)))
+        .collect();
+    if !toolbar.is_empty() {
+        column.spawn(tool_menu()).with_children(|strip| {
+            for (entry, item) in toolbar {
+                let Some(tool) = entry.tool(&item.tool) else {
+                    continue;
+                };
+                if item.subtools.is_empty() {
+                    strip_button(strip, tool.name.clone(), ds::Icon::Part, action(entry, &tool.id), false);
+                    continue;
+                }
+                flyout(strip, theme, view, entry, tool, &item.subtools);
+            }
+        });
+    }
+    for entry in &view.plugin_tools {
+        for named in &entry.at.strips {
+            let tools: Vec<_> = named.tools.iter().filter_map(|id| entry.tool(id)).collect();
+            if tools.is_empty() {
+                continue;
+            }
+            column.spawn(tool_menu()).with_children(|strip| {
+                text(strip, named.name.clone(), 10., ds::DIM);
+                for tool in tools {
+                    strip_button(strip, tool.name.clone(), ds::Icon::Part, action(entry, &tool.id), false);
+                }
+            });
+        }
+    }
 }
 
-fn action(entry: &Entry) -> Action {
-    Action::Plugin(entry.plugin.clone(), entry.tool.id.clone())
-}
-
-/// A labelled group of buttons, one per tool placed here.
-pub fn buttons(parent: &mut ChildSpawnerCommands, theme: &Theme, view: &View, place: Place) {
-    let entries: Vec<_> = placed(view, place).collect();
-    if entries.is_empty() {
-        return;
-    }
-    text(parent, "PLUGINS", 11., ds::DIM);
-    for entry in entries {
-        button(parent, theme, entry.tool.name.clone(), action(entry), false);
-    }
-}
-
-/// Icon buttons under the tools.
-pub fn toolbar(column: &mut ChildSpawnerCommands, view: &View) {
-    let entries: Vec<_> = placed(view, Place::Toolbar).collect();
-    if entries.is_empty() {
-        return;
-    }
-    column.spawn(tool_menu()).with_children(|strip| {
-        for entry in entries {
-            strip_button(
-                strip,
-                entry.tool.name.clone(),
-                ds::Icon::Part,
-                action(entry),
-                false,
-            );
+/// A button that opens the tool and its subtools to the right.
+fn flyout(
+    strip: &mut ChildSpawnerCommands,
+    theme: &Theme,
+    view: &View,
+    entry: &Entry,
+    tool: &plugin::Tool,
+    subtools: &[String],
+) {
+    let key = (entry.plugin.clone(), tool.id.clone());
+    let open = view.plugin_flyout.as_ref() == Some(&key);
+    strip.spawn(Node::default()).with_children(|anchor| {
+        strip_button(
+            anchor,
+            tool.name.clone(),
+            ds::Icon::Part,
+            Action::PluginFlyout(key.0, key.1),
+            open,
+        );
+        anchor
+            .spawn((
+                Node {
+                    position_type: PositionType::Absolute,
+                    right: px(0),
+                    bottom: px(0),
+                    ..default()
+                },
+                Pickable::IGNORE,
+            ))
+            .with_children(|corner| {
+                corner.spawn((PendingIcon(ds::Icon::Corner), Pickable::IGNORE));
+            });
+        if open {
+            let choices = std::iter::once(&tool.id)
+                .chain(subtools)
+                .filter_map(|id| entry.tool(id))
+                .map(|t| MenuEntry::new(&t.name, action(entry, &t.id)))
+                .collect();
+            menu_popup(anchor, theme, choices, px(0), px(32. + 10.), 156.);
         }
     });
 }
 
 /// File menu entries: label and action.
 pub fn menu(view: &View) -> Vec<(String, Action)> {
-    placed(view, Place::Menu)
-        .map(|entry| (format!("{}…", entry.tool.name), action(entry)))
+    view.plugin_tools
+        .iter()
+        .flat_map(|e| {
+            e.at.menus
+                .iter()
+                .filter(|m| m.menu == "file")
+                .map(move |m| (m.label.clone(), action(e, &m.tool)))
+        })
         .collect()
 }
 

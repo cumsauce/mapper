@@ -30,7 +30,13 @@ project. Settings (Project and Plugins pages, staged edits, close warning,
 undoable removal) and tool placements (`place`: toolbar, inspector, world,
 menu) are built and were checked by hand in a scratch window: the dialog flow,
 Done writing `mapper.project.json`, and the toolbar button running Terrace.
-Not yet built: parameter controls (tools run with defaults; use `shape_map`
+Plugin icons (`icon`, PNG or SVG, shown in Settings) and `contributes`
+(several toolbar buttons with subtool flyouts, strips, Inspector and World
+sections, File entries; see [plugins](docs/plugins.md)) compile and pass the
+manifest tests (`cargo test --lib plugin::`), but **were not looked at in a
+running window**: check the Settings icon and fallback, the flyout, strips and
+the Inspector section by hand, then run `scripts/install-macos.sh`. Plugin edit
+modes were left out on purpose. Not yet built: fields in sections, parameter controls (tools run with defaults; use `shape_map`
 for settings), a run's Update/Detach/Remove in the Inspector, project name in
 the title bar, zip import. Runs are recorded in the map (hidden from the
 outline) and can be updated, removed or detached over MCP.

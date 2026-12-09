@@ -34,11 +34,40 @@ many tools, which is how to ship a pack.
 | --- | --- |
 | `id` | Lowercase letters, digits, `-`, `_`, `.`. Projects record this. |
 | `name`, `version`, `about` | Shown to people and agents. |
-| `tools[]` | `id`, `name`, `about`, `script` (a `.luau` file), `params` and `place`. |
-| `place` | Where the editor offers the tool: `toolbar`, `inspector`, `world` (default) or `menu` (File). A button runs it with its parameters' defaults as one undoable edit; use `shape_map` to choose settings. |
+| `icon` | Optional PNG or SVG file in the plugin folder (up to 256 KB), shown in Settings → Plugins in the list and the detail header. A missing or unreadable file shows a generic glyph. It is not shown in the toolbar. SVG text is not drawn. |
+| `api` | The registration format, `1`. Leave it out for the current one. |
+| `tools[]` | The plugin's actions: `id`, `name`, `about`, `script` (a `.luau` file), `params` and `place`. |
+| `contributes` | Where the editor offers the tools; see below. |
+| `place` | Shorthand for a tool that `contributes` does not name: `toolbar`, `inspector`, `world` (default) or `menu` (File). A button runs the tool with its parameters' defaults as one undoable edit; use `shape_map` to choose settings. |
 | `params[]` | `id`, `type`, `label`, `default`, and `min`/`max` or `options`. |
 | `generators[]` | Entity kinds built by Luau, with `kind_docs`, `validate` and `exports`; see [generators](generators.md). |
 | `ops[]` | Shaping ops: `id` (the `op` name, not a core one), `script` (returns `function(args)`), `about`, and `params_schema`, a JSON Schema object for the arguments. |
+
+## contributes
+
+Tools are actions; `contributes` says where they appear. Every name is a tool
+`id` of the same plugin, and everything goes away when a project stops using
+the plugin. Nothing in it runs Luau until someone uses a button.
+
+```json
+"contributes": {
+  "toolbar":   [{ "tool": "terrace", "subtools": ["detached"] }],
+  "strips":    [{ "id": "houses", "name": "Houses", "tools": ["terrace", "detached"] }],
+  "inspector": [{ "id": "houses", "title": "Houses", "applies_to": ["building"], "tools": ["detached"] }],
+  "world":     [{ "id": "districts", "title": "Districts", "tools": ["fill"] }],
+  "menus":     [{ "menu": "file", "label": "Add a terrace…", "tool": "terrace" }]
+}
+```
+
+| Key | Result |
+| --- | --- |
+| `toolbar[]` | One button in the tool column per entry. With `subtools` (one level), the button opens a flyout of the tool and its subtools. |
+| `strips[]` | A named strip of buttons of its own in the tool column. |
+| `inspector[]`, `world[]` | A titled section of buttons in the Inspector or World tab. `applies_to` lists entity kinds (Inspector; empty means any selection). |
+| `menus[]` | A File menu entry. |
+
+Plugins cannot add edit modes, and sections hold buttons for now: fields and
+parameter controls are not built, so tools run with their defaults.
 
 Parameter types are `number`, `integer`, `boolean`, `string`, `choice` (needs
 `options`) and `point` (`[x, z]`). Every parameter has a default. The script

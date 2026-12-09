@@ -43,6 +43,7 @@ pub fn section(parent: &mut ChildSpawnerCommands, project: &mapper::Project, cut
                 meta: String::new(),
                 selected: false,
                 select: action.clone(),
+                icon: None,
                 check: Some((targets.contains(&solid.id), action)),
             }
         })

@@ -319,6 +319,9 @@ pub struct Row {
     pub meta: String,
     pub selected: bool,
     pub select: Action,
+    /// A picture before the label: the file to show, or nothing for the
+    /// generic glyph. `None` leaves the row without one.
+    pub icon: Option<Option<PathBuf>>,
     /// A checkbox, and what toggling it does.
     pub check: Option<(bool, Action)>,
 }
@@ -371,6 +374,9 @@ pub fn list(
                         .with_children(|line| {
                             if let Some((on, action)) = row.check {
                                 checkbox(line, on, action, &row.label);
+                            }
+                            if let Some(file) = row.icon {
+                                super::plugin_icon::spawn(line, file, 20.);
                             }
                             text(line, &row.label, 12., ds::FG);
                             line.spawn(Node {

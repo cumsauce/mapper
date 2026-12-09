@@ -2,22 +2,163 @@
   "id": "houses",
   "name": "Houses",
   "version": "0.1.0",
-  "about": "Rows of walkable houses.",
+  "about": "Rows of walkable houses, and single ones.",
   "tools": [
     {
       "id": "terrace",
       "name": "Terrace",
       "about": "A row of joined houses with pitched roofs.",
       "script": "terrace.luau",
-      "place": "toolbar",
       "params": [
-        { "id": "at", "type": "point", "label": "Start", "default": [0, 0] },
-        { "id": "count", "type": "integer", "label": "Houses", "default": 4, "min": 1, "max": 20 },
-        { "id": "width", "type": "number", "label": "House width (m)", "default": 9, "min": 6, "max": 20 },
-        { "id": "depth", "type": "number", "label": "House depth (m)", "default": 12, "min": 8, "max": 24 },
-        { "id": "roof", "type": "choice", "label": "Roof", "default": "gable", "options": ["gable", "hip", "mansard"] },
-        { "id": "inside", "type": "boolean", "label": "Walkable inside", "default": true }
+        {
+          "id": "at",
+          "type": "point",
+          "label": "Start",
+          "default": [
+            0,
+            0
+          ]
+        },
+        {
+          "id": "count",
+          "type": "integer",
+          "label": "Houses",
+          "default": 4,
+          "min": 1,
+          "max": 20
+        },
+        {
+          "id": "width",
+          "type": "number",
+          "label": "House width (m)",
+          "default": 9,
+          "min": 6,
+          "max": 20
+        },
+        {
+          "id": "depth",
+          "type": "number",
+          "label": "House depth (m)",
+          "default": 12,
+          "min": 8,
+          "max": 24
+        },
+        {
+          "id": "roof",
+          "type": "choice",
+          "label": "Roof",
+          "default": "gable",
+          "options": [
+            "gable",
+            "hip",
+            "mansard"
+          ]
+        },
+        {
+          "id": "inside",
+          "type": "boolean",
+          "label": "Walkable inside",
+          "default": true
+        }
+      ]
+    },
+    {
+      "id": "detached",
+      "name": "Detached house",
+      "about": "One house with a pitched roof.",
+      "script": "detached.luau",
+      "params": [
+        {
+          "id": "at",
+          "type": "point",
+          "label": "Position",
+          "default": [
+            0,
+            0
+          ]
+        },
+        {
+          "id": "width",
+          "type": "number",
+          "label": "Width (m)",
+          "default": 10,
+          "min": 6,
+          "max": 24
+        },
+        {
+          "id": "depth",
+          "type": "number",
+          "label": "Depth (m)",
+          "default": 12,
+          "min": 8,
+          "max": 24
+        },
+        {
+          "id": "floors",
+          "type": "integer",
+          "label": "Floors",
+          "default": 2,
+          "min": 1,
+          "max": 4
+        },
+        {
+          "id": "roof",
+          "type": "choice",
+          "label": "Roof",
+          "default": "gable",
+          "options": [
+            "gable",
+            "hip",
+            "mansard"
+          ]
+        },
+        {
+          "id": "inside",
+          "type": "boolean",
+          "label": "Walkable inside",
+          "default": true
+        }
       ]
     }
-  ]
+  ],
+  "icon": "icon.svg",
+  "contributes": {
+    "toolbar": [
+      {
+        "tool": "terrace",
+        "subtools": [
+          "detached"
+        ]
+      }
+    ],
+    "strips": [
+      {
+        "id": "houses",
+        "name": "Houses",
+        "tools": [
+          "terrace",
+          "detached"
+        ]
+      }
+    ],
+    "inspector": [
+      {
+        "id": "houses",
+        "title": "Houses",
+        "applies_to": [
+          "building"
+        ],
+        "tools": [
+          "detached"
+        ]
+      }
+    ],
+    "menus": [
+      {
+        "menu": "file",
+        "label": "Add a terrace\u2026",
+        "tool": "terrace"
+      }
+    ]
+  }
 }
