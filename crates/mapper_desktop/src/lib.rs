@@ -86,6 +86,7 @@ mod camera;
 mod chrome;
 mod cuts;
 mod described;
+mod dialogs;
 mod editor_ui;
 mod footer_ui;
 mod header_ui;
@@ -110,6 +111,8 @@ mod world;
 
 #[derive(Default, Resource)]
 struct View {
+    /// File dialogs actions asked for, opened next frame (`dialogs::ask`).
+    asking: Vec<dialogs::Ask>,
     /// Outline lines folded away: "g:" a group, "e:" a brush with cuts.
     collapsed: std::collections::BTreeSet<String>,
     /// How far the sidebar is scrolled, kept across panel rebuilds.
@@ -403,6 +406,7 @@ pub fn run(workspace: SharedWorkspace, network: Option<mapper_network::Collabora
     .insert_resource(ClearColor(background))
     .insert_resource(theme)
     .insert_resource(Session(workspace))
+    .init_resource::<dialogs::Asking>()
     .insert_resource(View {
         snap: true,
         show_grid: true,
@@ -418,6 +422,7 @@ pub fn run(workspace: SharedWorkspace, network: Option<mapper_network::Collabora
         (
             settings::escape,
             ui_events::events,
+            dialogs::ask.after(ui_events::events),
             // Places are filled the frame the window is built.
             described::redescribe
                 .after(ui_events::events)

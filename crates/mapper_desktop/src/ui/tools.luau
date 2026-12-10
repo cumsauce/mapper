@@ -10,7 +10,7 @@ local function choices(icon: string, label: string, on: boolean, list): Element
       label = e.label, action = e.action, icon = e.icon, variant = "menu", checked = e.on,
     })
   end
-  return ui.button { icon = icon, label = "", menu = true, on = on, out }
+  return ui.button { icon = icon, label = "", tip = label, menu = true, on = on, out }
 end
 
 return function(ctx: UiCtx): Made
@@ -34,7 +34,7 @@ return function(ctx: UiCtx): Made
         table.insert(shapes, ui.label { text = s.label .. " (soon)", icon = s.icon, tone = "dim" })
       end
     end
-    table.insert(out, ui.strip { label = "Shape", ui.button { icon = "cube", label = "", menu = true, on = true, shapes } })
+    table.insert(out, ui.strip { label = "Shape", ui.button { icon = "cube", label = "", tip = "Shape", menu = true, on = true, shapes } })
   elseif t.tool == "entity" then
     local strip = {
       ui.tool { icon = "diamond", label = "Entity", action = "editor:entity_choice:entity", on = t.entity },

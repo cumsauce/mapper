@@ -17,13 +17,13 @@ end
 return function(ctx: UiCtx): Made
   local v = ctx.viewbar
   return {
-    ui.button { label = v.mode, menu = true, entries(v.modes) },
+    ui.button { label = v.mode, menu = true, tip = "Mode", entries(v.modes) },
     ui.divider { vertical = true },
     ui.row {
-      ui.button { icon = "magnet", label = "", action = "editor:snap", on = v.snap },
-      ui.button { icon = "chevron", label = "", menu = true, on = v.snap, entries(v.snaps) },
+      ui.button { icon = "magnet", label = "", tip = "Snap to grid", action = "editor:snap", on = v.snap },
+      ui.button { icon = "chevron", label = "", tip = "Snap settings", menu = true, on = v.snap, entries(v.snaps) },
     },
     ui.divider { vertical = true },
-    ui.button { icon = v.shading, label = "", variant = "chip", menu = true, entries(v.shadings) },
+    ui.button { icon = v.shading, label = "", tip = "Shading", variant = "chip", menu = true, entries(v.shadings) },
   }
 end

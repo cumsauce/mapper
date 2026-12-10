@@ -135,6 +135,7 @@ A button that sends its `action`. With `menu`, it opens its children (menu butto
 | `menu`? | `boolean` |  |
 | `on`? | `boolean` | Drawn pressed: a mode or a panel that is open. |
 | `shortcut`? | `string?` | Faint key text at the right end ("⇧⌘E"), as a menu entry shows. |
+| `tip`? | `string?` | What the button is named on hover; an icon button's label if missing. |
 | `variant`? | `ButtonVariant` |  |
 
 ### `choice`

@@ -642,7 +642,7 @@ pub fn tips(
     mut commands: Commands,
     tips: Query<(Entity, &slopkit::element::Tip), Added<slopkit::element::Tip>>,
 ) {
-    for (entity, tip) in &tips {
+    for (entity, tip) in tips.iter().filter(|(_, tip)| !tip.0.is_empty()) {
         commands.entity(entity).insert(Tooltip::new(tip.0.clone()));
     }
 }

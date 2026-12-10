@@ -106,6 +106,8 @@ export type ButtonProps = {
 	on: boolean?,
 	--- Faint key text at the right end ("⇧⌘E"), as a menu entry shows.
 	shortcut: string?,
+	--- What the button is named on hover; an icon button's label if missing.
+	tip: string?,
 	variant: ButtonVariant?,
 }
 --- How a button reads.

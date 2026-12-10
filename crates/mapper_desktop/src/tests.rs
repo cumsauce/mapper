@@ -1558,3 +1558,39 @@ end }"#,
     assert_eq!(text(true).as_deref(), Some("2 sun"), "new inputs, run");
     assert_eq!(text(true).as_deref(), Some("2 sun"));
 }
+
+#[test]
+fn settings_open_from_a_button_and_describe() {
+    let mut workspace = mapper::workspace::Workspace::new(None).expect("workspace");
+    workspace
+        .open(
+            std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../..")
+                .join("examples/courtyard/courtyard.map"),
+        )
+        .expect("open");
+    let session = Session(std::sync::Arc::new(Mutex::new(workspace)));
+    let mut view = View::default();
+    for page in ["project", "plugins"] {
+        let action = editor_ui::action(&format!("settings:open:{page}")).expect("an action");
+        let mut world = World::new();
+        let mut queue = bevy::ecs::world::CommandQueue::default();
+        let mut commands = Commands::new(&mut queue, &mut world);
+        let done = actions::perform(&action, &session, None, &mut view, &mut commands);
+        assert!(done.is_ok(), "{done:?}");
+        assert!(view.settings.is_some(), "the dialog opens: {}", view.status);
+        let at = described::EditorPlace::Settings;
+        let data = {
+            let workspace = session.0.lock().expect("lock");
+            described::editor_data(at, &workspace, &view, None)
+        };
+        let trees = described::described_editor(at, &data);
+        let [dialog] = trees.as_slice() else {
+            panic!("one dialog: {trees:?}");
+        };
+        // The Project page has no secondary buttons: an empty Luau table.
+        let props = serde_json::Value::Object(dialog.props.clone().into_iter().collect());
+        let read = serde_json::from_value::<slopkit::element::props::Dialog>(props);
+        assert!(read.is_ok(), "{page}: {read:?}");
+    }
+}

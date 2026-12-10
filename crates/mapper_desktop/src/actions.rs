@@ -1,6 +1,10 @@
 //! Button actions, shortcuts and new objects.
 
+use super::dialogs::{Ask, lock};
 use super::*;
+
+/// Mapper maps, for the open and save dialogs.
+const MAP: (&str, &[&str]) = ("Mapper map", &["map"]);
 
 /// Runs on the main thread: ⌘O and ⌘S open native file dialogs, which on
 /// macOS deadlock when opened from a worker thread.
@@ -149,44 +153,42 @@ pub(super) fn run_action(
             workspace.create("Untitled".into())?;
             selection::set(view, Vec::new());
         }
-        Action::Open => {
-            if let Some(path) = rfd::FileDialog::new()
-                .add_filter("Mapper map", &["map"])
-                .pick_file()
-            {
-                workspace.open(path)?;
-                selection::set(view, Vec::new());
-            }
-        }
-        Action::Save => {
-            let path = if workspace.path.is_some() {
-                None
-            } else {
-                let Some(path) = rfd::FileDialog::new()
-                    .set_file_name("level.map")
-                    .add_filter("Mapper map", &["map"])
-                    .save_file()
-                else {
-                    return Ok(());
-                };
-                Some(path)
-            };
-            workspace.save(path)?;
+        Action::Open => view.asking.push(Ask::file(MAP, |path, session, _, view| {
+            lock(session)?.open(path)?;
+            selection::set(view, Vec::new());
+            Ok(())
+        })),
+        Action::Save if workspace.path.is_some() => {
+            workspace.save(None)?;
             view.status = "Map saved".into();
         }
+        Action::Save => view.asking.push(
+            Ask::save("level.map", |path, session, _, view| {
+                lock(session)?.save(Some(path))?;
+                view.status = "Map saved".into();
+                Ok(())
+            })
+            .only(MAP),
+        ),
         Action::Export => {
-            let root = workspace.root()?.to_owned();
-            let project = workspace.editor.project.clone();
-            drop(workspace);
-            if let Some(path) = rfd::FileDialog::new()
-                .set_file_name("level.bsn")
-                .add_filter("Bevy scene", &["bsn"])
-                .save_file()
-            {
-                mapper::export::export_project(&project, &root, &path)
-                    .map_err(|e| e.to_string())?;
-                view.status = format!("Exported {}", path.display());
-            }
+            // Only a saved map has a folder its assets are found in.
+            workspace.root()?;
+            view.asking.push(
+                Ask::save("level.bsn", |path, session, _, view| {
+                    let (project, root) = {
+                        let workspace = lock(session)?;
+                        (
+                            workspace.editor.project.clone(),
+                            workspace.root()?.to_owned(),
+                        )
+                    };
+                    mapper::export::export_project(&project, &root, &path)
+                        .map_err(|e| e.to_string())?;
+                    view.status = format!("Exported {}", path.display());
+                    Ok(())
+                })
+                .only(("Bevy scene", &["bsn"])),
+            );
         }
         Action::Grid => view.show_grid = !view.show_grid,
         Action::ResetCamera => view.reset_camera = true,
@@ -233,15 +235,13 @@ pub(super) fn run_action(
             ));
             view.tool = ObjectTool::Entity;
         }
-        Action::LoadDefinitions => {
-            if let Some(path) = rfd::FileDialog::new()
-                .add_filter("Entity definitions", &["json"])
-                .pick_file()
-            {
+        Action::LoadDefinitions => view.asking.push(Ask::file(
+            ("Entity definitions", &["json"]),
+            |path, session, _, _| {
                 let definitions = mapper::definitions::Definitions::load(&path)?;
-                workspace.set_definitions("You".into(), Some(definitions))?;
-            }
-        }
+                lock(session)?.set_definitions("You".into(), Some(definitions))
+            },
+        )),
         Action::SetEntityChoice(choice) => {
             view.entity_choice = choice.clone();
             arm_entity(view, &workspace)?;
@@ -253,27 +253,28 @@ pub(super) fn run_action(
             arm_entity(view, &workspace)?;
         }
         Action::AssignModel => {
-            let draft = view
-                .pending_entity
-                .clone()
-                .filter(|entity| !entity.components.is_empty());
-            let is_draft = draft.is_some();
-            let Some(mut entity) = draft.or_else(|| selected_entity(view, &workspace)) else {
-                return Ok(());
-            };
-            let Some(kind) = pick_model(&workspace, network)? else {
-                return Ok(());
-            };
-            entity.kind = kind;
-            if is_draft {
-                view.pending_entity = Some(entity);
-            } else {
+            let ask = pick_model(&workspace, network, |kind, session, view| {
+                let mut workspace = lock(session)?;
+                let draft = view
+                    .pending_entity
+                    .clone()
+                    .filter(|entity| !entity.components.is_empty());
+                let is_draft = draft.is_some();
+                let Some(mut entity) = draft.or_else(|| selected_entity(view, &workspace)) else {
+                    return Ok(());
+                };
+                entity.kind = kind;
+                if is_draft {
+                    view.pending_entity = Some(entity);
+                    return Ok(());
+                }
                 workspace.edit(
                     "You".into(),
                     format!("Assigned a model to {}", entity.name),
                     vec![Command::Put { entity }],
-                )?;
-            }
+                )
+            })?;
+            view.asking.push(ask);
         }
         Action::Follow(id) => {
             view.follow = if view.follow.as_ref() == Some(id) {
@@ -285,20 +286,22 @@ pub(super) fn run_action(
         Action::Suggest(id, value) => network.ok_or("Not connected")?.0.set_suggest(id, *value)?,
         Action::Revoke(id) => network.ok_or("Not connected")?.0.revoke(id)?,
         Action::Invite(agent) => {
-            if let Some(path) = rfd::FileDialog::new()
-                .set_file_name("mapper-invite.json")
-                .save_file()
-            {
-                // The save dialog has already confirmed replacing a file.
-                if path.exists() {
-                    std::fs::remove_file(&path).map_err(|e| e.to_string())?;
-                }
-                network
-                    .ok_or("Sharing is not running")?
-                    .0
-                    .new_invite(*agent, &path)?;
-                view.status = format!("Invite saved to {}", path.display());
-            }
+            let agent = *agent;
+            view.asking.push(Ask::save(
+                "mapper-invite.json",
+                move |path, _, network, view| {
+                    // The save dialog has already confirmed replacing a file.
+                    if path.exists() {
+                        std::fs::remove_file(&path).map_err(|e| e.to_string())?;
+                    }
+                    network
+                        .ok_or("Sharing is not running")?
+                        .0
+                        .new_invite(agent, &path)?;
+                    view.status = format!("Invite saved to {}", path.display());
+                    Ok(())
+                },
+            ));
         }
         Action::ObjectTool(tool) => {
             view.tool = *tool;
@@ -385,7 +388,7 @@ pub(super) fn run_action(
         }
         // "Import linked asset…" places a new prop from a model file.
         Action::Add => {
-            if let Some(kind) = pick_model(&workspace, network)? {
+            let ask = pick_model(&workspace, network, |kind, _, view| {
                 let name = match &kind {
                     EntityKind::LinkedProp { asset, .. } => {
                         asset.file_stem().map(|s| s.to_string_lossy().into_owned())
@@ -398,7 +401,9 @@ pub(super) fn run_action(
                 view.pending_entity = Some(entity);
                 view.tool = ObjectTool::Entity;
                 view.status = "Click a surface to place entity · Esc cancels".into();
-            }
+                Ok(())
+            })?;
+            view.asking.push(ask);
         }
         Action::EditInModeler | Action::LinkSource => modeler_source(action, view, &mut workspace)?,
     }
@@ -473,24 +478,33 @@ fn modeler_source(
         .canonicalize()
         .map_err(|e| e.to_string())?;
     if matches!(action, Action::LinkSource) {
-        let Some(path) = rfd::FileDialog::new()
-            .set_directory(&root)
-            .add_filter("Modeler source", &["json"])
-            .pick_file()
-        else {
-            return Ok(());
-        };
-        let path = path.canonicalize().map_err(|e| e.to_string())?;
-        *source = Some(
-            path.strip_prefix(&root)
-                .map_err(|_| "Choose a Modeler source inside the project folder.")?
-                .to_owned(),
+        let within = root.clone();
+        view.asking.push(
+            Ask::file(
+                ("Modeler source", &["json"]),
+                move |path, session, _, view| {
+                    let mut workspace = lock(session)?;
+                    let Some(mut entity) = selected_entity(view, &workspace) else {
+                        return Ok(());
+                    };
+                    let EntityKind::LinkedProp { source, .. } = &mut entity.kind else {
+                        return Ok(());
+                    };
+                    let path = path.canonicalize().map_err(|e| e.to_string())?;
+                    *source = Some(
+                        path.strip_prefix(&root)
+                            .map_err(|_| "Choose a Modeler source inside the project folder.")?
+                            .to_owned(),
+                    );
+                    workspace.edit(
+                        "You".into(),
+                        "Linked Modeler source".into(),
+                        vec![Command::Put { entity }],
+                    )
+                },
+            )
+            .within(&within),
         );
-        workspace.edit(
-            "You".into(),
-            "Linked Modeler source".into(),
-            vec![Command::Put { entity }],
-        )?;
     } else if let Some(source) = source {
         if view.bridge.is_some() {
             return Err("A linked Modeler edit is already open.".into());
@@ -502,43 +516,48 @@ fn modeler_source(
     Ok(())
 }
 
-/// Pick a model file for the open map. Guests upload a GLB to the host.
+/// Asks for a model file for the open map, then hands `then` the linked
+/// prop it makes. Guests upload a GLB to the host.
 fn pick_model(
     workspace: &mapper::workspace::Workspace,
     network: Option<&Network>,
-) -> Result<Option<EntityKind>, String> {
-    if let Some(network) = network.filter(|network| !network.0.is_host()) {
-        let Some(path) = rfd::FileDialog::new()
-            .add_filter("GLB model", &["glb"])
-            .pick_file()
-        else {
-            return Ok(None);
-        };
-        let asset = network.0.import_glb(&path)?;
-        return Ok(Some(EntityKind::LinkedProp {
-            asset,
-            source: None,
-        }));
+    then: impl FnOnce(EntityKind, &Session, &mut View) -> Result<(), String> + Send + Sync + 'static,
+) -> Result<Ask, String> {
+    if network.is_some_and(|network| !network.0.is_host()) {
+        return Ok(Ask::file(
+            ("GLB model", &["glb"]),
+            |path, session, network, view| {
+                let asset = network.ok_or("Not connected")?.0.import_glb(&path)?;
+                then(
+                    EntityKind::LinkedProp {
+                        asset,
+                        source: None,
+                    },
+                    session,
+                    view,
+                )
+            },
+        ));
     }
     let root = workspace
         .root()
-        .map_err(|_| "Save the map before importing linked assets.")?;
-    let Some(path) = rfd::FileDialog::new()
-        .set_directory(root)
-        .add_filter("glTF", &["gltf", "glb"])
-        .pick_file()
-    else {
-        return Ok(None);
-    };
-    let path = path.canonicalize().map_err(|e| e.to_string())?;
-    let root = root.canonicalize().map_err(|e| e.to_string())?;
-    let asset = path
-        .strip_prefix(&root)
-        .map_err(|_| "Choose an asset inside this map’s project folder.")?
+        .map_err(|_| "Save the map before importing linked assets.")?
         .to_owned();
-    let source = asset.with_extension("model.json");
-    let source = root.join(&source).is_file().then_some(source);
-    Ok(Some(EntityKind::LinkedProp { asset, source }))
+    let within = root.clone();
+    Ok(
+        Ask::file(("glTF", &["gltf", "glb"]), move |path, session, _, view| {
+            let path = path.canonicalize().map_err(|e| e.to_string())?;
+            let root = root.canonicalize().map_err(|e| e.to_string())?;
+            let asset = path
+                .strip_prefix(&root)
+                .map_err(|_| "Choose an asset inside this map’s project folder.")?
+                .to_owned();
+            let source = asset.with_extension("model.json");
+            let source = root.join(&source).is_file().then_some(source);
+            then(EntityKind::LinkedProp { asset, source }, session, view)
+        })
+        .within(&within),
+    )
 }
 
 /// Build the entity the next viewport click places.

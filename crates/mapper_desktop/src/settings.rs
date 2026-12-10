@@ -179,21 +179,22 @@ pub fn run(action: &Do, session: &Session, view: &mut View) {
             }
         }
         Do::Add | Do::AddZip => {
-            let dialog = rfd::FileDialog::new();
-            let picked = if matches!(action, Do::Add) {
-                dialog.pick_folder()
-            } else {
-                dialog.add_filter("Plugin zip", &["zip"]).pick_file()
+            // Installs what was chosen into the dialog's library, if it is
+            // still open.
+            let install = |from: PathBuf, _: &Session, _: Option<&Network>, view: &mut View| {
+                let Some(state) = view.settings.as_mut() else {
+                    return Ok(());
+                };
+                let manifest = plugin::install(&state.library, &from)?;
+                state.selected = Some(manifest.id);
+                state.reload();
+                Ok(())
             };
-            if let Some(from) = picked {
-                match plugin::install(&state.library, &from) {
-                    Ok(manifest) => {
-                        state.selected = Some(manifest.id);
-                        state.reload();
-                    }
-                    Err(error) => view.status = error,
-                }
-            }
+            view.asking.push(if matches!(action, Do::Add) {
+                super::dialogs::Ask::folder(install)
+            } else {
+                super::dialogs::Ask::file(("Plugin zip", &["zip"]), install)
+            });
         }
         Do::Remove => {
             if let Some(id) = state.selected.clone() {
