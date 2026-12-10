@@ -1,11 +1,11 @@
-//! The sidebar: its tab row, the Scene outline, Assets and World tabs, and
+//! The sidebar: its tab column, the Scene outline, Assets and World tabs, and
 //! what a row dropped on a group does.
 
 use super::described::{EditorPlace, Slot, Spot, TabBody};
 use super::*;
 use mapper::plugin::Place;
 
-/// The sidebar: holders for the tab row and each tab's body, filled and
+/// The sidebar: holders for the tab column and each tab's body, filled and
 /// redrawn by `described::redescribe`; a body shows while its tab is open.
 pub(super) fn spawn_sidebar(parent: &mut ChildSpawnerCommands, theme: &Theme, view: &View) {
     parent
@@ -18,44 +18,64 @@ pub(super) fn spawn_sidebar(parent: &mut ChildSpawnerCommands, theme: &Theme, vi
                 width: px(OUTLINE),
                 border_radius: BorderRadius::all(px(ds::OVERLAY_RADIUS)),
                 flex_shrink: 0.,
-                padding: UiRect::all(px(10)),
-                row_gap: px(theme.gap),
-                overflow: Overflow::scroll_y(),
-                ..column()
+                ..default()
             },
             BackgroundColor(ds::OVERLAY),
             ds::overlay_shadow(),
-            Sidebar,
-            // The wheel scrolls it (slopkit's scroll areas).
-            ScrollPosition::default(),
-            ds::element::Scrolls,
         ))
-        .with_children(|outline| {
-            outline.spawn((column(), Slot(Spot::Editor(EditorPlace::Tabs))));
-            for (tab, spot) in [
-                (SidebarTab::Scene, Spot::Editor(EditorPlace::Scene)),
-                (SidebarTab::Assets, Spot::Shared(Place::Assets)),
-                (SidebarTab::World, Spot::Shared(Place::World)),
-                (SidebarTab::Plugin, Spot::Shared(Place::World)),
-            ] {
-                outline.spawn((
+        .with_children(|panel| {
+            // The tabs, a column along the panel's left edge.
+            panel.spawn((
+                Node {
+                    padding: UiRect::all(px(6)),
+                    border: UiRect::right(px(1)),
+                    flex_shrink: 0.,
+                    ..column()
+                },
+                BorderColor::all(ds::LINE),
+                Slot(Spot::Editor(EditorPlace::Tabs)),
+            ));
+            panel
+                .spawn((
                     Node {
+                        flex_grow: 1.,
+                        min_width: px(0),
+                        padding: UiRect::all(px(10)),
                         row_gap: px(theme.gap),
-                        display: if view.tab == tab {
-                            Display::Flex
-                        } else {
-                            Display::None
-                        },
+                        overflow: Overflow::scroll_y(),
                         ..column()
                     },
-                    Slot(spot),
-                    TabBody(tab),
-                ));
-            }
+                    Sidebar,
+                    // The wheel scrolls it (slopkit's scroll areas).
+                    ScrollPosition::default(),
+                    ds::element::Scrolls,
+                ))
+                .with_children(|outline| {
+                    for (tab, spot) in [
+                        (SidebarTab::Scene, Spot::Editor(EditorPlace::Scene)),
+                        (SidebarTab::Assets, Spot::Shared(Place::Assets)),
+                        (SidebarTab::World, Spot::Shared(Place::World)),
+                        (SidebarTab::Plugin, Spot::Shared(Place::World)),
+                    ] {
+                        outline.spawn((
+                            Node {
+                                row_gap: px(theme.gap),
+                                display: if view.tab == tab {
+                                    Display::Flex
+                                } else {
+                                    Display::None
+                                },
+                                ..column()
+                            },
+                            Slot(spot),
+                            TabBody(tab),
+                        ));
+                    }
+                });
         });
 }
 
-/// The tab row's data: `{ tab, plugins }`: the open tab's name (`scene`,
+/// The tab column's data: `{ tab, plugins }`: the open tab's name (`scene`,
 /// `assets`, `world`, or `plugin:<id>`), and a tab for each plugin with
 /// world sections, `{ id, name, icon }`.
 pub(super) fn tabs(view: &View) -> serde_json::Value {
@@ -74,7 +94,7 @@ pub(super) fn tabs(view: &View) -> serde_json::Value {
     serde_json::json!({ "tab": tab, "plugins": plugins })
 }
 
-/// The sidebar panel, which scrolls under the mouse wheel.
+/// The sidebar's tab bodies, which scroll under the mouse wheel.
 #[derive(Component)]
 pub(super) struct Sidebar;
 

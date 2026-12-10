@@ -34,7 +34,7 @@ pub enum EditorPlace {
     Options,
     /// The people editing and their suggestions, under the Inspector.
     People,
-    /// The sidebar's tab row.
+    /// The sidebar's tab column, along its left edge.
     Tabs,
 }
 

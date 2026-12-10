@@ -146,7 +146,7 @@ pub const CTX: &[mapper::api::Luau] = &[
     mapper::api::luau(
         "UiCtx.tabs",
         "{ tab: string, plugins: {{ id: string, name: string, icon: string }} }",
-        "The sidebar's tab row (the editor's own): the open tab, and a tab per plugin with world sections.",
+        "The sidebar's tab column (the editor's own): the open tab, and a tab per plugin with world sections.",
     ),
     mapper::api::luau(
         "UiCtx.flags",
@@ -466,13 +466,7 @@ fn toolbar_of(view: &View, entry: &Entry) -> Vec<Element> {
         })
         .collect();
     if !buttons.is_empty() {
-        all.push(
-            Element::of(props::Strip {
-                label: None,
-                ..default()
-            })
-            .children(buttons),
-        );
+        all.push(Element::of(props::Strip::default()).children(buttons));
     }
     for strip in &entry.at.strips {
         // A pick strip's buttons make their tool the active one.
@@ -491,13 +485,7 @@ fn toolbar_of(view: &View, entry: &Entry) -> Vec<Element> {
             })
             .collect();
         if !tools.is_empty() {
-            all.push(
-                Element::of(props::Strip {
-                    label: Some(strip.name.clone()),
-                    ..default()
-                })
-                .children(tools),
-            );
+            all.push(Element::of(props::Strip::default()).children(tools));
         }
     }
     if let Some(tool) = view

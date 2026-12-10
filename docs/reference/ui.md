@@ -18,6 +18,7 @@ Definitions for editors: [`types/ui.d.luau`](../../types/ui.d.luau).
 | `ui.button` | `(props: ButtonProps & Children) -> Element` | A button that sends its `action`. With `menu`, it opens its children |
 | `ui.choice` | `(props: ChoiceProps & Children) -> Element` | A labelled choice among `options`, picked from a list under it. |
 | `ui.color` | `(props: ColorProps & Children) -> Element` | A labelled colour: a swatch that opens red, green and blue sliders. |
+| `ui.column` | `(props: ColumnProps & Children) -> Element` | Children stacked top to bottom, close together. |
 | `ui.dialog` | `(props: DialogProps & Children) -> Element` | A modal card centred over a dim backdrop; its children are its body. |
 | `ui.divider` | `(props: DividerProps & Children) -> Element` | A rule between groups: horizontal, or with `vertical` a line between |
 | `ui.hint` | `(props: HintProps & Children) -> Element` | A short instruction in a bubble, as a mode's tools show. |
@@ -31,7 +32,7 @@ Definitions for editors: [`types/ui.d.luau`](../../types/ui.d.luau).
 | `ui.section` | `(props: SectionProps & Children) -> Element` | A titled group in a panel (Inspector, World). |
 | `ui.slider` | `(props: SliderProps & Children) -> Element` | A labelled slider. Dragging sends each value as a preview, and the last |
 | `ui.spacer` | `(props: SpacerProps & Children) -> Element` | Empty space that grows to fill a row, pushing what follows to its end. |
-| `ui.strip` | `(props: StripProps & Children) -> Element` | A named row of tools on a floating panel, the label leading it; or a |
+| `ui.strip` | `(props: StripProps & Children) -> Element` | A row of tools on a floating panel, or a column with `vertical`. Tools |
 | `ui.text` | `(props: TextProps & Children) -> Element` | A labelled text box; edits send text to `bind`. |
 | `ui.toggle` | `(props: ToggleProps & Children) -> Element` | A labelled on / off switch. |
 | `ui.tool` | `(props: ToolProps & Children) -> Element` | A tool button: an icon, named on hover, lit when `on`, or with no icon |
@@ -66,7 +67,7 @@ Definitions for editors: [`types/ui.d.luau`](../../types/ui.d.luau).
 | `UiCtx.tools` | `any` | The tool row (the editor's own): the object tools; also the chosen tool's options. |
 | `UiCtx.options` | `any` | The row under the tools (the editor's own): as `tools`, for the chosen tool's options. |
 | `UiCtx.people` | `any` | Under the Inspector (the editor's own): the people editing and their suggested edits. |
-| `UiCtx.tabs` | `{ tab: string, plugins: {{ id: string, name: string, icon: string }} }` | The sidebar's tab row (the editor's own): the open tab, and a tab per plugin with world sections. |
+| `UiCtx.tabs` | `{ tab: string, plugins: {{ id: string, name: string, icon: string }} }` | The sidebar's tab column (the editor's own): the open tab, and a tab per plugin with world sections. |
 | `UiCtx.flags` | `{[string]: boolean}` | The UI's own flags that are on (`toggle:<flag>` flips one): a group that is open. |
 | `UiCtx.setting` | `(bind: string) -> Element` | The usual control of a tool setting, by bind (`<tool>.<param>`). |
 
@@ -87,6 +88,7 @@ Definitions for editors: [`types/ui.d.luau`](../../types/ui.d.luau).
 | `ButtonProps` | from the JSON schema | A button that sends its `action`. With `menu`, it opens its children See `describe_op`. |
 | `ChoiceProps` | from the JSON schema | A labelled choice among `options`, picked from a list under it. See `describe_op`. |
 | `ColorProps` | from the JSON schema | A labelled colour: a swatch that opens red, green and blue sliders. See `describe_op`. |
+| `ColumnProps` | from the JSON schema | Children stacked top to bottom, close together. See `describe_op`. |
 | `DialogProps` | from the JSON schema | A modal card centred over a dim backdrop; its children are its body. See `describe_op`. |
 | `DividerProps` | from the JSON schema | A rule between groups: horizontal, or with `vertical` a line between See `describe_op`. |
 | `HintProps` | from the JSON schema | A short instruction in a bubble, as a mode's tools show. See `describe_op`. |
@@ -100,7 +102,7 @@ Definitions for editors: [`types/ui.d.luau`](../../types/ui.d.luau).
 | `SectionProps` | from the JSON schema | A titled group in a panel (Inspector, World). See `describe_op`. |
 | `SliderProps` | from the JSON schema | A labelled slider. Dragging sends each value as a preview, and the last See `describe_op`. |
 | `SpacerProps` | from the JSON schema | Empty space that grows to fill a row, pushing what follows to its end. See `describe_op`. |
-| `StripProps` | from the JSON schema | A named row of tools on a floating panel, the label leading it; or a See `describe_op`. |
+| `StripProps` | from the JSON schema | A row of tools on a floating panel, or a column with `vertical`. Tools See `describe_op`. |
 | `TextProps` | from the JSON schema | A labelled text box; edits send text to `bind`. See `describe_op`. |
 | `ToggleProps` | from the JSON schema | A labelled on / off switch. See `describe_op`. |
 | `ToolProps` | from the JSON schema | A tool button: an icon, named on hover, lit when `on`, or with no icon See `describe_op`. |
@@ -159,6 +161,12 @@ A labelled colour: a swatch that opens red, green and blue sliders. Values are s
 | `bind` | `string` |  |
 | `label` | `string` |  |
 | `value` | `{number}` |  |
+
+### `column`
+
+Children stacked top to bottom, close together.
+
+`{[string]: any}`
 
 ### `dialog`
 
@@ -308,11 +316,10 @@ Empty space that grows to fill a row, pushing what follows to its end.
 
 ### `strip`
 
-A named row of tools on a floating panel, the label leading it; or a column, with `vertical`, the label over it.
+A row of tools on a floating panel, or a column with `vertical`. Tools are named by their tooltips; a strip has no label.
 
 | Field | Type | |
 | --- | --- | --- |
-| `label`? | `string?` |  |
 | `vertical`? | `boolean` | A column of tools rather than a row. |
 
 ### `text`

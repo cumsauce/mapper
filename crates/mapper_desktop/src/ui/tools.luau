@@ -37,7 +37,7 @@ end
 local function options(ctx: UiCtx): Made
   local t = ctx.options
   if t.tool == "brush" then
-    return { ui.strip { label = "Shape", choices(t, "shape", "cube", "Shape", true, t.shapes) } }
+    return { ui.strip { choices(t, "shape", "cube", "Shape", true, t.shapes) } }
   elseif t.tool == "entity" then
     local strip = {
       ui.tool { icon = "diamond", label = "Entity", action = "editor:entity_choice:entity", on = t.entity },

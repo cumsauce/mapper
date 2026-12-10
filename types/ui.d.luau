@@ -142,6 +142,8 @@ export type ColorProps = {
 	label: string,
 	value: {number},
 }
+--- Children stacked top to bottom, close together.
+export type ColumnProps = {}
 --- When a field reports what was typed.
 export type Commit = "typing" | "enter"
 --- The solid a brush fills its `size` with. Cylinders and cones stand along
@@ -423,10 +425,9 @@ export type SliderProps = {
 }
 --- Empty space that grows to fill a row, pushing what follows to its end.
 export type SpacerProps = {}
---- A named row of tools on a floating panel, the label leading it; or a
---- column, with `vertical`, the label over it.
+--- A row of tools on a floating panel, or a column with `vertical`. Tools
+--- are named by their tooltips; a strip has no label.
 export type StripProps = {
-	label: string?,
 	--- A column of tools rather than a row.
 	vertical: boolean?,
 }
@@ -517,6 +518,8 @@ declare ui: {
 	choice: (props: ChoiceProps & Children) -> Element,
 	--- A labelled colour: a swatch that opens red, green and blue sliders.
 	color: (props: ColorProps & Children) -> Element,
+	--- Children stacked top to bottom, close together.
+	column: (props: ColumnProps & Children) -> Element,
 	--- A modal card centred over a dim backdrop; its children are its body.
 	dialog: (props: DialogProps & Children) -> Element,
 	--- A rule between groups: horizontal, or with `vertical` a line between
@@ -543,7 +546,7 @@ declare ui: {
 	slider: (props: SliderProps & Children) -> Element,
 	--- Empty space that grows to fill a row, pushing what follows to its end.
 	spacer: (props: SpacerProps & Children) -> Element,
-	--- A named row of tools on a floating panel, the label leading it; or a
+	--- A row of tools on a floating panel, or a column with `vertical`. Tools
 	strip: (props: StripProps & Children) -> Element,
 	--- A labelled text box; edits send text to `bind`.
 	text: (props: TextProps & Children) -> Element,
@@ -595,7 +598,7 @@ export type UiCtx = {
 	options: any,
 	--- Under the Inspector (the editor's own): the people editing and their suggested edits.
 	people: any,
-	--- The sidebar's tab row (the editor's own): the open tab, and a tab per plugin with world sections.
+	--- The sidebar's tab column (the editor's own): the open tab, and a tab per plugin with world sections.
 	tabs: { tab: string, plugins: {{ id: string, name: string, icon: string }} },
 	--- The UI's own flags that are on (`toggle:<flag>` flips one): a group that is open.
 	flags: {[string]: boolean},

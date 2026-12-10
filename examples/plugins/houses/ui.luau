@@ -27,7 +27,7 @@ local places: UiScript = {
             ctx.setting("terrace.width"),
             ui.button{ label = "Run", action = "run:terrace" } } },
       },
-      ui.strip{ label = "Build houses",
+      ui.strip{
         button(terrace, ctx, "pick:"), button(detached, ctx, "pick:") },
       active and ui.hint{ text = active .. ": click where it goes" } or nil,
     }

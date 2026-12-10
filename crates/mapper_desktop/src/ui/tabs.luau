@@ -1,5 +1,5 @@
--- The sidebar's tab row, inside its panel: icons named on hover. Scene,
--- Assets and World, then after a rule a tab per plugin with world sections
+-- The sidebar's tabs, a column along its panel's left edge: icons named on
+-- hover. Scene, Assets and World, then after a rule a tab per plugin with world sections
 -- (`ctx.tabs.plugins`). A tab sends `editor:tab:<scene | assets | world>`
 -- or `editor:tab:plugin:<id>`.
 
@@ -15,10 +15,10 @@ return function(ctx: UiCtx): Made
     tab(open, "world", "sun", "World"),
   }
   if #ctx.tabs.plugins > 0 then
-    table.insert(tabs, ui.divider { vertical = true })
+    table.insert(tabs, ui.divider {})
     for _, p in ctx.tabs.plugins do
       table.insert(tabs, tab(open, "plugin:" .. p.id, p.icon, p.name))
     end
   end
-  return { ui.row(tabs) }
+  return { ui.column(tabs) }
 end
