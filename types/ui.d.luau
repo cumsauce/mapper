@@ -109,7 +109,7 @@ export type ButtonProps = {
 	variant: ButtonVariant?,
 }
 --- How a button reads.
-export type ButtonVariant = "button" | "primary" | "menu" | "tab"
+export type ButtonVariant = "button" | "primary" | "menu" | "tab" | "chip"
 --- A labelled choice among `options`, picked from a list under it.
 export type ChoiceProps = {
 	bind: string,
@@ -182,8 +182,11 @@ export type DialogProps = {
 	secondary: {DialogAction}?,
 	title: string,
 }
---- A horizontal rule between groups.
-export type DividerProps = {}
+--- A rule between groups: horizontal, or with `vertical` a line between
+--- the items of a row.
+export type DividerProps = {
+	vertical: boolean?,
+}
 export type Entity = {
 	components: {[string]: any}?,
 	group: string?,
@@ -508,7 +511,7 @@ declare ui: {
 	color: (props: ColorProps & Children) -> Element,
 	--- A modal card centred over a dim backdrop; its children are its body.
 	dialog: (props: DialogProps & Children) -> Element,
-	--- A horizontal rule between groups.
+	--- A rule between groups: horizontal, or with `vertical` a line between
 	divider: (props: DividerProps & Children) -> Element,
 	--- A short instruction in a bubble, as a mode's tools show.
 	hint: (props: HintProps & Children) -> Element,
@@ -578,6 +581,14 @@ export type UiCtx = {
 	header: any,
 	--- The status bar (the editor's own): the camera hint, the brush being drawn and the latest status.
 	footer: { hint: string, brush: string, status: string },
+	--- The bar over the viewport (the editor's own): the mode and its choices, snapping and shading.
+	viewbar: any,
+	--- The tool strips (the editor's own): the object tools and the chosen tool's options.
+	tools: any,
+	--- Under the Inspector (the editor's own): the people editing and their suggested edits.
+	people: any,
+	--- The sidebar's tab row (the editor's own): the open tab.
+	tabs: { tab: string },
 	--- The UI's own flags that are on (`toggle:<flag>` flips one): a group that is open.
 	flags: {[string]: boolean},
 	--- The usual control of a tool setting, by bind (`<tool>.<param>`).

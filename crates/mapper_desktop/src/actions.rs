@@ -17,11 +17,6 @@ pub(super) fn history_shortcuts(
     if focus.get().is_some_and(|entity| editors.contains(entity)) {
         return;
     }
-    if view.menu.is_some() && keys.just_pressed(KeyCode::Escape) {
-        view.menu = None;
-        view.ui_generation = None;
-        return;
-    }
     let shortcut_modifier = keys.pressed(KeyCode::SuperLeft)
         || keys.pressed(KeyCode::SuperRight)
         || keys.pressed(KeyCode::ControlLeft)
@@ -69,51 +64,32 @@ pub(super) fn history_shortcuts(
     }
 }
 
-pub(super) fn activate(
-    event: On<Activate>,
-    actions: Query<&Action>,
-    session: Res<Session>,
-    network: Option<Res<Network>>,
-    mut view: ResMut<View>,
-    mut commands: Commands,
-) {
-    let Ok(action) = actions.get(event.entity) else {
-        return;
-    };
+/// What a button's action does: a Settings step, or anything else through
+/// [`run_action`]. Inviting is what starts sharing; a map is private until
+/// then, so the first invite starts the network.
+pub(super) fn perform(
+    action: &Action,
+    session: &Session,
+    network: Option<&Network>,
+    view: &mut View,
+    commands: &mut Commands,
+) -> Result<(), String> {
     if let Action::Settings(step) = action {
-        view.menu = None;
-        settings::run(step, &session, &mut view);
-        view.ui_generation = None;
-        return;
+        settings::run(step, session, view);
+        return Ok(());
     }
     view.status.clear();
-    // Inviting is what starts sharing; a map is private until then.
-    let started = if network.is_none() && matches!(action, Action::Invite(_)) {
-        match mapper_network::Collaboration::host(session.0.clone()) {
-            Ok(host) => Some(Network(host)),
-            Err(error) => {
-                view.status = error;
-                view.menu = None;
-                view.ui_generation = None;
-                return;
-            }
-        }
-    } else {
-        None
+    let started = match action {
+        Action::Invite(_) if network.is_none() => Some(Network(
+            mapper_network::Collaboration::host(session.0.clone())?,
+        )),
+        _ => None,
     };
-    let result = run_action(
-        action,
-        &session,
-        network.as_deref().or(started.as_ref()),
-        &mut view,
-    );
+    let result = run_action(action, session, network.or(started.as_ref()), view);
     if let Some(started) = started {
         commands.insert_resource(started);
     }
-    if let Err(error) = result {
-        view.status = error;
-    }
-    view.ui_generation = None;
+    result
 }
 
 pub(super) fn run_action(
@@ -123,9 +99,6 @@ pub(super) fn run_action(
     view: &mut View,
 ) -> Result<(), String> {
     let mut workspace = session.0.lock().map_err(|e| e.to_string())?;
-    if !matches!(action, Action::Menu(_)) {
-        view.menu = None;
-    }
     if !matches!(action, Action::PluginFlyout(..)) {
         view.plugin_flyout = None;
     }
@@ -215,14 +188,6 @@ pub(super) fn run_action(
                 view.status = format!("Exported {}", path.display());
             }
         }
-        Action::Menu(menu) => {
-            view.menu = (view.menu != Some(*menu)).then_some(*menu);
-            // The light button also picks lights, with the type it shows.
-            if *menu == DesktopMenu::LightType {
-                view.entity_choice = EntityChoice::Light;
-                arm_entity(view, &workspace)?;
-            }
-        }
         Action::Grid => view.show_grid = !view.show_grid,
         Action::ResetCamera => view.reset_camera = true,
         Action::CameraMode(mode) => view.camera_mode = *mode,
@@ -282,6 +247,8 @@ pub(super) fn run_action(
             arm_entity(view, &workspace)?;
         }
         Action::SetLightType(light_type) => {
+            // Choosing a type also picks lights.
+            view.entity_choice = EntityChoice::Light;
             view.light_type = *light_type;
             arm_entity(view, &workspace)?;
         }

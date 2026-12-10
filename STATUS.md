@@ -85,7 +85,11 @@ window (`SidebarKey` is only tab, plugins and an epoch bumped when trees come
 or go). Measured on hilly-city, selecting from the outline: about 9 ms
 release (was a full rebuild of 60-75 ms in debug; probe
 `time_selecting_from_the_outline_on_hilly_city`). Checked by unit tests
-(slopkit 34, desktop 37), `luau-lsp`; not yet seen in a window. Brought back
+(slopkit 34, desktop 37), `luau-lsp`; not yet seen in a window. The window is
+built once: the viewport bar, tool strips, sidebar tabs, people and
+suggestions are described places too (`ui/viewbar.luau`, `tools.luau`,
+`tabs.luau`, `people.luau`), every place draws into its own holder, and a
+change redraws in place, so nothing flashes. Brought back
 in slopkit: key symbols drawn as icons in any text, menu entries with
 `shortcut` and `checked`, `avatar` (colour from a seed), the `tab` button
 variant, `label` icons, `list` without a frame and `item` rows lined up as

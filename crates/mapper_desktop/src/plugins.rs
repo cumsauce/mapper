@@ -2,9 +2,8 @@
 //! tab and the File menu. A tool runs with its default settings as one
 //! undoable edit; the map remembers the run so it can be updated later.
 pub use super::plugin_ui::*;
-pub(super) use super::plugin_view;
 use super::*;
-use mapper::plugin::{self, Place};
+use mapper::plugin;
 use mapper::shaping::{self, ShapeOp};
 
 /// The plugins this map's project uses.
@@ -71,17 +70,6 @@ fn entry(
         ui,
         icons,
     }
-}
-
-/// Sections of the Inspector (for the selected entity) or the World tab.
-pub fn sections(
-    parent: &mut ChildSpawnerCommands,
-    view: &View,
-    facts: &plugin_view::Facts,
-    place: Place,
-    entity: Option<&MapEntity>,
-) {
-    super::described::spawn(parent, view, facts, place, entity);
 }
 
 /// The `type` of an entity's kind as written in a map (a plugin kind is its

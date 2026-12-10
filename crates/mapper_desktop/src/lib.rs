@@ -15,7 +15,7 @@ use bevy::{
     picking::mesh_picking::ray_cast::{MeshRayCast, MeshRayCastSettings, RayCastVisibility},
     prelude::*,
     text::{EditableText, FontSize},
-    ui_widgets::{Activate, Button},
+    ui_widgets::Button,
     window::{PrimaryWindow, WindowResizeConstraints},
 };
 use bevy::{
@@ -64,8 +64,6 @@ struct Network(mapper_network::Collaboration);
 struct Theme {
     bg: Color,
     panel: Color,
-    fg: Color,
-    dim: Color,
     accent: Color,
     gap: f32,
 }
@@ -75,8 +73,6 @@ impl Theme {
         Self {
             bg: ds::BG,
             panel: ds::PANEL,
-            fg: ds::FG,
-            dim: ds::DIM,
             accent: ds::ACCENT,
             gap: ds::GAP,
         }
@@ -97,6 +93,7 @@ mod inspector;
 mod layout;
 mod materials;
 mod outline;
+mod people_ui;
 mod plugin_icon;
 mod plugin_script;
 mod plugin_ui;
@@ -107,6 +104,7 @@ mod scene;
 mod scene_ui;
 mod selection;
 mod settings;
+mod tools_ui;
 mod ui_events;
 mod world;
 
@@ -133,8 +131,6 @@ struct View {
     additive: bool,
     single: bool,
     ui_generation: Option<u64>,
-    /// Bumped when the sidebar's trees came or went, so a rebuild makes it anew.
-    sidebar_epoch: u64,
     /// The material library as last seen; a change redraws the map.
     library: u64,
     scene_revision: Option<(u64, u64, Shading, Option<PathBuf>, Option<u64>)>,
@@ -152,7 +148,6 @@ struct View {
     pending_entity: Option<MapEntity>,
     participants: Vec<mapper_network::Participant>,
     follow: Option<String>,
-    menu: Option<DesktopMenu>,
     /// The brush face the Material section edits; `None` is all of them.
     face: Option<mapper::Face>,
     show_grid: bool,
@@ -178,16 +173,6 @@ struct View {
         std::collections::BTreeMap<(String, String), serde_json::Map<String, serde_json::Value>>,
     /// Settings being edited in the Inspector's Run section.
     runs: runs::State,
-}
-
-#[derive(Clone, Copy, PartialEq)]
-enum DesktopMenu {
-    Mode,
-    Snap,
-    Shading,
-    BrushShape,
-    EntityType,
-    LightType,
 }
 
 /// What the entity tool places.
@@ -279,11 +264,6 @@ struct TitlebarDragRegion;
 #[derive(Component)]
 struct InspectorPanel;
 
-#[derive(Component, Default)]
-struct SelectionInspector {
-    rendered: Option<Option<String>>,
-}
-
 #[derive(Clone, Copy, Default, PartialEq)]
 enum SidebarTab {
     #[default]
@@ -362,7 +342,6 @@ enum Action {
     Revoke(String),
     Invite(bool),
     LoadDefinitions,
-    Menu(DesktopMenu),
     ResetFace,
     Grid,
     ResetCamera,
@@ -439,7 +418,10 @@ pub fn run(workspace: SharedWorkspace, network: Option<mapper_network::Collabora
         (
             settings::escape,
             ui_events::events,
-            described::redescribe.after(ui_events::events),
+            // Places are filled the frame the window is built.
+            described::redescribe
+                .after(ui_events::events)
+                .after(rebuild_ui),
             plugin_view::tips,
             plugin_view::icons,
         ),
@@ -460,7 +442,6 @@ pub fn run(workspace: SharedWorkspace, network: Option<mapper_network::Collabora
             rebuild_scene,
             draw_guides,
             rebuild_ui,
-            refresh_selection,
             attach_shared_assets,
             update_brush_dimensions,
         )

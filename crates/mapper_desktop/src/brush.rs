@@ -509,9 +509,6 @@ pub(super) fn place_drag(
     } else if let Ok(workspace) = session.0.lock() {
         selection::click(&mut view, &workspace.editor.project, hit);
     }
-    if view.menu.take().is_some() {
-        view.ui_generation = None;
-    }
 }
 
 /// The Brush tool: type a size, drag out a box, adjust it, confirm.

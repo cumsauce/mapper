@@ -82,18 +82,14 @@ fn selecting_an_object_keeps_the_workbench_and_outline_entities() {
     app.insert_resource(Session(std::sync::Arc::new(Mutex::new(workspace))))
         .insert_resource(View::default())
         .insert_resource(Theme::shared())
-        .add_systems(
-            Update,
-            (rebuild_ui, refresh_selection, described::redescribe).chain(),
-        );
+        .add_systems(Update, (rebuild_ui, described::redescribe).chain());
     app.update();
 
     let world = app.world_mut();
     let mut roots = world.query_filtered::<Entity, With<EditorUi>>();
     let mut rows = scene_roots();
-    let mut inspectors = world.query_filtered::<Entity, With<SelectionInspector>>();
-    let (Ok(root), Ok(row), Ok(inspector)) =
-        (roots.single(world), rows(world), inspectors.single(world))
+    let mut inspectors = inspector_slot();
+    let (Ok(root), Ok(row), Ok(inspector)) = (roots.single(world), rows(world), inspectors(world))
     else {
         panic!("workbench entities are missing");
     };
@@ -102,21 +98,33 @@ fn selecting_an_object_keeps_the_workbench_and_outline_entities() {
     let world = app.world();
     assert_eq!(roots.single(world).ok(), Some(root));
     assert_eq!(rows(world).ok(), Some(row));
-    assert_eq!(inspectors.single(world).ok(), Some(inspector));
+    assert_eq!(inspectors(world).ok(), Some(inspector));
     assert!(scene_item(world, row, "e:marker").is_some_and(|i| i.props["selected"] == true));
 
-    // Opening a menu rebuilds the chrome but keeps the outline's rows.
+    // Choosing a tool redraws the tool strips in place: the window and the
+    // outline stay, and the brush's options appear.
     let mut view = app.world_mut().resource_mut::<View>();
-    view.menu = Some(DesktopMenu::Mode);
+    view.tool = ObjectTool::Brush;
     view.ui_generation = None;
     app.update();
+    app.update();
     let world = app.world_mut();
-    assert_ne!(roots.single(world).ok(), Some(root));
+    assert_eq!(roots.single(world).ok(), Some(root));
     assert_eq!(rows(world).ok(), Some(row));
-    let mut sidebars = world.query_filtered::<&ChildOf, With<Sidebar>>();
+    let mut drawn = world.query::<(&slopkit::element::ElementRoot, &ChildOf)>();
+    let strips: Vec<String> = drawn
+        .iter(world)
+        .filter(|(_, parent)| {
+            world.get::<described::Slot>(parent.parent())
+                == Some(&described::Slot(described::Spot::Editor(
+                    described::EditorPlace::Tools,
+                )))
+        })
+        .map(|(root, _)| format!("{:?}", root.0))
+        .collect();
     assert!(
-        sidebars.single(world).is_ok(),
-        "the kept sidebar is placed again"
+        strips.iter().any(|s| s.contains("Shape")),
+        "the brush's options are drawn"
     );
 
     // An edit redraws in place: the same window, the same outline, the new
@@ -160,20 +168,20 @@ fn time_rebuilds_on_hilly_city() {
     app.insert_resource(Session(std::sync::Arc::new(Mutex::new(workspace))))
         .insert_resource(View::default())
         .insert_resource(Theme::shared())
-        .add_systems(Update, (rebuild_ui, refresh_selection).chain());
+        .add_systems(Update, (rebuild_ui, described::redescribe).chain());
     let t = std::time::Instant::now();
     app.update();
     let first = t.elapsed();
     let mut times = vec![];
-    for menu in [DesktopMenu::Mode, DesktopMenu::Snap, DesktopMenu::Mode] {
+    for tool in [ObjectTool::Brush, ObjectTool::Entity, ObjectTool::Transform] {
         let mut view = app.world_mut().resource_mut::<View>();
-        view.menu = Some(menu);
+        view.tool = tool;
         view.ui_generation = None;
         let t = std::time::Instant::now();
         app.update();
         times.push(t.elapsed());
     }
-    eprintln!("PROBE {objects} objects: first {first:?}, menu rebuilds {times:?}");
+    eprintln!("PROBE {objects} objects: first {first:?}, tool changes {times:?}");
     // An edit: move one object.
     let mut edits = vec![];
     for step in 0..3 {
@@ -1365,14 +1373,35 @@ fn a_selected_bind_edits_the_entity_once() {
     );
 }
 
+/// The Inspector's holder.
+fn inspector_slot() -> impl FnMut(&World) -> Result<Entity, String> {
+    |world: &World| {
+        world
+            .iter_entities()
+            .find(|e| {
+                e.get::<described::Slot>()
+                    == Some(&described::Slot(described::Spot::Shared(
+                        mapper::plugin::Place::Inspector,
+                    )))
+            })
+            .map(|e| e.id())
+            .ok_or_else(|| "no Inspector holder".into())
+    }
+}
+
 /// The editor's Scene outline roots (one, while the Scene tab shows).
 fn scene_roots() -> impl FnMut(&World) -> Result<Entity, String> {
     |world: &World| {
         let mut found = world
             .iter_entities()
             .filter(|e| {
-                e.get::<described::RootPlace>()
-                    .is_some_and(|p| p.0 == described::Spot::Editor(described::EditorPlace::Scene))
+                e.contains::<described::RootPlace>()
+                    && e.get::<ChildOf>().is_some_and(|parent| {
+                        world.get::<described::Slot>(parent.parent())
+                            == Some(&described::Slot(described::Spot::Editor(
+                                described::EditorPlace::Scene,
+                            )))
+                    })
             })
             .map(|e| e.id());
         match (found.next(), found.next()) {
@@ -1414,19 +1443,16 @@ fn another_object_with_the_same_sections_keeps_the_inspector_roots() {
     app.insert_resource(Session(std::sync::Arc::new(Mutex::new(workspace))))
         .insert_resource(View::default())
         .insert_resource(Theme::shared())
-        .add_systems(
-            Update,
-            (rebuild_ui, refresh_selection, described::redescribe).chain(),
-        );
+        .add_systems(Update, (rebuild_ui, described::redescribe).chain());
     app.update();
     let mut drawn = app
         .world_mut()
         .query_filtered::<(Entity, &slopkit::element::ElementRoot), With<described::RootPlace>>();
     let inspector = |app: &mut App, drawn: &mut QueryState<_, _>| -> Vec<(Entity, String)> {
         let world = app.world_mut();
-        let mut panel = world.query_filtered::<&Children, With<SelectionInspector>>();
-        let children: Vec<Entity> = panel
-            .single(world)
+        let children: Vec<Entity> = inspector_slot()(world)
+            .ok()
+            .and_then(|slot| world.get::<Children>(slot))
             .map(|c| c.iter().collect())
             .unwrap_or_default();
         children
@@ -1485,13 +1511,7 @@ fn time_selecting_from_the_outline_on_hilly_city() {
         .add_message::<slopkit::element::ElementEvent>()
         .add_systems(
             Update,
-            (
-                ui_events::events,
-                rebuild_ui,
-                refresh_selection,
-                described::redescribe,
-            )
-                .chain(),
+            (ui_events::events, rebuild_ui, described::redescribe).chain(),
         );
     app.update();
     let mut roots = scene_roots();

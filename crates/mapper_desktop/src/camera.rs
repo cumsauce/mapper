@@ -27,9 +27,6 @@ pub(super) fn camera(
     } else if !view.camera_mode.matches(&projection) {
         *projection = view.camera_mode.projection();
     }
-    if view.menu.is_some() {
-        return;
-    }
     if scroll.delta.y != 0.
         && window.single().is_ok_and(|window| {
             window.cursor_position().is_some_and(|cursor| {

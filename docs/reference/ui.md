@@ -19,7 +19,7 @@ Definitions for editors: [`types/ui.d.luau`](../../types/ui.d.luau).
 | `ui.choice` | `(props: ChoiceProps & Children) -> Element` | A labelled choice among `options`, picked from a list under it. |
 | `ui.color` | `(props: ColorProps & Children) -> Element` | A labelled colour: a swatch that opens red, green and blue sliders. |
 | `ui.dialog` | `(props: DialogProps & Children) -> Element` | A modal card centred over a dim backdrop; its children are its body. |
-| `ui.divider` | `(props: DividerProps & Children) -> Element` | A horizontal rule between groups. |
+| `ui.divider` | `(props: DividerProps & Children) -> Element` | A rule between groups: horizontal, or with `vertical` a line between |
 | `ui.hint` | `(props: HintProps & Children) -> Element` | A short instruction in a bubble, as a mode's tools show. |
 | `ui.item` | `(props: ItemProps & Children) -> Element` | One selectable row of a list or tree. Set `key` for its identity. |
 | `ui.label` | `(props: LabelProps & Children) -> Element` | Plain text, with an optional icon before it. The Mac key symbols ⌘ and |
@@ -63,6 +63,10 @@ Definitions for editors: [`types/ui.d.luau`](../../types/ui.d.luau).
 | `UiCtx.settings` | `any` | The Settings dialog while it is open (the editor's own): its page, the project's name and folder, and the installed plugins. |
 | `UiCtx.header` | `any` | The title bar (the editor's own): the project title, its menus and the people editing. |
 | `UiCtx.footer` | `{ hint: string, brush: string, status: string }` | The status bar (the editor's own): the camera hint, the brush being drawn and the latest status. |
+| `UiCtx.viewbar` | `any` | The bar over the viewport (the editor's own): the mode and its choices, snapping and shading. |
+| `UiCtx.tools` | `any` | The tool strips (the editor's own): the object tools and the chosen tool's options. |
+| `UiCtx.people` | `any` | Under the Inspector (the editor's own): the people editing and their suggested edits. |
+| `UiCtx.tabs` | `{ tab: string }` | The sidebar's tab row (the editor's own): the open tab. |
 | `UiCtx.flags` | `{[string]: boolean}` | The UI's own flags that are on (`toggle:<flag>` flips one): a group that is open. |
 | `UiCtx.setting` | `(bind: string) -> Element` | The usual control of a tool setting, by bind (`<tool>.<param>`). |
 
@@ -84,7 +88,7 @@ Definitions for editors: [`types/ui.d.luau`](../../types/ui.d.luau).
 | `ChoiceProps` | from the JSON schema | A labelled choice among `options`, picked from a list under it. See `describe_op`. |
 | `ColorProps` | from the JSON schema | A labelled colour: a swatch that opens red, green and blue sliders. See `describe_op`. |
 | `DialogProps` | from the JSON schema | A modal card centred over a dim backdrop; its children are its body. See `describe_op`. |
-| `DividerProps` | from the JSON schema | A horizontal rule between groups. See `describe_op`. |
+| `DividerProps` | from the JSON schema | A rule between groups: horizontal, or with `vertical` a line between See `describe_op`. |
 | `HintProps` | from the JSON schema | A short instruction in a bubble, as a mode's tools show. See `describe_op`. |
 | `ItemProps` | from the JSON schema | One selectable row of a list or tree. Set `key` for its identity. See `describe_op`. |
 | `LabelProps` | from the JSON schema | Plain text, with an optional icon before it. The Mac key symbols ⌘ and See `describe_op`. |
@@ -170,9 +174,11 @@ A modal card centred over a dim backdrop; its children are its body. Clicking th
 
 ### `divider`
 
-A horizontal rule between groups.
+A rule between groups: horizontal, or with `vertical` a line between the items of a row.
 
-`{[string]: any}`
+| Field | Type | |
+| --- | --- | --- |
+| `vertical`? | `boolean` |  |
 
 ### `hint`
 

@@ -57,6 +57,7 @@ pub fn events(
     session: Res<Session>,
     network: Option<Res<Network>>,
     mut view: ResMut<View>,
+    mut commands: Commands,
 ) {
     for event in events.read() {
         let result = match event {
@@ -75,8 +76,9 @@ pub fn events(
                         | Action::ToggleOutline(_)
                         | Action::ToggleObject(_))
                 );
-                let done =
-                    action.and_then(|a| run_action(&a, &session, network.as_deref(), &mut view));
+                let done = action.and_then(|a| {
+                    perform(&a, &session, network.as_deref(), &mut view, &mut commands)
+                });
                 if in_place && done.is_ok() {
                     view.redescribe = true;
                 } else {

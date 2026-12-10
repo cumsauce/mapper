@@ -58,6 +58,10 @@ pub const EDITOR_ONLY: &[&str] = &[
     "UiCtx.settings",
     "UiCtx.header",
     "UiCtx.footer",
+    "UiCtx.viewbar",
+    "UiCtx.tools",
+    "UiCtx.people",
+    "UiCtx.tabs",
 ];
 
 #[cfg_attr(not(test), allow(dead_code))] // Read by the reference tests.
@@ -121,6 +125,26 @@ pub const CTX: &[mapper::api::Luau] = &[
         "UiCtx.footer",
         "{ hint: string, brush: string, status: string }",
         "The status bar (the editor's own): the camera hint, the brush being drawn and the latest status.",
+    ),
+    mapper::api::luau(
+        "UiCtx.viewbar",
+        "any",
+        "The bar over the viewport (the editor's own): the mode and its choices, snapping and shading.",
+    ),
+    mapper::api::luau(
+        "UiCtx.tools",
+        "any",
+        "The tool strips (the editor's own): the object tools and the chosen tool's options.",
+    ),
+    mapper::api::luau(
+        "UiCtx.people",
+        "any",
+        "Under the Inspector (the editor's own): the people editing and their suggested edits.",
+    ),
+    mapper::api::luau(
+        "UiCtx.tabs",
+        "{ tab: string }",
+        "The sidebar's tab row (the editor's own): the open tab.",
     ),
     mapper::api::luau(
         "UiCtx.flags",
@@ -290,6 +314,10 @@ pub fn editor() -> &'static Entry {
                 ("settings", include_str!("ui/settings.luau")),
                 ("header", include_str!("ui/header.luau")),
                 ("footer", include_str!("ui/footer.luau")),
+                ("viewbar", include_str!("ui/viewbar.luau")),
+                ("tools", include_str!("ui/tools.luau")),
+                ("people", include_str!("ui/people.luau")),
+                ("tabs", include_str!("ui/tabs.luau")),
             ]
             .map(|(name, source)| (name.to_owned(), source.to_owned()))
             .into(),

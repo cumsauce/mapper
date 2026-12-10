@@ -141,12 +141,9 @@ pub enum Where<'a> {
     Assets,
     /// A menu by name: `file`, `view`.
     Menu(&'a str),
-    /// The editor's own parts no plugin adds to: the Scene outline, the
-    /// Settings dialog, the title bar and the status bar.
-    Scene,
-    Settings,
-    Header,
-    Footer,
+    /// One of the editor's own parts no plugin adds to, by its field in the
+    /// script's table: `scene`, `settings`, `header`, `footer`, ...
+    Editor(&'static str),
 }
 
 /// A loaded sandbox and when its current call began.
@@ -319,10 +316,7 @@ impl UiScript {
             Where::World => "world".hash(&mut hasher),
             Where::Assets => "assets".hash(&mut hasher),
             Where::Menu(menu) => ("menu", menu).hash(&mut hasher),
-            Where::Scene => "scene".hash(&mut hasher),
-            Where::Settings => "settings".hash(&mut hasher),
-            Where::Header => "header".hash(&mut hasher),
-            Where::Footer => "footer".hash(&mut hasher),
+            Where::Editor(name) => ("editor", name).hash(&mut hasher),
         }
         ctx.to_string().hash(&mut hasher);
         serde_json::to_string(settings)
@@ -347,10 +341,7 @@ impl UiScript {
             Where::Inspector(_) => places.get("inspector")?,
             Where::World => places.get("world")?,
             Where::Assets => places.get("assets")?,
-            Where::Scene => places.get("scene")?,
-            Where::Settings => places.get("settings")?,
-            Where::Header => places.get("header")?,
-            Where::Footer => places.get("footer")?,
+            Where::Editor(name) => places.get(name)?,
         };
         let Some(function) = function else {
             return Ok(Ok(Vec::new()));

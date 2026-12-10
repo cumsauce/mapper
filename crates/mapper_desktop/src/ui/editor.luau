@@ -8,6 +8,10 @@ local places: UiScript = {
   settings = require("settings"),
   header = require("header"),
   footer = require("footer"),
+  viewbar = require("viewbar"),
+  tools = require("tools"),
+  people = require("people"),
+  tabs = require("tabs"),
 }
 
 return places

@@ -1,10 +1,15 @@
-//! Where described UI is drawn and how it is redrawn. Each tree sits under
-//! its own root, marked with its owner ([`PluginRoot`]) and its spot
-//! ([`RootPlace`]): a place plugins share, or one of the editor's own. Any
-//! change a panel shows sets `View::redescribe`, and [`redescribe`] then
-//! describes every drawn tree again in place. A script whose inputs did not
-//! change is not run again (`UiScript::place`), and slopkit touches only
-//! what differs, so describing everything stays cheap.
+//! Where described UI is drawn and how it is redrawn. The window is built
+//! once; every part of it that shows anything is a holder ([`Slot`]) for a
+//! place: one plugins share, or one of the editor's own. Its children are
+//! the place's trees, each under a root marked with its owner
+//! ([`PluginRoot`]) and which of its trees it is ([`RootPlace`]).
+//!
+//! Any change a panel shows sets `View::redescribe`, and [`redescribe`] then
+//! describes every shown place again. Trees that line up with the drawn
+//! ones are swapped in place, and slopkit touches only what differs; a place
+//! whose trees came or went is drawn again in its holder alone. A script
+//! whose inputs did not change is not run again (`UiScript::place`), so
+//! describing everything stays cheap, and nothing is ever rebuilt whole.
 use super::plugin_ui::Where;
 use super::plugin_view::{Facts, PluginRoot, described, editor, entries};
 use super::*;
@@ -19,6 +24,30 @@ pub enum EditorPlace {
     Settings,
     Header,
     Footer,
+    /// The bar over the viewport: mode, snapping and shading.
+    Viewbar,
+    /// The tool strips at the viewport's left edge.
+    Tools,
+    /// The people editing and their suggestions, under the Inspector.
+    People,
+    /// The sidebar's tab row.
+    Tabs,
+}
+
+impl EditorPlace {
+    /// Its field in the editor script's table and in `ctx`.
+    pub fn name(self) -> &'static str {
+        match self {
+            EditorPlace::Scene => "scene",
+            EditorPlace::Settings => "settings",
+            EditorPlace::Header => "header",
+            EditorPlace::Footer => "footer",
+            EditorPlace::Viewbar => "viewbar",
+            EditorPlace::Tools => "tools",
+            EditorPlace::People => "people",
+            EditorPlace::Tabs => "tabs",
+        }
+    }
 }
 
 /// Where a tree is drawn: a place plugins share, or one of the editor's.
@@ -28,10 +57,18 @@ pub enum Spot {
     Editor(EditorPlace),
 }
 
-/// Where a drawn tree came from: its spot, and which of the trees its
-/// owner put there.
+/// Which of the trees its owner put in a place a drawn tree is.
 #[derive(Component)]
-pub struct RootPlace(pub(super) Spot, pub(super) usize);
+pub struct RootPlace(pub(super) usize);
+
+/// A node that holds a place's trees (and the rules between owners), and
+/// nothing else.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct Slot(pub Spot);
+
+/// A holder shown only while its sidebar tab is open.
+#[derive(Component, Clone, Copy)]
+pub(super) struct TabBody(pub(super) SidebarTab);
 
 /// The data one of the editor's places is described from: its `ctx` field.
 pub fn editor_data(
@@ -49,54 +86,33 @@ pub fn editor_data(
             .unwrap_or_default(),
         EditorPlace::Header => super::header_ui::model(view, workspace, network),
         EditorPlace::Footer => super::footer_ui::model(view, workspace),
+        EditorPlace::Viewbar => super::tools_ui::viewbar(view),
+        EditorPlace::Tools => super::tools_ui::tools(view, workspace),
+        EditorPlace::People => super::people_ui::model(view, workspace, network),
+        EditorPlace::Tabs => super::outline::tabs(view),
     }
 }
 
 /// What the editor's script puts in one of its own places, from that
 /// place's data alone: the outline lists every object, and handing that to
-/// the title bar too would make every redraw pay for it.
+/// the title bar too would make every redraw pay for it. A place with no
+/// data (Settings while closed) is empty.
 pub fn described_editor(at: EditorPlace, data: &serde_json::Value) -> Vec<Element> {
     let entry = editor();
     let Some(script) = &entry.ui else {
         return Vec::new();
     };
-    let (at, key) = match at {
-        EditorPlace::Scene => (Where::Scene, "scene"),
-        EditorPlace::Settings => (Where::Settings, "settings"),
-        EditorPlace::Header => (Where::Header, "header"),
-        EditorPlace::Footer => (Where::Footer, "footer"),
-    };
+    if data.is_null() {
+        return Vec::new();
+    }
+    let key = at.name();
     let ctx = serde_json::json!({ "plugin": entry.plugin, key: data });
-    match script.place(at, &ctx, &BTreeMap::new()) {
+    match script.place(Where::Editor(key), &ctx, &BTreeMap::new()) {
         Ok(made) => made,
         Err(error) => vec![Element::of(props::Note {
             text: format!("editor: {error}"),
         })],
     }
-}
-
-/// Draw one of the editor's own places from its data ([`editor_data`]),
-/// each tree under its own root.
-pub fn spawn_editor(parent: &mut ChildSpawnerCommands, at: EditorPlace, data: &serde_json::Value) {
-    for (index, element) in described_editor(at, data).into_iter().enumerate() {
-        parent.spawn((
-            PluginRoot("editor".into()),
-            RootPlace(Spot::Editor(at), index),
-            ElementRoot(element),
-        ));
-    }
-}
-
-/// Draw what the editor and every plugin put in a place, each tree under its
-/// own root.
-pub fn spawn(
-    parent: &mut ChildSpawnerCommands,
-    view: &View,
-    facts: &Facts,
-    place: Place,
-    entity: Option<&MapEntity>,
-) {
-    spawn_made(parent, place, made(view, facts, place, entity));
 }
 
 /// Each plugin's trees for `place`, in drawing order.
@@ -114,39 +130,48 @@ pub fn made(
         .collect()
 }
 
-/// Draws trees `made` gave, a rule between owners in a panel.
-pub fn spawn_made(
-    parent: &mut ChildSpawnerCommands,
-    place: Place,
-    made: Vec<(String, Vec<Element>)>,
-) {
+/// Whether a spot is a panel, where a rule sets owners apart.
+fn ruled(spot: Spot) -> bool {
+    matches!(
+        spot,
+        Spot::Shared(Place::World | Place::Inspector | Place::Assets)
+    )
+}
+
+/// Draws trees `made` gave under `parent`.
+fn spawn_made(parent: &mut ChildSpawnerCommands, spot: Spot, made: Vec<(String, Vec<Element>)>) {
     let mut drawn = false;
     for (plugin, trees) in made {
-        // In a panel, a rule sets each owner's sections apart.
-        if drawn
-            && !trees.is_empty()
-            && matches!(place, Place::World | Place::Inspector | Place::Assets)
-        {
+        if ruled(spot) && drawn && !trees.is_empty() {
             parent.spawn(ds::divider(false));
         }
         drawn |= !trees.is_empty();
         for (index, element) in trees.into_iter().enumerate() {
             parent.spawn((
                 PluginRoot(plugin.clone()),
-                RootPlace(Spot::Shared(place), index),
+                RootPlace(index),
                 ElementRoot(element),
             ));
         }
     }
 }
 
-/// Describe every drawn tree again where it is, so a drag goes on and only
-/// what changed is touched. When trees came or went, the window is rebuilt,
-/// the sidebar with it.
+/// Describe every shown place again. Trees that line up with the drawn ones
+/// are swapped in place, so a drag goes on and only what changed is
+/// touched; a place whose trees came or went is drawn again in its holder.
+#[allow(clippy::type_complexity)]
 pub fn redescribe(
+    mut commands: Commands,
     mut view: ResMut<View>,
     session: Res<Session>,
     network: Option<Res<Network>>,
+    mut slots: Query<(
+        Entity,
+        &Slot,
+        Option<&Children>,
+        Option<&TabBody>,
+        &mut Node,
+    )>,
     mut roots: Query<(&PluginRoot, &RootPlace, &mut ElementRoot)>,
 ) {
     if !view.redescribe {
@@ -158,53 +183,76 @@ pub fn redescribe(
     };
     let project = &workspace.editor.project;
     let network = network.as_deref();
+    // The Inspector shows one object; several selected show their count.
     let selected = view
         .selected
         .as_ref()
-        .and_then(|id| project.entities.get(id));
-    // What shared places are described from, made once and only if one is drawn.
+        .and_then(|id| project.entities.get(id))
+        .filter(|_| selection::chosen(&view).len() <= 1);
+    // What shared places are described from, made once and only if one is shown.
     let mut facts = None;
-    let mut made: BTreeMap<(String, Spot), Vec<Element>> = BTreeMap::new();
-    for (PluginRoot(owner), RootPlace(spot, _), _) in &roots {
-        if made.contains_key(&(owner.clone(), *spot)) {
-            continue;
+    for (slot, Slot(spot), children, tab, mut node) in &mut slots {
+        if let Some(TabBody(tab)) = tab {
+            let shown = *tab == view.tab;
+            let display = if shown { Display::Flex } else { Display::None };
+            if node.display != display {
+                node.display = display;
+            }
+            if !shown {
+                continue;
+            }
         }
-        let Some(entry) = entries(&view).find(|e| &e.plugin == owner) else {
-            continue;
-        };
-        let trees = match spot {
+        let made = match spot {
             Spot::Shared(place) => {
                 let facts = facts.get_or_insert_with(|| {
                     let host = network.is_none_or(|n| n.0.is_host());
                     Facts::of(project, workspace.root().ok(), &view, host)
                 });
-                described(&view, entry, *place, selected, facts)
+                made(&view, facts, *place, selected)
             }
             Spot::Editor(at) => {
-                described_editor(*at, &editor_data(*at, &workspace, &view, network))
+                let data = editor_data(*at, &workspace, &view, network);
+                vec![("editor".to_owned(), described_editor(*at, &data))]
             }
         };
-        made.insert((owner.clone(), *spot), trees);
-    }
-    let mut changed_shape = made.iter().any(|((owner, spot), trees)| {
-        let drawn = roots
+        // The drawn roots in order; the same owners, counts and rules swap
+        // in place.
+        let children: Vec<Entity> = children.into_iter().flatten().copied().collect();
+        let drawn: Vec<Entity> = children
             .iter()
-            .filter(|(o, p, _)| &o.0 == owner && p.0 == *spot)
-            .count();
-        drawn != trees.len()
-    });
-    for (PluginRoot(owner), RootPlace(spot, index), mut root) in &mut roots {
-        match made
-            .get(&(owner.clone(), *spot))
-            .and_then(|t| t.get(*index))
-        {
-            Some(tree) if root.0 != *tree => root.0 = tree.clone(),
-            Some(_) => {}
-            None => changed_shape = true,
+            .copied()
+            .filter(|child| roots.contains(*child))
+            .collect();
+        let drawn_shape: Vec<(String, usize)> = drawn
+            .iter()
+            .filter_map(|e| roots.get(*e).ok())
+            .map(|(PluginRoot(owner), RootPlace(index), _)| (owner.clone(), *index))
+            .collect();
+        let shape: Vec<(String, usize)> = made
+            .iter()
+            .flat_map(|(owner, trees)| (0..trees.len()).map(move |i| (owner.clone(), i)))
+            .collect();
+        let owners = made.iter().filter(|(_, trees)| !trees.is_empty()).count();
+        let rules = if ruled(*spot) {
+            owners.saturating_sub(1)
+        } else {
+            0
+        };
+        if drawn_shape == shape && children.len() == drawn.len() + rules {
+            let trees = made.into_iter().flat_map(|(_, trees)| trees);
+            for (entity, tree) in drawn.iter().zip(trees) {
+                if let Ok((_, _, mut root)) = roots.get_mut(*entity)
+                    && root.0 != tree
+                {
+                    root.0 = tree;
+                }
+            }
+            continue;
         }
-    }
-    if changed_shape {
-        view.sidebar_epoch += 1;
-        view.ui_generation = None;
+        let spot = *spot;
+        commands
+            .entity(slot)
+            .despawn_children()
+            .with_children(|parent| spawn_made(parent, spot, made));
     }
 }

@@ -1,44 +1,13 @@
 //! The sidebar: its tab row, the Scene outline, Assets and World tabs, and
 //! what a row dropped on a group does.
 
+use super::described::{EditorPlace, Slot, Spot, TabBody};
 use super::*;
-use slopkit::element::{ButtonVariant, Element, ElementRoot, props};
+use mapper::plugin::Place;
 
-/// What the sidebar holds: it is made anew only when this changes. What
-/// its panels show (objects, selection, folds, searches, settings) is
-/// described again in place instead (`View::redescribe`), and a change in
-/// which trees there are bumps `View::sidebar_epoch`.
-#[derive(Clone, PartialEq)]
-pub(super) struct SidebarKey {
-    tab: SidebarTab,
-    plugins: Vec<(String, usize)>,
-    epoch: u64,
-}
-
-impl SidebarKey {
-    pub(super) fn of(view: &View) -> Self {
-        Self {
-            tab: view.tab,
-            plugins: view
-                .plugin_tools
-                .iter()
-                .map(|e| (e.plugin.clone(), e.tools.len()))
-                .collect(),
-            epoch: view.sidebar_epoch,
-        }
-    }
-}
-
-/// The sidebar: the Scene, Assets and World tabs. The tab row and the Scene
-/// outline (`ui/scene.luau`, see `scene_ui.rs`) are described UI.
-pub(super) fn spawn_sidebar(
-    parent: &mut ChildSpawnerCommands,
-    theme: &Theme,
-    view: &View,
-    project: &mapper::Project,
-    root: Option<&Path>,
-) {
-    let facts = plugin_view::Facts::of(project, root, view, true);
+/// The sidebar: holders for the tab row and each tab's body, filled and
+/// redrawn by `described::redescribe`; a body shows while its tab is open.
+pub(super) fn spawn_sidebar(parent: &mut ChildSpawnerCommands, theme: &Theme, view: &View) {
     parent
         .spawn((
             Node {
@@ -60,43 +29,37 @@ pub(super) fn spawn_sidebar(
             ScrollPosition(Vec2::new(0., view.sidebar_scroll)),
         ))
         .with_children(|outline| {
-            outline.spawn((
-                plugin_view::PluginRoot("editor".into()),
-                ElementRoot(tabs(view)),
-            ));
-            match view.tab {
-                SidebarTab::Scene => described::spawn_editor(
-                    outline,
-                    described::EditorPlace::Scene,
-                    &super::scene_ui::model(view, project),
-                ),
-                SidebarTab::Assets => {
-                    plugins::sections(outline, view, &facts, mapper::plugin::Place::Assets, None)
-                }
-                SidebarTab::World => {
-                    plugins::sections(outline, view, &facts, mapper::plugin::Place::World, None)
-                }
+            outline.spawn((column(), Slot(Spot::Editor(EditorPlace::Tabs))));
+            for (tab, spot) in [
+                (SidebarTab::Scene, Spot::Editor(EditorPlace::Scene)),
+                (SidebarTab::Assets, Spot::Shared(Place::Assets)),
+                (SidebarTab::World, Spot::Shared(Place::World)),
+            ] {
+                outline.spawn((
+                    Node {
+                        row_gap: px(theme.gap),
+                        display: if view.tab == tab {
+                            Display::Flex
+                        } else {
+                            Display::None
+                        },
+                        ..column()
+                    },
+                    Slot(spot),
+                    TabBody(tab),
+                ));
             }
         });
 }
 
-/// The sidebar's tab row; a tab sends `editor:tab:<tab>`. It is drawn again
-/// with the sidebar when the tab changes.
-fn tabs(view: &View) -> Element {
-    let tab = |label: &str, name: &str, which: SidebarTab| {
-        Element::of(props::Button {
-            label: label.into(),
-            action: format!("editor:tab:{name}"),
-            on: view.tab == which,
-            variant: ButtonVariant::Tab,
-            ..default()
-        })
+/// The tab row's data: `{ tab }`, the open tab's name.
+pub(super) fn tabs(view: &View) -> serde_json::Value {
+    let tab = match view.tab {
+        SidebarTab::Scene => "scene",
+        SidebarTab::Assets => "assets",
+        SidebarTab::World => "world",
     };
-    Element::of(props::Row {}).children([
-        tab("Scene", "scene", SidebarTab::Scene),
-        tab("Assets", "assets", SidebarTab::Assets),
-        tab("World", "world", SidebarTab::World),
-    ])
+    serde_json::json!({ "tab": tab })
 }
 
 /// The sidebar panel, which scrolls under the mouse wheel.

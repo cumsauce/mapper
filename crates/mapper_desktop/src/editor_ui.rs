@@ -130,7 +130,11 @@ fn components(entity: &MapEntity, definitions: Option<&mapper::definitions::Defi
 
 /// The editor's action for `editor:<name>`.
 pub fn action(name: &str) -> Result<Action, String> {
-    if let Some(action) = super::scene_ui::action(name).or_else(|| super::header_ui::action(name)) {
+    if let Some(action) = super::scene_ui::action(name)
+        .or_else(|| super::header_ui::action(name))
+        .or_else(|| super::tools_ui::action(name))
+        .or_else(|| super::people_ui::action(name))
+    {
         return Ok(action);
     }
     if let Some(todo) = super::settings::action(name) {
