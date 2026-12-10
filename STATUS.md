@@ -68,8 +68,27 @@ are gone. slopkit gained a `vector` kind. `Place::Assets` lets plugins add
 sections to the Assets tab. ⌘S/⌘O and described-UI actions now run on the
 main thread: a native file dialog from a worker thread deadlocked on macOS.
 Checked by unit tests and `luau-lsp`; seen in a dev build: the Inspector
-for a brush. Open: the Settings pages and the Scene outline stay in Rust;
-they need selectable list and tree widgets in slopkit first.
+for a brush.
+
+Step 5 (December 9): the rest of the window is described UI. The Scene
+outline (`ui/scene.luau`, data in `scene_ui.rs`), the Settings dialog
+(`ui/settings.luau`; `dialog.rs` is gone), the title bar (`ui/header.luau`,
+`header_ui.rs`) and the status bar (`ui/footer.luau`, `footer_ui.rs`) are
+editor-only places (`Where::Scene|Settings|Header|Footer`, each script given
+only its own `ctx` field). slopkit gained `label`, `spacer`, `list`, `item`
+(fold, check, end button, drag and drop), `dialog` and `ElementEvent::Drop`.
+Redrawing is one path: a change sets `View::redescribe`, every drawn tree is
+described again in place, `UiScript::place` keeps results by script, place
+and inputs (a script runs only when they changed) and keeps each script's
+sandbox loaded; selection, folds, visibility and edits no longer rebuild the
+window (`SidebarKey` is only tab, plugins and an epoch bumped when trees come
+or go). Measured on hilly-city, selecting from the outline: about 9 ms
+release (was a full rebuild of 60-75 ms in debug; probe
+`time_selecting_from_the_outline_on_hilly_city`). Checked by unit tests
+(slopkit 34, desktop 37), `luau-lsp`; not yet seen in a window. Lost against
+the Rust versions: menu shortcuts and check marks, avatar colours, key
+symbols drawn as icons in the status line, the 32 px plugin icon beside a
+selected plugin's name; dialog pages sit in a left column.
 
 Workspace split: the `mapper` binary is `crates/mapper_app`, the editor
 window `crates/mapper_desktop` (with the bridge), and collaboration

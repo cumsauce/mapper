@@ -28,15 +28,17 @@ pub(super) fn rebuild_ui(
         view.tool = ObjectTool::Transform;
     }
     // Keep the sidebar when nothing it shows changed; it is the costly part.
-    let key = SidebarKey::of(&view, workspace.generation);
+    let key = SidebarKey::of(&view);
     let kept_sidebar = sidebars
         .single()
         .ok()
-        // The Assets tab lists files on disk, which change behind our back.
-        .filter(|_| key.tab != SidebarTab::Assets && sidebar_key.as_ref() == Some(&key));
+        .filter(|_| sidebar_key.as_ref() == Some(&key));
     *sidebar_key = Some(key);
     if let Some(sidebar) = kept_sidebar {
         commands.entity(sidebar).remove::<ChildOf>();
+        // What it shows may have changed (an edit, files on disk): its
+        // trees are described again where they are.
+        view.redescribe = true;
     }
     for entity in &existing {
         commands.entity(entity).despawn();
@@ -66,12 +68,17 @@ pub(super) fn rebuild_ui(
             );
             footer(root, &theme, &view, &workspace);
             if let Some(state) = &view.settings {
-                settings::spawn(root, state);
+                let facts = plugin_view::Facts {
+                    settings: settings::model(state),
+                    ..default()
+                };
+                plugin_view::spawn_editor(root, &facts, plugin_view::EditorPlace::Settings);
             }
         });
 }
 
-/// The title bar: icon, project title, menus, tools and people.
+/// The title bar: the app icon, then the editor script's bar (`ui/header.luau`:
+/// menus, project title, people). The window drags by the bar's empty space.
 fn header(
     root: &mut ChildSpawnerCommands,
     theme: &Theme,
@@ -79,6 +86,10 @@ fn header(
     workspace: &mapper::workspace::Workspace,
     icon: Option<&MapperIcon>,
 ) {
+    let facts = plugin_view::Facts {
+        header: super::header_ui::model(view, workspace, None),
+        ..default()
+    };
     root.spawn((
         Node {
             min_height: px(HEADER),
@@ -95,6 +106,21 @@ fn header(
         BackgroundColor(ds::BG),
     ))
     .with_children(|top| {
+        // Behind everything else: a press that reaches it drags the window.
+        top.spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                left: px(0),
+                right: px(0),
+                top: px(0),
+                bottom: px(0),
+                ..default()
+            },
+            BackgroundColor(Color::NONE),
+            Pickable::default(),
+            Hovered::default(),
+            TitlebarDragRegion,
+        ));
         if let Some(icon) = &icon {
             top.spawn((
                 Node {
@@ -107,108 +133,21 @@ fn header(
                 Pickable::IGNORE,
             ));
         }
-        text(top, "Mapper", 16., theme.fg);
-        for (label, menu) in [
-            ("File", DesktopMenu::File),
-            ("View", DesktopMenu::View),
-            ("Settings", DesktopMenu::Settings),
-        ] {
-            title_menu(top, &theme, &view, label, menu);
-        }
-        top.spawn(ds::divider(true));
-        // The project this map belongs to, when it has a name.
-        if let Some(name) = workspace
-            .root()
-            .ok()
-            .and_then(|folder| mapper::plugin::project(folder).ok())
-            .map(|(_, settings)| settings.name)
-            .filter(|name| !name.is_empty())
-        {
-            text(top, format!("{name} ›"), 13., theme.dim);
-        }
-        top.spawn((
-            ProjectTitle,
-            SharedText,
-            Text::new(project_title(&workspace)),
-            TextFont {
-                font_size: FontSize::Px(14.),
-                ..default()
-            },
-            TextColor(theme.fg),
-        ));
-        if let Some(filename) = workspace.path.as_deref().and_then(Path::file_name) {
-            text(
-                top,
-                format!("/ {}", filename.to_string_lossy()),
-                13.,
-                theme.dim,
-            );
-        }
+        // The script's two rows, apart; the space between lets presses
+        // through to the drag region.
         top.spawn((
             Node {
                 flex_grow: 1.,
-                align_self: AlignSelf::Stretch,
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::SpaceBetween,
+                column_gap: px(theme.gap),
                 ..default()
             },
-            BackgroundColor(Color::NONE),
-            Pickable::default(),
-            Hovered::default(),
-            TitlebarDragRegion,
-        ));
-        if view.show_presence {
-            for participant in view
-                .participants
-                .iter()
-                .take(if view.show_all_participants {
-                    usize::MAX
-                } else {
-                    3
-                })
-            {
-                let initials: String = participant
-                    .name
-                    .split_whitespace()
-                    .take(2)
-                    .filter_map(|word| word.chars().next())
-                    .collect();
-                let palette = [
-                    Color::srgb(0.36, 0.43, 0.67),
-                    Color::srgb(0.48, 0.37, 0.56),
-                    Color::srgb(0.30, 0.52, 0.46),
-                    Color::srgb(0.62, 0.43, 0.33),
-                    Color::srgb(0.43, 0.45, 0.32),
-                ];
-                let seed = participant
-                    .id
-                    .bytes()
-                    .fold(0_u32, |n, b| n.wrapping_mul(31).wrapping_add(u32::from(b)));
-                top.spawn((
-                    Button,
-                    Hovered::default(),
-                    Action::Follow(participant.id.clone()),
-                    Node {
-                        min_width: px(30),
-                        min_height: px(30),
-                        justify_content: JustifyContent::Center,
-                        align_items: AlignItems::Center,
-                        border_radius: BorderRadius::all(px(6)),
-                        ..default()
-                    },
-                    BackgroundColor(palette[seed as usize % palette.len()]),
-                ))
-                .observe(activate)
-                .with_children(|avatar| text(avatar, initials.to_uppercase(), 12., theme.fg));
-            }
-            if view.participants.len() > 3 {
-                button(
-                    top,
-                    &theme,
-                    &format!("+{}", view.participants.len() - 3),
-                    Action::MoreParticipants,
-                    view.show_all_participants,
-                );
-            }
-        }
+            Pickable::IGNORE,
+        ))
+        .with_children(|bar| {
+            plugin_view::spawn_editor(bar, &facts, plugin_view::EditorPlace::Header);
+        });
     });
 }
 
@@ -466,7 +405,11 @@ fn footer(
     view: &View,
     workspace: &mapper::workspace::Workspace,
 ) {
-    let project = &workspace.editor.project;
+    // The bar reads only its own facts.
+    let facts = super::plugin_view::Facts {
+        footer: super::footer_ui::model(view, workspace),
+        ..default()
+    };
     root.spawn((
         Node {
             height: px(28),
@@ -478,43 +421,7 @@ fn footer(
         BackgroundColor(theme.panel),
     ))
     .with_children(|foot| {
-        text(
-            foot,
-            match view.camera_mode {
-                CameraMode::Perspective => {
-                    "Right-drag to look · A/D and Q/E to pan · W/S or scroll to fly"
-                }
-                CameraMode::Orthographic => {
-                    "Right-drag to look · A/D and Q/E to pan · W/S or scroll to zoom"
-                }
-            },
-            12.,
-            theme.dim,
-        );
-        foot.spawn(Node {
-            flex_grow: 1.,
-            ..default()
-        });
-        foot.spawn((
-            BrushDimensionsLabel,
-            Text::default(),
-            TextFont {
-                font_size: FontSize::Px(12.),
-                ..default()
-            },
-            TextColor(theme.accent),
-        ));
-        let status = if view.status.is_empty() {
-            workspace
-                .latest_activity
-                .as_ref()
-                .filter(|item| view.show_presence && item.author != "You")
-                .map(|item| format!("{} · {}", item.author, item.description))
-                .unwrap_or_else(|| format!("{} objects", project.entities.len()))
-        } else {
-            view.status.clone()
-        };
-        shortcut_text(foot, &status, 12., theme.fg);
+        super::plugin_view::spawn_editor(foot, &facts, super::plugin_view::EditorPlace::Footer);
     });
 }
 

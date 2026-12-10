@@ -132,14 +132,9 @@ pub(super) fn extrusion_height(pointer_delta: Vec2, projected_normal: Vec2, snap
     }
 }
 
-pub(super) fn update_brush_dimensions(
-    view: Res<View>,
-    mut labels: Query<&mut Text, With<BrushDimensionsLabel>>,
-) {
-    let Ok(mut label) = labels.single_mut() else {
-        return;
-    };
-    let next = view.brush.as_ref().map_or_else(String::new, |draft| {
+/// The brush draft's dimensions line for the status bar, or "" with no draft.
+pub(super) fn brush_text(view: &View) -> String {
+    view.brush.as_ref().map_or_else(String::new, |draft| {
         let dimensions = draft.dimensions();
         let operation = if draft.cuts() { "Cut" } else { "Add" };
         let measurement = if draft.extrusion_anchor.is_some() {
@@ -156,9 +151,15 @@ pub(super) fn update_brush_dimensions(
         } else {
             format!("{measurement} · {} ↵", draft.numeric)
         }
-    });
-    if label.0 != next {
-        label.0 = next;
+    })
+}
+
+/// Redraws the footer when the brush's dimensions line changes.
+pub(super) fn update_brush_dimensions(mut view: ResMut<View>, mut shown: Local<String>) {
+    let next = brush_text(&view);
+    if *shown != next {
+        *shown = next;
+        view.redescribe = true;
     }
 }
 

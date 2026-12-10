@@ -130,6 +130,12 @@ fn components(entity: &MapEntity, definitions: Option<&mapper::definitions::Defi
 
 /// The editor's action for `editor:<name>`.
 pub fn action(name: &str) -> Result<Action, String> {
+    if let Some(action) = super::scene_ui::action(name).or_else(|| super::header_ui::action(name)) {
+        return Ok(action);
+    }
+    if let Some(todo) = super::settings::action(name) {
+        return Ok(Action::Settings(todo));
+    }
     if let Some(file) = name.strip_prefix("place:") {
         return Ok(Action::PlaceAsset(file.into()));
     }
@@ -156,6 +162,9 @@ pub fn change(
     value: &Value,
 ) -> Option<Result<(), String>> {
     let (head, rest) = bind.split_once('.')?;
+    if let Some(done) = super::settings::change(view, bind, value) {
+        return Some(done);
+    }
     if bind == "assets.search" {
         view.asset_search = value.as_str().unwrap_or_default().to_owned();
         view.ui_generation = None;

@@ -13,8 +13,10 @@
 //! ```
 //!
 //! The editor calls a place's function when it redraws, never per frame, in
-//! a fresh sandbox with a small time and memory budget. What it returns is
-//! plain data; the editor draws it and turns its actions into edits.
+//! a sandbox with a small time and memory budget. The sandbox is loaded once
+//! per script and kept, since redrawing on every selection must be quick, so
+//! a script should keep no state of its own between calls. What it returns
+//! is plain data; the editor draws it and turns its actions into edits.
 use mapper::api::{Luau, Sandbox, Shape, luau, shape};
 use mapper::plugin;
 use mlua::{Function, Lua, LuaSerdeExt, Table, Value, VmState, serde::SerializeOptions};
@@ -139,6 +141,20 @@ pub enum Where<'a> {
     Assets,
     /// A menu by name: `file`, `view`.
     Menu(&'a str),
+    /// The editor's own parts no plugin adds to: the Scene outline, the
+    /// Settings dialog, the title bar and the status bar.
+    Scene,
+    Settings,
+    Header,
+    Footer,
+}
+
+/// A loaded sandbox and when its current call began.
+#[derive(Clone)]
+struct Loaded {
+    lua: Lua,
+    places: Table,
+    started: std::sync::Arc<std::sync::Mutex<Instant>>,
 }
 
 #[derive(Clone, Debug)]
@@ -156,13 +172,52 @@ fn give(lua: &Lua, value: &impl serde::Serialize) -> mlua::Result<Value> {
 }
 
 impl UiScript {
-    /// A sandbox with `ui` and `require`, and the table the script returns.
+    /// The script's sandbox, loaded once per thread and kept, with its time
+    /// budget started again.
     fn load(&self) -> mlua::Result<(Lua, Table)> {
+        use std::hash::{Hash, Hasher};
+        thread_local! {
+            static LOADED: std::cell::RefCell<std::collections::HashMap<u64, Loaded>> =
+                Default::default();
+        }
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        (&self.source, &self.modules).hash(&mut hasher);
+        let key = hasher.finish();
+        if let Some(loaded) = LOADED.with_borrow(|all| all.get(&key).cloned()) {
+            if let Ok(mut started) = loaded.started.lock() {
+                *started = Instant::now();
+            }
+            return Ok((loaded.lua, loaded.places));
+        }
+        let started = std::sync::Arc::new(std::sync::Mutex::new(Instant::now()));
+        let (lua, places) = self.fresh(started.clone())?;
+        LOADED.with_borrow_mut(|all| {
+            // Scripts change as plugins are edited; keep only recent ones.
+            if all.len() >= 32 {
+                all.clear();
+            }
+            all.insert(
+                key,
+                Loaded {
+                    lua: lua.clone(),
+                    places: places.clone(),
+                    started,
+                },
+            );
+        });
+        Ok((lua, places))
+    }
+
+    /// A new sandbox with `ui` and `require`, and the table the script returns.
+    fn fresh(
+        &self,
+        started: std::sync::Arc<std::sync::Mutex<Instant>>,
+    ) -> mlua::Result<(Lua, Table)> {
         let lua = Lua::new();
         lua.set_memory_limit(MEMORY)?;
-        let started = Instant::now();
         lua.set_interrupt(move |_| {
-            if started.elapsed() > TIME {
+            let elapsed = started.lock().map_or(Duration::ZERO, |s| s.elapsed());
+            if elapsed > TIME {
                 Err(mlua::Error::runtime("the ui script ran for too long"))
             } else {
                 Ok(VmState::Continue)
@@ -223,7 +278,57 @@ impl UiScript {
         ctx: &serde_json::Value,
         settings: &BTreeMap<String, Element>,
     ) -> Result<Vec<Element>, String> {
-        self.run(at, ctx, settings).map_err(|e| message(&e))?
+        // A script describes from its inputs alone, so the same inputs give
+        // the same trees: those are kept, and panels can be described again
+        // on any change while only the ones whose inputs changed run.
+        thread_local! {
+            static MADE: std::cell::RefCell<std::collections::HashMap<u64, Vec<Element>>> =
+                Default::default();
+        }
+        let key = self.inputs(&at, ctx, settings);
+        if let Some(made) = MADE.with_borrow(|all| all.get(&key).cloned()) {
+            return Ok(made);
+        }
+        let made = self.run(at, ctx, settings).map_err(|e| message(&e))??;
+        MADE.with_borrow_mut(|all| {
+            if all.len() >= 512 {
+                all.clear();
+            }
+            all.insert(key, made.clone());
+        });
+        // Errors are not kept: running out of time may not happen again.
+        Ok(made)
+    }
+
+    /// What a call depends on: the script, the place and its data.
+    fn inputs(
+        &self,
+        at: &Where,
+        ctx: &serde_json::Value,
+        settings: &BTreeMap<String, Element>,
+    ) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        (&self.source, &self.modules).hash(&mut hasher);
+        match at {
+            Where::Toolbar => "toolbar".hash(&mut hasher),
+            Where::Inspector(entity) => {
+                "inspector".hash(&mut hasher);
+                entity.map(|e| e.to_string()).hash(&mut hasher);
+            }
+            Where::World => "world".hash(&mut hasher),
+            Where::Assets => "assets".hash(&mut hasher),
+            Where::Menu(menu) => ("menu", menu).hash(&mut hasher),
+            Where::Scene => "scene".hash(&mut hasher),
+            Where::Settings => "settings".hash(&mut hasher),
+            Where::Header => "header".hash(&mut hasher),
+            Where::Footer => "footer".hash(&mut hasher),
+        }
+        ctx.to_string().hash(&mut hasher);
+        serde_json::to_string(settings)
+            .unwrap_or_default()
+            .hash(&mut hasher);
+        hasher.finish()
     }
 
     fn run(
@@ -242,6 +347,10 @@ impl UiScript {
             Where::Inspector(_) => places.get("inspector")?,
             Where::World => places.get("world")?,
             Where::Assets => places.get("assets")?,
+            Where::Scene => places.get("scene")?,
+            Where::Settings => places.get("settings")?,
+            Where::Header => places.get("header")?,
+            Where::Footer => places.get("footer")?,
         };
         let Some(function) = function else {
             return Ok(Ok(Vec::new()));

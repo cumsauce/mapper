@@ -82,43 +82,44 @@ fn selecting_an_object_keeps_the_workbench_and_outline_entities() {
     app.insert_resource(Session(std::sync::Arc::new(Mutex::new(workspace))))
         .insert_resource(View::default())
         .insert_resource(Theme::shared())
-        .add_systems(Update, (rebuild_ui, refresh_selection).chain());
+        .add_systems(
+            Update,
+            (rebuild_ui, refresh_selection, plugin_view::redescribe).chain(),
+        );
     app.update();
 
     let world = app.world_mut();
     let mut roots = world.query_filtered::<Entity, With<EditorUi>>();
-    let mut rows = world.query_filtered::<Entity, With<SceneRow>>();
+    let mut rows = scene_roots();
     let mut inspectors = world.query_filtered::<Entity, With<SelectionInspector>>();
-    let (Ok(root), Ok(row), Ok(inspector)) = (
-        roots.single(world),
-        rows.single(world),
-        inspectors.single(world),
-    ) else {
+    let (Ok(root), Ok(row), Ok(inspector)) =
+        (roots.single(world), rows(world), inspectors.single(world))
+    else {
         panic!("workbench entities are missing");
     };
     world.resource_mut::<View>().selected = Some("marker".into());
     app.update();
     let world = app.world();
     assert_eq!(roots.single(world).ok(), Some(root));
-    assert_eq!(rows.single(world).ok(), Some(row));
+    assert_eq!(rows(world).ok(), Some(row));
     assert_eq!(inspectors.single(world).ok(), Some(inspector));
-    assert!(world.get::<ds::Ui>(row).is_some_and(|ui| ui.on));
+    assert!(scene_item(world, row, "e:marker").is_some_and(|i| i.props["selected"] == true));
 
     // Opening a menu rebuilds the chrome but keeps the outline's rows.
     let mut view = app.world_mut().resource_mut::<View>();
-    view.menu = Some(DesktopMenu::File);
+    view.menu = Some(DesktopMenu::Mode);
     view.ui_generation = None;
     app.update();
     let world = app.world_mut();
     assert_ne!(roots.single(world).ok(), Some(root));
-    assert_eq!(rows.single(world).ok(), Some(row));
+    assert_eq!(rows(world).ok(), Some(row));
     let mut sidebars = world.query_filtered::<&ChildOf, With<Sidebar>>();
     assert!(
         sidebars.single(world).is_ok(),
         "the kept sidebar is placed again"
     );
 
-    // An edit changes what the outline shows, so its rows are new.
+    // An edit redraws the outline in place: the same root, the new name.
     if let Ok(mut workspace) = app.world().resource::<Session>().0.lock() {
         let mut renamed = workspace.editor.project.entities["marker"].clone();
         renamed.name = "Renamed".into();
@@ -132,9 +133,12 @@ fn selecting_an_object_keeps_the_workbench_and_outline_entities() {
                 .is_ok()
         );
     }
+    // The kept sidebar asks for its trees to be described again next frame.
+    app.update();
     app.update();
     let world = app.world_mut();
-    assert!(rows.single(world).is_ok_and(|now| now != row));
+    assert_eq!(rows(world).ok(), Some(row));
+    assert!(scene_item(world, row, "e:marker").is_some_and(|i| i.props["label"] == "Renamed"));
 }
 
 #[test]
@@ -158,7 +162,7 @@ fn time_rebuilds_on_hilly_city() {
     app.update();
     let first = t.elapsed();
     let mut times = vec![];
-    for menu in [DesktopMenu::File, DesktopMenu::View, DesktopMenu::File] {
+    for menu in [DesktopMenu::Mode, DesktopMenu::Snap, DesktopMenu::Mode] {
         let mut view = app.world_mut().resource_mut::<View>();
         view.menu = Some(menu);
         view.ui_generation = None;
@@ -393,13 +397,13 @@ fn toggling_linked_visibility_preserves_outline_and_render_entities() {
         .insert_resource(Theme::shared())
         .add_systems(
             Update,
-            (rebuild_scene, rebuild_ui, refresh_visibility).chain(),
+            (rebuild_scene, rebuild_ui, plugin_view::redescribe).chain(),
         );
     app.update();
     let world = app.world_mut();
-    let mut rows = world.query_filtered::<Entity, With<SceneRow>>();
+    let mut rows = scene_roots();
     let mut models = world.query_filtered::<Entity, With<LinkedDraw>>();
-    let (Ok(row), Ok(model)) = (rows.single(world), models.single(world)) else {
+    let (Ok(row), Ok(model)) = (rows(world), models.single(world)) else {
         panic!("missing scene row or linked model placeholder");
     };
     for visibility in [Visibility::Hidden, Visibility::Inherited] {
@@ -415,9 +419,11 @@ fn toggling_linked_visibility_preserves_outline_and_render_entities() {
         );
         app.update();
         let world = app.world();
-        assert_eq!(rows.single(world).ok(), Some(row));
+        assert_eq!(rows(world).ok(), Some(row));
         assert_eq!(models.single(world).ok(), Some(model));
         assert_eq!(world.get::<Visibility>(model), Some(&visibility));
+        let hidden = visibility == Visibility::Hidden;
+        assert!(scene_item(world, row, "e:model").is_some_and(|i| i.props["faint"] == hidden));
     }
 }
 
@@ -823,11 +829,15 @@ fn a_script_names_menus_modes_and_inspector_sections() {
         plugin_tools: vec![entry.clone()],
         ..default()
     };
-    let menu = plugins::menu(&view, "file");
+    let menu = header_ui::menu_items(&view, "file");
     assert_eq!(menu.len(), 1);
     assert_eq!(menu[0].0, "Add a town…");
-    assert!(matches!(&menu[0].1, Action::Plugin(p, t) if p == "city" && t == "town"));
-    assert!(plugins::menu(&view, "view").is_empty());
+    let run = menu[0]
+        .1
+        .strip_prefix("editor:")
+        .and_then(header_ui::action);
+    assert!(matches!(run, Some(Action::Plugin(p, t)) if p == "city" && t == "town"));
+    assert!(header_ui::menu_items(&view, "view").is_empty());
     let marker = MapEntity::new(
         "m",
         "m",
@@ -978,7 +988,7 @@ fn the_houses_example_describes_every_place() {
         &plugin_view::Facts::default(),
     );
     assert!(inspector.is_empty(), "only buildings: {inspector:?}");
-    assert_eq!(plugins::menu(&view, "file")[0].0, "Add a terrace…");
+    assert_eq!(header_ui::menu_items(&view, "file")[0].0, "Add a terrace…");
     assert_eq!(
         plugin_ui::modes(&View {
             plugin_tools: vec![plugin_ui::Entry {
@@ -1067,6 +1077,10 @@ end }}"#,
             sunlit: true,
             inspector: serde_json::json!({ "state": "none" }),
             assets: serde_json::json!({ "search": "", "files": [], "saved": false }),
+            scene: serde_json::json!({}),
+            settings: serde_json::json!({}),
+            header: serde_json::json!({}),
+            footer: serde_json::json!({}),
         },
     );
     let text = made[0].props["text"].as_str().unwrap_or_default();
@@ -1082,6 +1096,8 @@ end }}"#,
         .iter()
         .chain(plugin_view::CTX)
         .map(|i| i.name.to_owned())
+        // The editor's own places get these; a plugin's never do.
+        .filter(|n| !plugin_view::EDITOR_ONLY.contains(&n.as_str()))
         .collect();
     assert_eq!(found, declared, "{text}");
 }
@@ -1103,6 +1119,7 @@ fn world_view(
         sunlit,
         inspector: serde_json::Value::Null,
         assets: serde_json::Value::Null,
+        ..Default::default()
     };
     plugin_view::described(
         &view,
@@ -1347,4 +1364,114 @@ fn a_selected_bind_edits_the_entity_once() {
         editor_ui::change(&session, &mut view, "town.spacing", &serde_json::json!(1)),
         None
     );
+}
+
+/// The editor's Scene outline roots (one, while the Scene tab shows).
+fn scene_roots() -> impl FnMut(&World) -> Result<Entity, String> {
+    |world: &World| {
+        let mut found = world
+            .iter_entities()
+            .filter(|e| {
+                e.get::<plugin_view::RootPlace>().is_some_and(|p| {
+                    p.0 == plugin_view::Spot::Editor(plugin_view::EditorPlace::Scene)
+                })
+            })
+            .map(|e| e.id());
+        match (found.next(), found.next()) {
+            (Some(one), None) => Ok(one),
+            _ => Err("not one Scene root".into()),
+        }
+    }
+}
+
+/// The outline item with `key` under a Scene root.
+fn scene_item(world: &World, root: Entity, key: &str) -> Option<slopkit::element::Element> {
+    fn find(e: &slopkit::element::Element, key: &str) -> Option<slopkit::element::Element> {
+        if e.key.as_deref() == Some(key) {
+            return Some(e.clone());
+        }
+        e.children.iter().find_map(|c| find(c, key))
+    }
+    find(&world.get::<slopkit::element::ElementRoot>(root)?.0, key)
+}
+
+#[test]
+#[ignore = "timing probe"]
+fn time_selecting_from_the_outline_on_hilly_city() {
+    let mut workspace = mapper::workspace::Workspace::new(None).expect("workspace");
+    workspace
+        .open(
+            std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../..")
+                .join("examples/hilly-city/hilly-city.map"),
+        )
+        .expect("open");
+    let ids: Vec<String> = workspace
+        .editor
+        .project
+        .entities
+        .values()
+        .filter(|e| !matches!(e.kind, EntityKind::PluginRun { .. }))
+        .map(|e| e.id.clone())
+        .take(4)
+        .collect();
+    let mut app = App::new();
+    app.insert_resource(Session(std::sync::Arc::new(Mutex::new(workspace))))
+        .insert_resource(View::default())
+        .insert_resource(Theme::shared())
+        .add_message::<slopkit::element::ElementEvent>()
+        .add_systems(
+            Update,
+            (
+                plugin_view::events,
+                rebuild_ui,
+                refresh_selection,
+                plugin_view::redescribe,
+            )
+                .chain(),
+        );
+    app.update();
+    let mut roots = scene_roots();
+    let mut times = vec![];
+    for id in &ids {
+        let root = roots(app.world()).expect("a Scene root");
+        app.world_mut()
+            .write_message(slopkit::element::ElementEvent::Action {
+                root,
+                action: format!("editor:select:{id}"),
+            });
+        let t = std::time::Instant::now();
+        app.update();
+        app.update();
+        times.push(t.elapsed());
+    }
+    let kept = roots(app.world()).ok();
+    eprintln!("PROBE select from outline: {times:?}, scene root kept: {kept:?}");
+}
+
+#[test]
+fn a_script_runs_again_only_when_its_inputs_change() {
+    // The script counts its own calls, so a kept result shows the old count.
+    let entry = scripted(
+        r#"local calls = 0
+return { world = function(ctx)
+  calls += 1
+  return ui.note { text = tostring(calls) .. (ctx.sunlit and " sun" or "") }
+end }"#,
+    );
+    let view = View::default();
+    let text = |sunlit: bool| {
+        let facts = plugin_view::Facts {
+            sunlit,
+            ..Default::default()
+        };
+        plugin_view::described(&view, &entry, mapper::plugin::Place::World, None, &facts)[0]
+            .props["text"]
+            .as_str()
+            .map(str::to_owned)
+    };
+    assert_eq!(text(false).as_deref(), Some("1"));
+    assert_eq!(text(false).as_deref(), Some("1"), "same inputs, kept");
+    assert_eq!(text(true).as_deref(), Some("2 sun"), "new inputs, run");
+    assert_eq!(text(true).as_deref(), Some("2 sun"));
 }

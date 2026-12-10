@@ -11,7 +11,6 @@ use bevy::{
     input_focus::{InputFocus, tab_navigation::TabGroup},
     light::{SunDisk, light_consts::lux},
     mesh::{Indices, PrimitiveTopology},
-    picking::events::{PointerDragDrop, PointerDragEnter, PointerDragLeave},
     picking::hover::Hovered,
     picking::mesh_picking::ray_cast::{MeshRayCast, MeshRayCastSettings, RayCastVisibility},
     prelude::*,
@@ -90,8 +89,9 @@ mod brush;
 mod camera;
 mod chrome;
 mod cuts;
-mod dialog;
 mod editor_ui;
+mod footer_ui;
+mod header_ui;
 mod inspector;
 mod layout;
 mod materials;
@@ -103,6 +103,7 @@ mod plugin_view;
 mod plugins;
 mod runs;
 mod scene;
+mod scene_ui;
 mod selection;
 mod settings;
 mod world;
@@ -130,7 +131,8 @@ struct View {
     additive: bool,
     single: bool,
     ui_generation: Option<u64>,
-    visibility_updates: Vec<String>,
+    /// Bumped when the sidebar's trees came or went, so a rebuild makes it anew.
+    sidebar_epoch: u64,
     /// The material library as last seen; a change redraws the map.
     library: u64,
     scene_revision: Option<(u64, u64, Shading, Option<PathBuf>, Option<u64>)>,
@@ -178,9 +180,6 @@ struct View {
 
 #[derive(Clone, Copy, PartialEq)]
 enum DesktopMenu {
-    File,
-    View,
-    Settings,
     Mode,
     Snap,
     Shading,
@@ -255,9 +254,6 @@ struct BrushDraft {
     flip: bool,
 }
 
-#[derive(Component)]
-struct BrushDimensionsLabel;
-
 struct Drag {
     base: EditBase,
     entity: MapEntity,
@@ -274,17 +270,6 @@ struct Drag {
 
 #[derive(Component)]
 struct EditorUi;
-#[derive(Component)]
-struct SceneRow(String);
-
-#[derive(Component)]
-struct SceneRowName(String);
-
-#[derive(Component)]
-struct SceneVisibilityIcon(String);
-
-#[derive(Component)]
-struct ProjectTitle;
 #[derive(Component)]
 struct TitlebarDragRegion;
 
@@ -450,9 +435,7 @@ pub fn run(workspace: SharedWorkspace, network: Option<mapper_network::Collabora
     .add_systems(
         Update,
         (
-            settings::name_input,
             settings::escape,
-            plugin_icon::load,
             plugin_view::events,
             plugin_view::redescribe.after(plugin_view::events),
             plugin_view::tips,
@@ -476,7 +459,6 @@ pub fn run(workspace: SharedWorkspace, network: Option<mapper_network::Collabora
             draw_guides,
             rebuild_ui,
             refresh_selection,
-            refresh_visibility,
             attach_shared_assets,
             update_brush_dimensions,
         )

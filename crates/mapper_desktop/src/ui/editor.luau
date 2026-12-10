@@ -4,6 +4,10 @@ local places: UiScript = {
   world = require("world"),
   inspector = require("inspector"),
   assets = require("assets"),
+  scene = require("scene"),
+  settings = require("settings"),
+  header = require("header"),
+  footer = require("footer"),
 }
 
 return places

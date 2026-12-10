@@ -50,6 +50,15 @@ pub fn action_of(plugin: &str, action: &str) -> Result<Action, String> {
     }
 }
 
+/// The fields of `ctx` only the editor's own places get, each its own one.
+#[cfg_attr(not(test), allow(dead_code))]
+pub const EDITOR_ONLY: &[&str] = &[
+    "UiCtx.scene",
+    "UiCtx.settings",
+    "UiCtx.header",
+    "UiCtx.footer",
+];
+
 #[cfg_attr(not(test), allow(dead_code))] // Read by the reference tests.
 /// The fields of [`context`] as a `ui` script sees them (see [`mapper::api`]).
 pub const CTX: &[mapper::api::Luau] = &[
@@ -91,6 +100,26 @@ pub const CTX: &[mapper::api::Luau] = &[
         "UiCtx.assets",
         "{ search: string, files: { string }, saved: boolean }",
         "The Assets tab: the search typed, the project's model files matching it, and whether the map is saved in a project.",
+    ),
+    mapper::api::luau(
+        "UiCtx.scene",
+        "any",
+        "The Scene outline (the editor's own): `groups` (sorted; `name`, `open`, `selected` when every member is, `objects`) and ungrouped `objects`, each `{ id, name, hidden, selected, group, open, cuts }`.",
+    ),
+    mapper::api::luau(
+        "UiCtx.settings",
+        "any",
+        "The Settings dialog while it is open (the editor's own): its page, the project's name and folder, and the installed plugins.",
+    ),
+    mapper::api::luau(
+        "UiCtx.header",
+        "any",
+        "The title bar (the editor's own): the project title, its menus and the people editing.",
+    ),
+    mapper::api::luau(
+        "UiCtx.footer",
+        "{ hint: string, brush: string, status: string }",
+        "The status bar (the editor's own): the camera hint, the brush being drawn and the latest status.",
     ),
     mapper::api::luau(
         "UiCtx.flags",
@@ -165,6 +194,14 @@ pub struct Facts {
     pub inspector: serde_json::Value,
     /// The Assets tab: `search`, and the project's model files matching it.
     pub assets: serde_json::Value,
+    /// The Scene outline ([`super::scene_ui::model`]).
+    pub scene: serde_json::Value,
+    /// The Settings dialog while it is open ([`super::settings::model`]).
+    pub settings: serde_json::Value,
+    /// The title bar ([`super::header_ui::model`]); filled by [`Facts::frame`].
+    pub header: serde_json::Value,
+    /// The status bar ([`super::footer_ui::model`]); filled by [`Facts::frame`].
+    pub footer: serde_json::Value,
 }
 
 impl Facts {
@@ -180,8 +217,39 @@ impl Facts {
             world: effective(world),
             sunlit: has_sun(project),
             inspector: super::editor_ui::inspector(view, project, root, host),
-            assets: super::editor_ui::assets(view, root),
+            // A tab's data only while it shows: Assets walks the project
+            // folder, and the outline lists every object.
+            assets: if view.tab == SidebarTab::Assets {
+                super::editor_ui::assets(view, root)
+            } else {
+                serde_json::Value::Null
+            },
+            scene: if view.tab == SidebarTab::Scene {
+                super::scene_ui::model(view, project)
+            } else {
+                serde_json::Value::Null
+            },
+            settings: view
+                .settings
+                .as_ref()
+                .map(super::settings::model)
+                .unwrap_or_default(),
+            header: serde_json::Value::Null,
+            footer: serde_json::Value::Null,
         }
+    }
+
+    /// The facts of the whole window: the bars too, which read the session.
+    pub fn frame(
+        workspace: &mapper::workspace::Workspace,
+        view: &View,
+        network: Option<&Network>,
+    ) -> Self {
+        let host = network.is_none_or(|n| n.0.is_host());
+        let mut facts = Self::of(&workspace.editor.project, workspace.root().ok(), view, host);
+        facts.header = super::header_ui::model(view, workspace, network);
+        facts.footer = super::footer_ui::model(view, workspace);
+        facts
     }
 }
 
@@ -251,6 +319,10 @@ pub fn editor() -> &'static Entry {
                 ("world", include_str!("ui/world.luau")),
                 ("inspector", include_str!("ui/inspector.luau")),
                 ("assets", include_str!("ui/assets.luau")),
+                ("scene", include_str!("ui/scene.luau")),
+                ("settings", include_str!("ui/settings.luau")),
+                ("header", include_str!("ui/header.luau")),
+                ("footer", include_str!("ui/footer.luau")),
             ]
             .map(|(name, source)| (name.to_owned(), source.to_owned()))
             .into(),
@@ -570,10 +642,67 @@ fn own_icons(plugin: &str, element: &mut Element) {
         .for_each(|c| own_icons(plugin, c));
 }
 
-/// Where a drawn tree came from: its place, and which of the trees its
+/// A part of the window only the editor's own script describes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum EditorPlace {
+    Scene,
+    Settings,
+    Header,
+    Footer,
+}
+
+/// Where a tree is drawn: a place plugins share, or one of the editor's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Spot {
+    Shared(Place),
+    Editor(EditorPlace),
+}
+
+/// Where a drawn tree came from: its spot, and which of the trees its
 /// owner put there.
 #[derive(Component)]
-pub struct RootPlace(Place, usize);
+pub struct RootPlace(pub(super) Spot, pub(super) usize);
+
+/// What the editor's script puts in one of its own places.
+pub fn described_editor(at: EditorPlace, facts: &Facts) -> Vec<Element> {
+    let entry = editor();
+    let Some(script) = &entry.ui else {
+        return Vec::new();
+    };
+    let at = match at {
+        EditorPlace::Scene => Where::Scene,
+        EditorPlace::Settings => Where::Settings,
+        EditorPlace::Header => Where::Header,
+        EditorPlace::Footer => Where::Footer,
+    };
+    // A place of the editor's own gets its own facts only: the outline
+    // lists every object, and turning that into Luau for the title bar too
+    // would make every redraw pay for it.
+    let (key, own) = match at {
+        Where::Scene => ("scene", &facts.scene),
+        Where::Settings => ("settings", &facts.settings),
+        Where::Header => ("header", &facts.header),
+        _ => ("footer", &facts.footer),
+    };
+    let ctx = serde_json::json!({ "plugin": entry.plugin, key: own });
+    match script.place(at, &ctx, &BTreeMap::new()) {
+        Ok(made) => made,
+        Err(error) => vec![Element::of(props::Note {
+            text: format!("editor: {error}"),
+        })],
+    }
+}
+
+/// Draw one of the editor's own places, each tree under its own root.
+pub fn spawn_editor(parent: &mut ChildSpawnerCommands, facts: &Facts, at: EditorPlace) {
+    for (index, element) in described_editor(at, facts).into_iter().enumerate() {
+        parent.spawn((
+            PluginRoot("editor".into()),
+            RootPlace(Spot::Editor(at), index),
+            ElementRoot(element),
+        ));
+    }
+}
 
 /// Draw what the editor and every plugin put in a place, each tree under its
 /// own root.
@@ -598,7 +727,7 @@ pub fn spawn(
         for (index, element) in trees.into_iter().enumerate() {
             parent.spawn((
                 PluginRoot(entry.plugin.clone()),
-                RootPlace(place, index),
+                RootPlace(Spot::Shared(place), index),
                 ElementRoot(element),
             ));
         }
@@ -622,27 +751,32 @@ pub fn redescribe(
         return;
     };
     let project = &workspace.editor.project;
-    let host = network.as_ref().is_none_or(|n| n.0.is_host());
-    let facts = Facts::of(project, workspace.root().ok(), &view, host);
+    let facts = Facts::frame(&workspace, &view, network.as_deref());
     let selected = view
         .selected
         .as_ref()
         .and_then(|id| project.entities.get(id));
-    let mut made: BTreeMap<(String, Place), Vec<Element>> = BTreeMap::new();
-    for (PluginRoot(owner), RootPlace(place, index), mut root) in &mut roots {
+    let mut made: BTreeMap<(String, Spot), Vec<Element>> = BTreeMap::new();
+    for (PluginRoot(owner), RootPlace(spot, index), mut root) in &mut roots {
         let Some(entry) = entries(&view).find(|e| &e.plugin == owner) else {
             continue;
         };
         let trees = made
-            .entry((owner.clone(), *place))
-            .or_insert_with(|| described(&view, entry, *place, selected, &facts));
+            .entry((owner.clone(), *spot))
+            .or_insert_with(|| match spot {
+                Spot::Shared(place) => described(&view, entry, *place, selected, &facts),
+                Spot::Editor(at) => described_editor(*at, &facts),
+            });
         match trees.get(*index) {
             Some(tree) => {
                 if root.0 != *tree {
                     root.0 = tree.clone();
                 }
             }
-            None => view.ui_generation = None,
+            None => {
+                view.sidebar_epoch += 1;
+                view.ui_generation = None;
+            }
         }
     }
     if made.iter().any(|((owner, place), trees)| {
@@ -652,6 +786,7 @@ pub fn redescribe(
             .count();
         drawn != trees.len()
     }) {
+        view.sidebar_epoch += 1;
         view.ui_generation = None;
     }
 }
@@ -713,10 +848,31 @@ pub fn events(
                 let Ok(PluginRoot(plugin)) = roots.get(*root) else {
                     continue;
                 };
-                let done = action_of(plugin, action)
-                    .and_then(|a| run_action(&a, &session, network.as_deref(), &mut view));
-                view.ui_generation = None;
+                let action = action_of(plugin, action);
+                // Choosing, folding and hiding change what panels show, not
+                // which panels there are: they are described again in place,
+                // so the window neither flashes nor pays for a rebuild.
+                let in_place = matches!(
+                    action,
+                    Ok(Action::Select(_)
+                        | Action::SelectGroup(_)
+                        | Action::ToggleOutline(_)
+                        | Action::ToggleObject(_))
+                );
+                let done =
+                    action.and_then(|a| run_action(&a, &session, network.as_deref(), &mut view));
+                if in_place && done.is_ok() {
+                    view.redescribe = true;
+                } else {
+                    view.ui_generation = None;
+                }
                 done
+            }
+            ElementEvent::Drop { root, drag, drop } => {
+                if !matches!(roots.get(*root), Ok(PluginRoot(owner)) if owner == "editor") {
+                    continue;
+                }
+                super::scene_ui::drop(&session, &mut view, drag, drop)
             }
             ElementEvent::Preview { bind, value, .. } => match bind.strip_prefix("world.") {
                 Some(path) => preview_world(&session, &mut view, path, value),
@@ -825,6 +981,17 @@ pub fn icons(
             }
             if let Some(image) = plugin_icon::decode(source, 32) {
                 named.0.insert(name.clone(), images.add(image));
+            }
+        }
+    }
+    // The Settings dialog lists installed plugins, enabled or not.
+    if let Some(state) = &view.settings {
+        for (name, source) in super::settings::icons(state) {
+            if named.0.contains_key(&name) {
+                continue;
+            }
+            if let Some(image) = plugin_icon::decode(&source, 32) {
+                named.0.insert(name, images.add(image));
             }
         }
     }

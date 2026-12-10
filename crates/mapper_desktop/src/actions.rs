@@ -255,7 +255,7 @@ pub(super) fn run_action(
                     && workspace.generation == previous_generation + 1
                 {
                     view.ui_generation = Some(workspace.generation);
-                    view.visibility_updates.push(id.clone());
+                    view.redescribe = true;
                 }
             }
         }

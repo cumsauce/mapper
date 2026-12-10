@@ -1,94 +1,36 @@
-//! The sidebar: Scene outline, Assets and World tabs, drag and drop of rows.
+//! The sidebar: its tab row, the Scene outline, Assets and World tabs, and
+//! what a row dropped on a group does.
 
 use super::*;
+use slopkit::element::{Element, ElementRoot, props};
 
-pub(super) fn refresh_visibility(
-    mut commands: Commands,
-    mut view: ResMut<View>,
-    session: Res<Session>,
-    mut names: Query<(&SceneRowName, &mut TextColor)>,
-    eyes: Query<(Entity, &SceneVisibilityIcon, &ChildOf)>,
-    mut title: Query<&mut Text, With<ProjectTitle>>,
-) {
-    if view.visibility_updates.is_empty() {
-        return;
-    }
-    let Ok(workspace) = session.0.lock() else {
-        return;
-    };
-    let entities = &workspace.editor.project.entities;
-    for (name, mut color) in &mut names {
-        if view.visibility_updates.contains(&name.0)
-            && let Some(object) = entities.get(&name.0)
-        {
-            color.0 = if object.hidden { ds::FAINT } else { ds::FG };
-        }
-    }
-    for (icon, eye, parent) in &eyes {
-        if view.visibility_updates.contains(&eye.0)
-            && let Some(object) = entities.get(&eye.0)
-        {
-            let (glyph, action) = if object.hidden {
-                (ds::Icon::Hide, "Show")
-            } else {
-                (ds::Icon::Eye, "Hide")
-            };
-            commands.entity(icon).insert(PendingIcon(glyph));
-            commands
-                .entity(parent.parent())
-                .insert(AccessibleLabel(format!("{action} {}", object.name)));
-        }
-    }
-    if let Ok(mut title) = title.single_mut() {
-        title.0 = project_title(&workspace);
-    }
-    view.visibility_updates.clear();
-}
-
-/// What the sidebar shows: it is rebuilt only when this changes, so menus,
-/// tools and selection leave its rows (one per object) alone.
+/// What the sidebar holds: it is made anew only when this changes. What
+/// its panels show (objects, selection, folds, searches, settings) is
+/// described again in place instead (`View::redescribe`), and a change in
+/// which trees there are bumps `View::sidebar_epoch`.
 #[derive(Clone, PartialEq)]
 pub(super) struct SidebarKey {
-    pub(super) generation: u64,
-    pub(super) tab: SidebarTab,
-    pub(super) collapsed: std::collections::BTreeSet<String>,
-    pub(super) asset_search: String,
-    pub(super) flags: std::collections::BTreeSet<(String, String)>,
-    pub(super) menu: Option<DesktopMenu>,
-    pub(super) plugins: Vec<(String, usize)>,
-    plugin_args:
-        std::collections::BTreeMap<(String, String), serde_json::Map<String, serde_json::Value>>,
+    tab: SidebarTab,
+    plugins: Vec<(String, usize)>,
+    epoch: u64,
 }
 
 impl SidebarKey {
-    pub(super) fn of(view: &View, generation: u64) -> Self {
-        let world = view.tab == SidebarTab::World;
+    pub(super) fn of(view: &View) -> Self {
         Self {
-            generation,
             tab: view.tab,
-            collapsed: view.collapsed.clone(),
-            asset_search: view.asset_search.clone(),
-            flags: if world {
-                view.ui_flags.clone()
-            } else {
-                Default::default()
-            },
-            menu: view.menu.filter(|_| world),
             plugins: view
                 .plugin_tools
                 .iter()
                 .map(|e| (e.plugin.clone(), e.tools.len()))
                 .collect(),
-            plugin_args: if world {
-                view.plugin_args.clone()
-            } else {
-                Default::default()
-            },
+            epoch: view.sidebar_epoch,
         }
     }
 }
 
-/// The sidebar: the Scene, Assets and World tabs.
+/// The sidebar: the Scene, Assets and World tabs. The tab row and the Scene
+/// outline (`ui/scene.luau`, see `scene_ui.rs`) are described UI.
 pub(super) fn spawn_sidebar(
     parent: &mut ChildSpawnerCommands,
     theme: &Theme,
@@ -96,6 +38,7 @@ pub(super) fn spawn_sidebar(
     project: &mapper::Project,
     root: Option<&Path>,
 ) {
+    let facts = plugin_view::Facts::of(project, root, view, true);
     parent
         .spawn((
             Node {
@@ -114,213 +57,48 @@ pub(super) fn spawn_sidebar(
             BackgroundColor(ds::OVERLAY),
             ds::overlay_shadow(),
             Sidebar,
-            // Rows take their own drops; this one is the space
-            // around them, which ungroups.
-            OutlineDrop(None),
             ScrollPosition(Vec2::new(0., view.sidebar_scroll)),
         ))
-        .observe(drop_on_outline)
         .with_children(|outline| {
-            outline
-                .spawn(Node {
-                    column_gap: px(theme.gap),
-                    ..default()
-                })
-                .with_children(|row| {
-                    for (label, tab) in [
-                        ("Scene", SidebarTab::Scene),
-                        ("Assets", SidebarTab::Assets),
-                        ("World", SidebarTab::World),
-                    ] {
-                        let action = Action::Tab(tab);
-                        button(row, &theme, label, action, view.tab == tab);
-                    }
-                });
-            if view.tab == SidebarTab::World {
-                let facts = plugin_view::Facts::of(project, root, &view, true);
-                plugins::sections(outline, &view, &facts, mapper::plugin::Place::World, None);
-            }
-            if view.tab == SidebarTab::Assets {
-                let facts = plugin_view::Facts::of(project, root, &view, true);
-                plugins::sections(outline, &view, &facts, mapper::plugin::Place::Assets, None);
-            }
-            if view.tab == SidebarTab::Scene {
-                let mut groups: Vec<&str> = project
-                    .entities
-                    .values()
-                    .filter_map(|entity| entity.group.as_deref())
-                    .collect();
-                groups.sort_unstable();
-                groups.dedup();
-                let chosen = selection::chosen(&view);
-                for group in groups {
-                    let all = selection::members(project, group)
-                        .iter()
-                        .all(|id| chosen.contains(id));
-                    if !outline_heading(outline, &view, group, all) {
-                        continue;
-                    }
-                    for object in project
-                        .entities
-                        .values()
-                        .filter(|entity| entity.group.as_deref() == Some(group))
-                        .filter(|entity| !nested(project, entity))
-                    {
-                        outline_branch(outline, project, object, &view, 1);
-                    }
+            outline.spawn((
+                plugin_view::PluginRoot("editor".into()),
+                ElementRoot(tabs(view)),
+            ));
+            match view.tab {
+                SidebarTab::Scene => {
+                    plugin_view::spawn_editor(outline, &facts, plugin_view::EditorPlace::Scene)
                 }
-                for object in project
-                    .entities
-                    .values()
-                    .filter(|entity| entity.group.is_none())
-                    .filter(|entity| !nested(project, entity))
-                    // Plugin runs are records, not objects.
-                    .filter(|e| !matches!(e.kind, EntityKind::PluginRun { .. }))
-                {
-                    outline_branch(outline, project, object, &view, 0);
+                SidebarTab::Assets => {
+                    plugins::sections(outline, view, &facts, mapper::plugin::Place::Assets, None)
+                }
+                SidebarTab::World => {
+                    plugins::sections(outline, view, &facts, mapper::plugin::Place::World, None)
                 }
             }
         });
+}
+
+/// The sidebar's tab row; a tab sends `editor:tab:<tab>`. It is drawn again
+/// with the sidebar when the tab changes.
+fn tabs(view: &View) -> Element {
+    let tab = |label: &str, name: &str, which: SidebarTab| {
+        Element::of(props::Button {
+            label: label.into(),
+            action: format!("editor:tab:{name}"),
+            on: view.tab == which,
+            ..default()
+        })
+    };
+    Element::of(props::Row {}).children([
+        tab("Scene", "scene", SidebarTab::Scene),
+        tab("Assets", "assets", SidebarTab::Assets),
+        tab("World", "world", SidebarTab::World),
+    ])
 }
 
 /// The sidebar panel, which scrolls under the mouse wheel.
 #[derive(Component)]
 pub(super) struct Sidebar;
-
-/// Where an outline line puts what is dropped on it; `None` is ungrouped.
-#[derive(Component, Clone)]
-struct OutlineDrop(Option<String>);
-
-/// A group's line. Clicking it selects the group, and its arrow folds it.
-/// Returns whether it is unfolded.
-fn outline_heading(
-    parent: &mut ChildSpawnerCommands,
-    view: &View,
-    group: &str,
-    active: bool,
-) -> bool {
-    let key = format!("g:{group}");
-    let open = !view.collapsed.contains(&key);
-    let (fold, verb) = if open {
-        (ds::Icon::Chevron, "Collapse")
-    } else {
-        (ds::Icon::ChevronRight, "Expand")
-    };
-    parent
-        .spawn((
-            Button,
-            Action::SelectGroup(group.to_owned()),
-            AccessibleLabel(format!("Select group {group}")),
-            ds::piece(ds::Kind::Row),
-        ))
-        .insert((
-            ds::Ui::new(ds::Kind::Row).on(active),
-            OutlineDrop(Some(group.to_owned())),
-            Hovered::default(),
-            Node {
-                height: px(28),
-                flex_shrink: 0.,
-                width: percent(100),
-                align_items: AlignItems::Center,
-                column_gap: px(6),
-                overflow: Overflow::clip_x(),
-                border_radius: BorderRadius::all(px(ds::RADIUS)),
-                ..default()
-            },
-        ))
-        .observe(activate)
-        .observe(drag_over_outline)
-        .observe(drag_off_outline)
-        .observe(drop_on_outline)
-        .with_children(|row| {
-            row.spawn((
-                Button,
-                Action::ToggleOutline(key),
-                AccessibleLabel(format!("{verb} {group}")),
-                Node {
-                    width: px(14),
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ))
-            .observe(activate)
-            .with_children(|button| {
-                button.spawn((PendingIcon(fold), Pickable::IGNORE));
-            });
-            row.spawn((PendingIcon(ds::Icon::FolderOpen), Pickable::IGNORE));
-            row.spawn((
-                Text::new(group.to_owned()),
-                SharedText,
-                TextFont {
-                    font_size: FontSize::Px(13.),
-                    ..default()
-                },
-                TextColor(ds::DIM),
-                TextLayout::no_wrap(),
-                Pickable::IGNORE,
-                Node {
-                    min_width: px(0),
-                    overflow: Overflow::clip_x(),
-                    ..default()
-                },
-            ));
-        });
-    open
-}
-
-fn drag_over_outline(
-    mut over: On<PointerDragEnter>,
-    rows: Query<(), With<SceneRow>>,
-    mut commands: Commands,
-) {
-    if rows.contains(over.dragged) {
-        commands
-            .entity(over.entity)
-            .insert(Outline::new(px(1), px(-1), ds::ACCENT));
-    }
-    over.propagate(false);
-}
-
-fn drag_off_outline(mut off: On<PointerDragLeave>, mut commands: Commands) {
-    commands.entity(off.entity).remove::<Outline>();
-    off.propagate(false);
-}
-
-fn drop_on_outline(
-    mut drop: On<PointerDragDrop>,
-    rows: Query<&SceneRow>,
-    targets: Query<&OutlineDrop>,
-    session: Res<Session>,
-    mut view: ResMut<View>,
-    mut commands: Commands,
-) {
-    drop.propagate(false);
-    commands.entity(drop.entity).remove::<Outline>();
-    let (Ok(row), Ok(target)) = (rows.get(drop.dropped), targets.get(drop.entity)) else {
-        return;
-    };
-    let Ok(mut workspace) = session.0.lock() else {
-        return;
-    };
-    let commands = regroup(
-        &view,
-        &workspace.editor.project,
-        &row.0,
-        target.0.as_deref(),
-    );
-    if commands.is_empty() {
-        return;
-    }
-    let description = match &target.0 {
-        Some(group) => format!("Moved to {group}"),
-        None => "Removed from group".into(),
-    };
-    view.status = match workspace.edit("You".into(), description.clone(), commands) {
-        Ok(()) => description,
-        Err(error) => error,
-    };
-    view.ui_generation = None;
-}
 
 /// Edits that move a dragged row to `group`. Dragging a selected row takes the
 /// whole selection, and cuts go with their brush.
@@ -371,164 +149,6 @@ fn over_sidebar(window: &Window) -> bool {
     window
         .cursor_position()
         .is_some_and(|cursor| cursor.x < OUTLINE + 12. && cursor.y > HEADER)
-}
-
-/// Whether the outline lists `entity` under the brush it cuts.
-fn nested(project: &mapper::Project, entity: &MapEntity) -> bool {
-    selection::parent_of(entity)
-        .and_then(|id| project.entities.get(id))
-        .is_some_and(|parent| parent.group == entity.group)
-}
-
-/// A row and, indented under it, its child cuts.
-fn outline_branch(
-    outline: &mut ChildSpawnerCommands,
-    project: &mapper::Project,
-    object: &MapEntity,
-    view: &View,
-    depth: usize,
-) {
-    let selected = selection::chosen(view);
-    let cuts: Vec<_> = selection::children(project, std::slice::from_ref(&object.id))
-        .into_iter()
-        .filter(|child| nested(project, child))
-        .collect();
-    let open = !view.collapsed.contains(&format!("e:{}", object.id));
-    let fold = (!cuts.is_empty()).then_some(open);
-    outline_row(outline, object, &selected, depth, fold);
-    for child in cuts.iter().filter(|_| open) {
-        outline_row(outline, child, &selected, depth + 1, None);
-    }
-}
-
-fn outline_row(
-    parent: &mut ChildSpawnerCommands,
-    object: &MapEntity,
-    selected: &[String],
-    depth: usize,
-    fold: Option<bool>,
-) {
-    let active = selected.contains(&object.id);
-    parent
-        .spawn((
-            Button,
-            Action::Select(object.id.clone()),
-            AccessibleLabel(format!("Select {}", object.name)),
-            ds::piece(ds::Kind::Row),
-        ))
-        .insert((
-            ds::Ui::new(ds::Kind::Row).on(active),
-            SceneRow(object.id.clone()),
-            OutlineDrop(object.group.clone()),
-            Node {
-                height: px(30),
-                flex_shrink: 0.,
-                width: percent(100),
-                align_items: AlignItems::Center,
-                // Fold arrows hang in the margin, so icons at one level line
-                // up with or without one.
-                padding: UiRect::left(
-                    px((depth * 12 + if fold.is_some() { 0 } else { 20 }) as f32),
-                ),
-                column_gap: px(6),
-                border_radius: BorderRadius::all(px(ds::RADIUS)),
-                ..default()
-            },
-        ))
-        .observe(activate)
-        .observe(drag_over_outline)
-        .observe(drag_off_outline)
-        .observe(drop_on_outline)
-        .with_children(|row| {
-            if object.group.is_some() {
-                // The guide that ties a member to its folder.
-                row.spawn((
-                    Node {
-                        position_type: PositionType::Absolute,
-                        left: px(7),
-                        top: px(-8),
-                        bottom: px(0),
-                        width: px(1),
-                        ..default()
-                    },
-                    BackgroundColor(ds::FAINT.with_alpha(0.5)),
-                    Pickable::IGNORE,
-                ));
-            }
-            if let Some(open) = fold {
-                let (icon, verb) = if open {
-                    (ds::Icon::Chevron, "Collapse")
-                } else {
-                    (ds::Icon::ChevronRight, "Expand")
-                };
-                row.spawn((
-                    Button,
-                    Action::ToggleOutline(format!("e:{}", object.id)),
-                    AccessibleLabel(format!("{verb} {}", object.name)),
-                    Node {
-                        width: px(14),
-                        flex_shrink: 0.,
-                        ..default()
-                    },
-                ))
-                .observe(activate)
-                .with_children(|button| {
-                    button.spawn((PendingIcon(icon), ds::Ink::Icon, Pickable::IGNORE));
-                });
-            }
-            row.spawn((PendingIcon(ds::Icon::Part), ds::Ink::Icon, Pickable::IGNORE));
-            row.spawn((
-                Text::new(object.name.clone()),
-                SceneRowName(object.id.clone()),
-                SharedText,
-                TextFont {
-                    font_size: FontSize::Px(13.),
-                    ..default()
-                },
-                TextColor(if object.hidden { ds::FAINT } else { ds::FG }),
-                TextLayout::no_wrap(),
-                Pickable::IGNORE,
-                Node {
-                    flex_grow: 1.,
-                    flex_basis: px(0),
-                    min_width: px(0),
-                    overflow: Overflow::clip_x(),
-                    ..default()
-                },
-            ));
-            let label = format!(
-                "{} {}",
-                if object.hidden { "Show" } else { "Hide" },
-                object.name
-            );
-            row.spawn((
-                Button,
-                Action::ToggleObject(object.id.clone()),
-                ds::piece(ds::Kind::IconButton),
-                AccessibleLabel(label),
-            ))
-            .insert(Node {
-                width: px(28),
-                height: px(28),
-                flex_shrink: 0.,
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                ..default()
-            })
-            .observe(activate)
-            .with_children(|eye| {
-                eye.spawn((
-                    SceneVisibilityIcon(object.id.clone()),
-                    PendingIcon(if object.hidden {
-                        ds::Icon::Hide
-                    } else {
-                        ds::Icon::Eye
-                    }),
-                    ds::Ink::Icon,
-                    Pickable::IGNORE,
-                ));
-            });
-        });
 }
 
 pub(super) fn project_assets(root: &Path, search: &str) -> Vec<PathBuf> {

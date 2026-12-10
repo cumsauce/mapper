@@ -415,76 +415,8 @@ pub(super) fn title_menu(
         if !open {
             return;
         }
-        let shortcut = |mac, other| {
-            if cfg!(target_os = "macos") {
-                mac
-            } else {
-                other
-            }
-        };
         let item = |label: &str, action| MenuEntry::new(label, action);
         let choices = match menu {
-            DesktopMenu::File => [
-                MenuEntry {
-                    shortcut: shortcut("⌘O", "Ctrl+O"),
-                    ..item("Open…", Action::Open)
-                },
-                MenuEntry {
-                    shortcut: shortcut("⌘S", "Ctrl+S"),
-                    ..item("Save", Action::Save)
-                },
-                MenuEntry {
-                    shortcut: shortcut("⇧⌘E", "Ctrl+Shift+E"),
-                    ..item("Export BSN…", Action::Export)
-                },
-                item("Load entity definitions…", Action::LoadDefinitions),
-                item("New map…", Action::New),
-            ]
-            .into_iter()
-            .chain(
-                plugins::menu(view, "file")
-                    .into_iter()
-                    .map(|(label, action)| item(&label, action)),
-            )
-            .collect(),
-            DesktopMenu::View => vec![
-                MenuEntry {
-                    selected: view.show_grid,
-                    ..item("Show grid", Action::Grid)
-                },
-                MenuEntry {
-                    selected: view.camera_mode == CameraMode::Perspective,
-                    ..item("Perspective", Action::CameraMode(CameraMode::Perspective))
-                },
-                MenuEntry {
-                    selected: view.camera_mode == CameraMode::Orthographic,
-                    ..item("Orthographic", Action::CameraMode(CameraMode::Orthographic))
-                },
-                item("Reset camera", Action::ResetCamera),
-            ]
-            .into_iter()
-            .chain(
-                plugins::menu(view, "view")
-                    .into_iter()
-                    .map(|(label, action)| item(&label, action)),
-            )
-            .collect(),
-            DesktopMenu::Settings => vec![
-                MenuEntry {
-                    selected: view.show_presence,
-                    ..item("Show agent presence", Action::Presence)
-                },
-                item(
-                    "Project settings…",
-                    Action::Settings(settings::Do::Open(settings::Page::Project)),
-                ),
-                item(
-                    "Plugins…",
-                    Action::Settings(settings::Do::Open(settings::Page::Plugins)),
-                ),
-                item("Invite…", Action::Invite(false)),
-                item("Invite agent…", Action::Invite(true)),
-            ],
             DesktopMenu::Mode => std::iter::once(MenuEntry {
                 selected: view.plugin_mode.is_none(),
                 ..item("Object", Action::PluginMode(None))
@@ -523,12 +455,7 @@ pub(super) fn title_menu(
             // Built by `dropdown` in the tool strip.
             DesktopMenu::BrushShape | DesktopMenu::EntityType | DesktopMenu::LightType => return,
         };
-        let width = if menu == DesktopMenu::File {
-            214.
-        } else {
-            156.
-        };
-        menu_popup(anchor, theme, choices, px(ds::ROW_H + 5.), px(0), width);
+        menu_popup(anchor, theme, choices, px(ds::ROW_H + 5.), px(0), 156.);
     });
 }
 

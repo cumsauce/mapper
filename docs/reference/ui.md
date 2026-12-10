@@ -17,14 +17,19 @@ Definitions for editors: [`types/ui.d.luau`](../../types/ui.d.luau).
 | `ui.button` | `(props: ButtonProps & Children) -> Element` | A button that sends its `action`. With `menu`, it opens its children |
 | `ui.choice` | `(props: ChoiceProps & Children) -> Element` | A labelled choice among `options`, picked from a list under it. |
 | `ui.color` | `(props: ColorProps & Children) -> Element` | A labelled colour: a swatch that opens red, green and blue sliders. |
+| `ui.dialog` | `(props: DialogProps & Children) -> Element` | A modal card centred over a dim backdrop; its children are its body. |
 | `ui.divider` | `(props: DividerProps & Children) -> Element` | A horizontal rule between groups. |
 | `ui.hint` | `(props: HintProps & Children) -> Element` | A short instruction in a bubble, as a mode's tools show. |
+| `ui.item` | `(props: ItemProps & Children) -> Element` | One selectable row of a list or tree. Set `key` for its identity. |
+| `ui.label` | `(props: LabelProps & Children) -> Element` | Plain text. |
+| `ui.list` | `(props: ListProps & Children) -> Element` | A bordered, scrolling box of rows (`item`s, its children), with an add |
 | `ui.note` | `(props: NoteProps & Children) -> Element` | A muted line of explanation. |
 | `ui.number` | `(props: NumberProps & Children) -> Element` | A labelled number box; edits send numbers to `bind`. |
 | `ui.popover` | `(props: PopoverProps & Children) -> Element` | A floating card: a tool's settings, a flyout of subtools. The host |
 | `ui.row` | `(props: RowProps & Children) -> Element` | Children side by side. |
 | `ui.section` | `(props: SectionProps & Children) -> Element` | A titled group in a panel (Inspector, World). |
 | `ui.slider` | `(props: SliderProps & Children) -> Element` | A labelled slider. Dragging sends each value as a preview, and the last |
+| `ui.spacer` | `(props: SpacerProps & Children) -> Element` | Empty space that grows to fill a row, pushing what follows to its end. |
 | `ui.strip` | `(props: StripProps & Children) -> Element` | A named column of tools. |
 | `ui.text` | `(props: TextProps & Children) -> Element` | A labelled text box; edits send text to `bind`. |
 | `ui.toggle` | `(props: ToggleProps & Children) -> Element` | A labelled on / off switch. |
@@ -53,6 +58,10 @@ Definitions for editors: [`types/ui.d.luau`](../../types/ui.d.luau).
 | `UiCtx.sunlit` | `boolean` | Whether the map has a sun (a directional light). |
 | `UiCtx.inspector` | `any` | What the Inspector shows: `state` (`none`, `one`, `many`, `draft`) and its groups (see `crates/mapper_desktop/src/editor_ui.rs`). |
 | `UiCtx.assets` | `{ search: string, files: { string }, saved: boolean }` | The Assets tab: the search typed, the project's model files matching it, and whether the map is saved in a project. |
+| `UiCtx.scene` | `any` | The Scene outline (the editor's own): `groups` (sorted; `name`, `open`, `selected` when every member is, `objects`) and ungrouped `objects`, each `{ id, name, hidden, selected, group, open, cuts }`. |
+| `UiCtx.settings` | `any` | The Settings dialog while it is open (the editor's own): its page, the project's name and folder, and the installed plugins. |
+| `UiCtx.header` | `any` | The title bar (the editor's own): the project title, its menus and the people editing. |
+| `UiCtx.footer` | `{ hint: string, brush: string, status: string }` | The status bar (the editor's own): the camera hint, the brush being drawn and the latest status. |
 | `UiCtx.flags` | `{[string]: boolean}` | The UI's own flags that are on (`toggle:<flag>` flips one): a group that is open. |
 | `UiCtx.setting` | `(bind: string) -> Element` | The usual control of a tool setting, by bind (`<tool>.<param>`). |
 
@@ -72,14 +81,19 @@ Definitions for editors: [`types/ui.d.luau`](../../types/ui.d.luau).
 | `ButtonProps` | from the JSON schema | A button that sends its `action`. With `menu`, it opens its children See `describe_op`. |
 | `ChoiceProps` | from the JSON schema | A labelled choice among `options`, picked from a list under it. See `describe_op`. |
 | `ColorProps` | from the JSON schema | A labelled colour: a swatch that opens red, green and blue sliders. See `describe_op`. |
+| `DialogProps` | from the JSON schema | A modal card centred over a dim backdrop; its children are its body. See `describe_op`. |
 | `DividerProps` | from the JSON schema | A horizontal rule between groups. See `describe_op`. |
 | `HintProps` | from the JSON schema | A short instruction in a bubble, as a mode's tools show. See `describe_op`. |
+| `ItemProps` | from the JSON schema | One selectable row of a list or tree. Set `key` for its identity. See `describe_op`. |
+| `LabelProps` | from the JSON schema | Plain text. See `describe_op`. |
+| `ListProps` | from the JSON schema | A bordered, scrolling box of rows (`item`s, its children), with an add See `describe_op`. |
 | `NoteProps` | from the JSON schema | A muted line of explanation. See `describe_op`. |
 | `NumberProps` | from the JSON schema | A labelled number box; edits send numbers to `bind`. See `describe_op`. |
 | `PopoverProps` | from the JSON schema | A floating card: a tool's settings, a flyout of subtools. The host See `describe_op`. |
 | `RowProps` | from the JSON schema | Children side by side. See `describe_op`. |
 | `SectionProps` | from the JSON schema | A titled group in a panel (Inspector, World). See `describe_op`. |
 | `SliderProps` | from the JSON schema | A labelled slider. Dragging sends each value as a preview, and the last See `describe_op`. |
+| `SpacerProps` | from the JSON schema | Empty space that grows to fill a row, pushing what follows to its end. See `describe_op`. |
 | `StripProps` | from the JSON schema | A named column of tools. See `describe_op`. |
 | `TextProps` | from the JSON schema | A labelled text box; edits send text to `bind`. See `describe_op`. |
 | `ToggleProps` | from the JSON schema | A labelled on / off switch. See `describe_op`. |
@@ -125,6 +139,19 @@ A labelled colour: a swatch that opens red, green and blue sliders. Values are s
 | `label` | `string` |  |
 | `value` | `{number}` |  |
 
+### `dialog`
+
+A modal card centred over a dim backdrop; its children are its body. Clicking the backdrop, the × or pressing Escape sends `close`.
+
+| Field | Type | |
+| --- | --- | --- |
+| `ask`? | `DialogAsk?` |  |
+| `close` | `string` |  |
+| `pages`? | `{DialogPage}` | Page buttons down the left; none leaves the body the whole width. |
+| `primary`? | `DialogAction?` | The main button, bottom right. |
+| `secondary`? | `{DialogAction}` | Buttons bottom left; more than one go in a "More" menu. |
+| `title` | `string` |  |
+
 ### `divider`
 
 A horizontal rule between groups.
@@ -138,6 +165,53 @@ A short instruction in a bubble, as a mode's tools show.
 | Field | Type | |
 | --- | --- | --- |
 | `text` | `string` |  |
+
+### `item`
+
+One selectable row of a list or tree. Set `key` for its identity.
+
+| Field | Type | |
+| --- | --- | --- |
+| `action`? | `string` | Sent when the row is clicked. |
+| `check`? | `boolean?` | A checkbox before the label, ticked when true. |
+| `check_action`? | `string?` | Sent when the checkbox is clicked. |
+| `depth`? | `number` | The indent level, 12 px each. |
+| `drag`? | `string?` | The row can be dragged; this is its payload in the `Drop` event. |
+| `drop`? | `string?` | Rows dragged onto this one drop here: this names the target in the `Drop` event. |
+| `end_action`? | `string?` | Sent when the end button is clicked. |
+| `end_icon`? | `string?` | A small icon button at the right end (a visibility eye, say). |
+| `end_label`? | `string?` | The end button's name, shown on hover. |
+| `faint`? | `boolean` | The label drawn faint (a hidden object, say). |
+| `fold`? | `boolean?` | A fold arrow: open (pointing down) when true, closed when false, no arrow when missing. Rows in a tree without one are indented by its width, so icons line up. |
+| `fold_action`? | `string?` | Sent when the fold arrow is clicked. |
+| `guide`? | `boolean` | A thin line in the left margin tying a member to its folder. |
+| `icon`? | `string?` | A kit icon name ([`crate::Icon::named`]) or an image the host named in [`crate::element::ImageIcons`]. |
+| `label` | `string` |  |
+| `meta`? | `string?` | Faint text at the right end. |
+| `selected`? | `boolean` |  |
+
+### `label`
+
+Plain text.
+
+| Field | Type | |
+| --- | --- | --- |
+| `size`? | `LabelSize` |  |
+| `text` | `string` |  |
+| `tone`? | `LabelTone` |  |
+| `wrap`? | `boolean` | Wraps at its container's width (default); else one clipped line. |
+
+### `list`
+
+A bordered, scrolling box of rows (`item`s, its children), with an add and a remove button under it when `add` is given.
+
+| Field | Type | |
+| --- | --- | --- |
+| `add`? | `string?` | The action of the + button in a bar under the rows; no bar if missing. |
+| `drop`? | `string?` | Rows dragged onto the space around the rows drop here: this names the target in the `Drop` event. |
+| `empty`? | `string?` | Shown when there are no rows. |
+| `max_height`? | `number?` | The rows scroll past this height (px); none grows with them. |
+| `remove`? | `string?` | The action of the − button beside +; drawn disabled if missing. |
 
 ### `note`
 
@@ -198,6 +272,12 @@ A labelled slider. Dragging sends each value as a preview, and the last one, whe
 | `readout`? | `string?` | What the value reads as ("Noon", "45°"); the number if missing. |
 | `step`? | `number?` | The step values snap to; 1 if missing. |
 | `value` | `number` |  |
+
+### `spacer`
+
+Empty space that grows to fill a row, pushing what follows to its end.
+
+`{[string]: any}`
 
 ### `strip`
 

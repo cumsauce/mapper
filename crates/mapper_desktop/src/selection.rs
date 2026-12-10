@@ -26,7 +26,9 @@ pub(super) fn set(view: &mut View, mut ids: Vec<String>) {
     if count > 1 {
         view.status = format!("{count} selected · ⌘D duplicate · ⌘G group · X delete");
     }
-    view.ui_generation = None;
+    // Only described panels show the selection (outline, Inspector, status,
+    // plugin tools): they are described again in place.
+    view.redescribe = true;
 }
 
 /// In the viewport a click picks a whole group, and clicking one of its members

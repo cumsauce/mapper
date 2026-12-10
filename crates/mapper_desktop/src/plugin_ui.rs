@@ -98,37 +98,3 @@ pub fn mode_name(view: &View) -> Option<String> {
         .find(|m| &m.1 == plugin && &m.2 == mode)
         .map(|m| m.0)
 }
-
-/// Menu entries: label and action. A `ui` script's menu function returns
-/// buttons; their labels and actions are the entries.
-pub fn menu(view: &View, which: &str) -> Vec<(String, Action)> {
-    let mut entries = Vec::new();
-    for entry in &view.plugin_tools {
-        let Some(script) = &entry.ui else {
-            entries.extend(entry.at.menus.iter().filter(|m| m.menu == which).map(|m| {
-                (
-                    m.label.clone(),
-                    Action::Plugin(entry.plugin.clone(), m.tool.clone()),
-                )
-            }));
-            continue;
-        };
-        let ctx = plugin_view::context(view, entry, None, &plugin_view::Facts::default());
-        let made = script.place(
-            Where::Menu(which),
-            &ctx,
-            &plugin_view::settings(view, entry),
-        );
-        for button in made.unwrap_or_default() {
-            let label = button.props.get("label").and_then(|l| l.as_str());
-            let action = button.props.get("action").and_then(|a| a.as_str());
-            if let (Some(label), Some(Ok(action))) = (
-                label,
-                action.map(|a| plugin_view::action_of(&entry.plugin, a)),
-            ) {
-                entries.push((label.to_owned(), action));
-            }
-        }
-    }
-    entries
-}

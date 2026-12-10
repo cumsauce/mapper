@@ -129,6 +129,38 @@ export type Commit = "typing" | "enter"
 --- `far.from_m` gives, and simplifies the rest for its far level; `far`
 --- patches never collide, and only export draws them.
 export type Detail = "all" | "near" | "far"
+--- A button of a dialog: what it says and the action it sends.
+export type DialogAction = {
+	action: string,
+	label: string,
+}
+--- A question that takes the place of a dialog's title row until answered.
+export type DialogAsk = {
+	cancel: DialogAction,
+	--- Drawn as a dangerous choice.
+	confirm: DialogAction,
+	text: string,
+}
+--- A page of a dialog, listed down its left side.
+export type DialogPage = {
+	action: string,
+	label: string,
+	--- The open page.
+	on: boolean?,
+}
+--- A modal card centred over a dim backdrop; its children are its body.
+--- Clicking the backdrop, the × or pressing Escape sends `close`.
+export type DialogProps = {
+	ask: DialogAsk?,
+	close: string,
+	--- Page buttons down the left; none leaves the body the whole width.
+	pages: {DialogPage}?,
+	--- The main button, bottom right.
+	primary: DialogAction?,
+	--- Buttons bottom left; more than one go in a "More" menu.
+	secondary: {DialogAction}?,
+	title: string,
+}
 --- A horizontal rule between groups.
 export type DividerProps = {}
 export type Entity = {
@@ -225,10 +257,76 @@ export type FaceStyle = {
 export type HintProps = {
 	text: string,
 }
+--- One selectable row of a list or tree. Set `key` for its identity.
+export type ItemProps = {
+	--- Sent when the row is clicked.
+	action: string?,
+	--- A checkbox before the label, ticked when true.
+	check: boolean?,
+	--- Sent when the checkbox is clicked.
+	check_action: string?,
+	--- The indent level, 12 px each.
+	depth: number?,
+	--- The row can be dragged; this is its payload in the `Drop` event.
+	drag: string?,
+	--- Rows dragged onto this one drop here: this names the target in the
+	--- `Drop` event.
+	drop: string?,
+	--- Sent when the end button is clicked.
+	end_action: string?,
+	--- A small icon button at the right end (a visibility eye, say).
+	end_icon: string?,
+	--- The end button's name, shown on hover.
+	end_label: string?,
+	--- The label drawn faint (a hidden object, say).
+	faint: boolean?,
+	--- A fold arrow: open (pointing down) when true, closed when false, no
+	--- arrow when missing. Rows in a tree without one are indented by its
+	--- width, so icons line up.
+	fold: boolean?,
+	--- Sent when the fold arrow is clicked.
+	fold_action: string?,
+	--- A thin line in the left margin tying a member to its folder.
+	guide: boolean?,
+	--- A kit icon name ([`crate::Icon::named`]) or an image the host named
+	--- in [`crate::element::ImageIcons`].
+	icon: string?,
+	label: string,
+	--- Faint text at the right end.
+	meta: string?,
+	selected: boolean?,
+}
+--- Plain text.
+export type LabelProps = {
+	size: LabelSize?,
+	text: string,
+	tone: LabelTone?,
+	--- Wraps at its container's width (default); else one clipped line.
+	wrap: boolean?,
+}
+--- How large a label is.
+export type LabelSize = "small" | "body" | "title"
+--- How strongly a label reads.
+export type LabelTone = "fg" | "dim" | "faint" | "bad" | "accent"
 --- Which Bevy light a `light` entity becomes. Spot, directional and rect
 --- lights shine along the entity's local -Z axis. `intensity` is lumens,
 --- except for directional lights (lux). Directional lights ignore `range`.
 export type LightType = "point" | "spot" | "directional" | "rect"
+--- A bordered, scrolling box of rows (`item`s, its children), with an add
+--- and a remove button under it when `add` is given.
+export type ListProps = {
+	--- The action of the + button in a bar under the rows; no bar if missing.
+	add: string?,
+	--- Rows dragged onto the space around the rows drop here: this names
+	--- the target in the `Drop` event.
+	drop: string?,
+	--- Shown when there are no rows.
+	empty: string?,
+	--- The rows scroll past this height (px); none grows with them.
+	max_height: number?,
+	--- The action of the − button beside +; drawn disabled if missing.
+	remove: string?,
+}
 --- Texture placement on a brush face.
 export type Mapping = {
 	--- Shift along the face, in meters.
@@ -284,6 +382,8 @@ export type SliderProps = {
 	step: number?,
 	value: number,
 }
+--- Empty space that grows to fill a row, pushing what follows to its end.
+export type SpacerProps = {}
 --- A named column of tools.
 export type StripProps = {
 	label: string?,
@@ -370,10 +470,18 @@ declare ui: {
 	choice: (props: ChoiceProps & Children) -> Element,
 	--- A labelled colour: a swatch that opens red, green and blue sliders.
 	color: (props: ColorProps & Children) -> Element,
+	--- A modal card centred over a dim backdrop; its children are its body.
+	dialog: (props: DialogProps & Children) -> Element,
 	--- A horizontal rule between groups.
 	divider: (props: DividerProps & Children) -> Element,
 	--- A short instruction in a bubble, as a mode's tools show.
 	hint: (props: HintProps & Children) -> Element,
+	--- One selectable row of a list or tree. Set `key` for its identity.
+	item: (props: ItemProps & Children) -> Element,
+	--- Plain text.
+	label: (props: LabelProps & Children) -> Element,
+	--- A bordered, scrolling box of rows (`item`s, its children), with an add
+	list: (props: ListProps & Children) -> Element,
 	--- A muted line of explanation.
 	note: (props: NoteProps & Children) -> Element,
 	--- A labelled number box; edits send numbers to `bind`.
@@ -386,6 +494,8 @@ declare ui: {
 	section: (props: SectionProps & Children) -> Element,
 	--- A labelled slider. Dragging sends each value as a preview, and the last
 	slider: (props: SliderProps & Children) -> Element,
+	--- Empty space that grows to fill a row, pushing what follows to its end.
+	spacer: (props: SpacerProps & Children) -> Element,
 	--- A named column of tools.
 	strip: (props: StripProps & Children) -> Element,
 	--- A labelled text box; edits send text to `bind`.
@@ -424,6 +534,14 @@ export type UiCtx = {
 	inspector: any,
 	--- The Assets tab: the search typed, the project's model files matching it, and whether the map is saved in a project.
 	assets: { search: string, files: { string }, saved: boolean },
+	--- The Scene outline (the editor's own): `groups` (sorted; `name`, `open`, `selected` when every member is, `objects`) and ungrouped `objects`, each `{ id, name, hidden, selected, group, open, cuts }`.
+	scene: any,
+	--- The Settings dialog while it is open (the editor's own): its page, the project's name and folder, and the installed plugins.
+	settings: any,
+	--- The title bar (the editor's own): the project title, its menus and the people editing.
+	header: any,
+	--- The status bar (the editor's own): the camera hint, the brush being drawn and the latest status.
+	footer: { hint: string, brush: string, status: string },
 	--- The UI's own flags that are on (`toggle:<flag>` flips one): a group that is open.
 	flags: {[string]: boolean},
 	--- The usual control of a tool setting, by bind (`<tool>.<param>`).

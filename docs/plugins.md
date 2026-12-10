@@ -133,15 +133,27 @@ only), `selected`, `world` (the world settings, presets filled in),
 column alone. Tools placed with `place: "assets"` and `contributes.assets`
 sections appear in the Assets tab.
 
-The editor's own World tab, Inspector and Assets tab are scripts of this
-kind, in [`crates/mapper_desktop/src/ui/`](../crates/mapper_desktop/src/ui/): `world.luau` is a good
+The editor's own panels are scripts of this kind, in
+[`crates/mapper_desktop/src/ui/`](../crates/mapper_desktop/src/ui/). `editor.luau`
+requires one module per panel: `scene` (the Scene outline and the sidebar
+tabs), `world` (World tab), `inspector`, `assets` (Assets tab), `settings` (the
+Settings dialog), `header` and `footer` (the bars). `world.luau` is a good
 example of sliders, colours, dropdowns and a group that opens;
 `inspector.luau` of `vector` rows (`factor` shows radians as degrees). Their
 own binds and `editor:` actions are listed in `crates/mapper_desktop/src/editor_ui.rs`.
 
-The editor calls these functions when it redraws, never per frame, each in
-a fresh sandbox with `require` (the plugin's `lib`) and a limit of 250 ms;
-they cannot change the map. A function that fails or returns something that
+`scene`, `settings`, `header` and `footer` are editor-only places: their
+data is `ctx.scene`, `ctx.settings`, `ctx.header` and `ctx.footer`, and a
+plugin cannot add to them. Lists are `list` rows of `item`s (with `fold`,
+`check`, `end_icon`, `drag` and `drop`), with `label`, `spacer` and `dialog`
+(a modal card) for the rest; see the [UI reference](reference/ui.md).
+
+The editor calls these functions when it redraws, never per frame, in a
+sandbox with `require` (the plugin's `lib`) and a limit of 250 ms per call;
+they cannot change the map. The sandbox is loaded once and kept, and a call
+whose arguments are the same as last time is not run again: its result is
+kept. So a function must depend only on its arguments and keep no state of
+its own between calls. A function that fails or returns something that
 is not an element shows its error in place. See
 [examples/plugins/houses/ui.luau](../examples/plugins/houses/ui.luau).
 

@@ -3,14 +3,21 @@
 
 use super::*;
 
+/// A new selection redraws the Inspector, and the described panels in place
+/// (the outline's highlight).
 pub(super) fn refresh_selection(
     mut commands: Commands,
-    mut rows: Query<(&SceneRow, &mut ds::Ui)>,
     mut inspectors: Query<(Entity, &mut SelectionInspector)>,
-    view: Res<View>,
+    mut outlined: Local<Vec<String>>,
+    mut view: ResMut<View>,
     session: Res<Session>,
     network: Option<Res<Network>>,
 ) {
+    let chosen = selection::chosen(&view);
+    if *outlined != chosen {
+        *outlined = chosen;
+        view.redescribe = true;
+    }
     let Ok((container, mut inspector)) = inspectors.single_mut() else {
         return;
     };
@@ -21,12 +28,6 @@ pub(super) fn refresh_selection(
         return;
     };
     inspector.rendered = Some(view.selected.clone());
-    for (row, mut ui) in &mut rows {
-        let on = selection::chosen(&view).contains(&row.0);
-        if ui.on != on {
-            ui.on = on;
-        }
-    }
     let project = &workspace.editor.project;
     let host = network.as_ref().is_none_or(|network| network.0.is_host());
     let facts = plugin_view::Facts::of(project, workspace.root().ok(), &view, host);

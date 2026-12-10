@@ -1,7 +1,7 @@
 //! The Settings dialog: this project's name and which plugins it uses, and
 //! the plugins installed for this user. Edits are staged; Done keeps them and
 //! closing any other way asks first.
-use super::{dialog, *};
+use super::*;
 use mapper::plugin;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -52,9 +52,6 @@ pub struct State {
     removed: Option<(String, bool)>,
     more: bool,
 }
-
-#[derive(Component)]
-pub struct NameInput;
 
 impl State {
     fn dirty(&self) -> bool {
@@ -238,162 +235,133 @@ pub fn run(action: &Do, session: &Session, view: &mut View) {
     }
 }
 
-/// The dialog, drawn over the editor while it is open.
-pub fn spawn(root: &mut ChildSpawnerCommands, state: &State) {
-    let act = |d: Do| Action::Settings(d);
-    let page = |label: &str, p: Page| (label.to_owned(), act(Do::Page(p)), state.page == p);
-    let ask = state.asking.as_ref().map(|question| match question {
-        Question::Discard => dialog::Ask {
-            text: "You have unsaved changes.".into(),
-            cancel: ("Keep editing".into(), act(Do::Keep)),
-            confirm: ("Discard".into(), act(Do::Confirm)),
-            header: true,
-        },
-    });
-    let secondary = if state.page == Page::Plugins {
-        vec![
-            ("Install from zip…".to_owned(), act(Do::AddZip)),
-            ("Reload plugins".to_owned(), act(Do::Reload)),
-            ("Open plugins folder".to_owned(), act(Do::Reveal)),
-        ]
-    } else {
-        Vec::new()
-    };
-    let shell = dialog::Shell {
-        title: "Settings".into(),
-        pages: vec![
-            page("Project", Page::Project),
-            page("Plugins", Page::Plugins),
-        ],
-        secondary,
-        more_open: state.more,
-        more: act(Do::More),
-        primary: ("Done".into(), act(Do::Done)),
-        close: act(Do::Close),
-        ask,
-    };
-    dialog::spawn(root, shell, |body| match state.page {
-        Page::Project => project_page(body, state),
-        Page::Plugins => plugins_page(body, state),
-    });
-}
-
-fn project_page(body: &mut ChildSpawnerCommands, state: &State) {
-    let Some(folder) = &state.folder else {
-        text(body, "Save the map to give it a project.", 12., ds::DIM);
-        return;
-    };
-    dialog::field(
-        body,
-        "Name",
-        (
-            NameInput,
-            ds::text_field(),
-            EditableText::new(&state.name),
-            TextFont {
-                font_size: FontSize::Px(12.),
-                ..default()
-            },
-            TextColor(ds::FG),
-            Node {
-                width: px(260),
-                min_height: px(27),
-                padding: UiRect::axes(px(8), px(5)),
-                border_radius: BorderRadius::all(px(4)),
-                ..default()
-            },
-            BackgroundColor(ds::FIELD),
-        ),
-    );
-    text(
-        body,
-        format!(
-            "Saved in {} in {} and shared by every map there. More project settings will appear here.",
-            plugin::PROJECT_FILE,
-            folder.display()
-        ),
-        12.,
-        ds::DIM,
-    );
-}
-
-fn plugins_page(body: &mut ChildSpawnerCommands, state: &State) {
-    let note = if state.folder.is_some() {
-        "Installed for you and available in every project. Tick the ones to use in this one."
-    } else {
-        "Installed for you. Save the map to choose which ones this project uses."
-    };
-    text(body, note, 12., ds::DIM);
-    let rows = state
+/// What `ui/settings.luau` draws, as `ctx.settings`.
+pub fn model(state: &State) -> serde_json::Value {
+    use serde_json::json;
+    let plugins: Vec<_> = state
         .installed
         .values()
-        .map(|m| dialog::Row {
-            label: m.name.clone(),
-            meta: if builtin(&m.id).is_some() {
-                "built in".into()
-            } else {
-                m.version.clone()
-            },
-            selected: state.selected.as_deref() == Some(&m.id),
-            select: Action::Settings(Do::Select(m.id.clone())),
-            icon: Some(icon_file(state, m)),
-            check: state
-                .folder
-                .as_ref()
-                .filter(|_| builtin(&m.id).is_none())
-                .map(|_| {
-                    (
-                        state.enabled.contains(&m.id),
-                        Action::Settings(Do::Check(m.id.clone())),
-                    )
-                }),
+        .map(|m| {
+            let shipped = builtin(&m.id).is_some();
+            json!({
+                "id": m.id,
+                "name": m.name,
+                "meta": if shipped { "built in".to_owned() } else { m.version.clone() },
+                "selected": state.selected.as_deref() == Some(&m.id),
+                "checked": state.enabled.contains(&m.id),
+                "checkable": state.folder.is_some() && !shipped,
+                "icon": icon_name(m),
+            })
         })
         .collect();
-    dialog::list(
-        body,
-        rows,
-        "No plugins installed. Use + to install one from a folder, or More for a zip.",
-        Some(Action::Settings(Do::Add)),
-        state
-            .selected
-            .as_ref()
-            .filter(|id| builtin(id).is_none())
-            .map(|_| Action::Settings(Do::Remove)),
-    );
-    if let Some((id, _)) = &state.removed {
-        body.spawn(Node {
-            align_items: AlignItems::Center,
-            justify_content: JustifyContent::SpaceBetween,
-            ..default()
-        })
-        .with_children(|row| {
-            text(row, format!("Removed {id}."), 12., ds::DIM);
-            dialog::secondary(row, "Undo", Action::Settings(Do::Undo));
-        });
-    }
-    if let Some(plugin) = state
+    let selected = state
         .selected
         .as_ref()
         .and_then(|id| state.installed.get(id))
-    {
-        body.spawn(Node {
-            align_items: AlignItems::Center,
-            column_gap: px(8),
-            ..default()
-        })
-        .with_children(|head| {
-            super::plugin_icon::spawn(head, icon_file(state, plugin), 32.);
-            text(head, plugin.name.to_uppercase(), 11., ds::DIM);
+        .map(|m| {
+            let tools: Vec<&str> = m.tools.iter().map(|t| t.name.as_str()).collect();
+            json!({
+                "id": m.id,
+                "name": m.name,
+                "about": m.about,
+                "tools": tools,
+                "icon": icon_name(m),
+            })
         });
-        if !plugin.about.is_empty() {
-            text(body, &plugin.about, 12., ds::FG);
-        }
-        let tools: Vec<&str> = plugin.tools.iter().map(|t| t.name.as_str()).collect();
-        text(body, format!("Tools: {}", tools.join(", ")), 12., ds::DIM);
+    json!({
+        "page": match state.page {
+            Page::Project => "project",
+            Page::Plugins => "plugins",
+        },
+        "saved": state.folder.is_some(),
+        "project": state.folder.as_ref().map(|folder| json!({
+            "file": plugin::PROJECT_FILE,
+            "folder": folder.display().to_string(),
+        })),
+        "name": state.name,
+        "plugins": plugins,
+        "can_remove": state
+            .selected
+            .as_ref()
+            .is_some_and(|id| builtin(id).is_none()),
+        "removed": state.removed.as_ref().map(|(id, used)| json!({ "id": id, "used": used })),
+        "selected": selected,
+        "problems": state.problems,
+        "asking": state.asking.as_ref().map(|question| match question {
+            Question::Discard => "discard",
+        }),
+        "more": state.more,
+    })
+}
+
+/// The step a `settings:<do>` or `settings:<do>:<plugin id>` action names.
+pub fn action(name: &str) -> Option<Do> {
+    let rest = name.strip_prefix("settings:")?;
+    let page = |p: &str| match p {
+        "project" => Some(Page::Project),
+        "plugins" => Some(Page::Plugins),
+        _ => None,
+    };
+    if let Some((step, arg)) = rest.split_once(':') {
+        return match step {
+            "open" => page(arg).map(Do::Open),
+            "page" => page(arg).map(Do::Page),
+            "select" => Some(Do::Select(arg.to_owned())),
+            "check" => Some(Do::Check(arg.to_owned())),
+            _ => None,
+        };
     }
-    for problem in &state.problems {
-        text(body, problem, 11., ds::BAD);
+    Some(match rest {
+        "close" => Do::Close,
+        "done" => Do::Done,
+        "keep" => Do::Keep,
+        "confirm" => Do::Confirm,
+        "more" => Do::More,
+        "reload" => Do::Reload,
+        "reveal" => Do::Reveal,
+        "add" => Do::Add,
+        "add_zip" => Do::AddZip,
+        "remove" => Do::Remove,
+        "undo" => Do::Undo,
+        _ => return None,
+    })
+}
+
+/// Stages an edit of a `settings.` field; `None` for other binds.
+pub fn change(
+    view: &mut View,
+    bind: &str,
+    value: &serde_json::Value,
+) -> Option<Result<(), String>> {
+    if bind != "settings.name" {
+        return None;
     }
+    let Some(state) = view.settings.as_mut() else {
+        return Some(Err("Settings is not open".into()));
+    };
+    let Some(name) = value.as_str() else {
+        return Some(Err("The name must be text".into()));
+    };
+    // Only staged: the field already shows it, so nothing is redrawn.
+    state.name = name.to_owned();
+    Some(Ok(()))
+}
+
+/// The plugin icons the dialog names, for the host to load into
+/// `slopkit::element::ImageIcons` before drawing it.
+pub fn icons(state: &State) -> Vec<(String, super::plugin_icon::Source)> {
+    state
+        .installed
+        .values()
+        .filter_map(|m| Some((icon_name(m)?, icon_file(state, m)?)))
+        .collect()
+}
+
+/// The name an item gives a plugin's icon. It starts with `editor/` so the
+/// editor's script keeps it as is.
+fn icon_name(plugin: &plugin::Manifest) -> Option<String> {
+    let icon = plugin.icon.as_ref()?;
+    Some(format!("editor/settings/{}/{icon}", plugin.id))
 }
 
 /// The plugin's icon file in the library, if it names one.
@@ -411,18 +379,6 @@ fn builtin(id: &str) -> Option<&'static mapper::generate::Builtin> {
     mapper::generate::builtin_plugins()
         .iter()
         .find(|b| b.manifest.id == id)
-}
-
-/// Keeps the staged name in step with the field.
-pub fn name_input(inputs: Query<&EditableText, With<NameInput>>, mut view: ResMut<View>) {
-    let Ok(input) = inputs.single() else {
-        return;
-    };
-    if let Some(state) = view.settings.as_mut()
-        && state.name != input.value().to_string()
-    {
-        state.name = input.value().to_string();
-    }
 }
 
 /// Escape closes the dialog like its X.

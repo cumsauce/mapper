@@ -16,55 +16,6 @@ pub enum Source {
     Svg(String),
 }
 
-/// The icon to show in this node; replaced by the image or the fallback.
-#[derive(Component)]
-pub struct PluginIcon(pub Option<Source>);
-
-/// A square for a plugin's icon, `size` points wide.
-pub fn spawn(parent: &mut ChildSpawnerCommands, file: Option<Source>, size: f32) {
-    parent.spawn((
-        PluginIcon(file),
-        Node {
-            width: px(size),
-            height: px(size),
-            flex_shrink: 0.,
-            ..default()
-        },
-        Pickable::IGNORE,
-    ));
-}
-
-/// Fills each new icon node with its image or the generic glyph.
-pub fn load(
-    mut commands: Commands,
-    mut images: ResMut<Assets<Image>>,
-    nodes: Query<(Entity, &PluginIcon, &Node), Added<PluginIcon>>,
-) {
-    for (entity, icon, node) in &nodes {
-        let size = match node.width {
-            Val::Px(w) => w as u32,
-            _ => 32,
-        };
-        let image = icon
-            .0
-            .as_ref()
-            .and_then(|source| decode(source, size))
-            .map(|image| images.add(image));
-        let mut node = commands.entity(entity);
-        node.remove::<PluginIcon>();
-        match image {
-            Some(handle) => {
-                node.insert(ImageNode::new(handle));
-            }
-            None => {
-                node.with_children(|glyph| {
-                    glyph.spawn((PendingIcon(ds::Icon::Part), ds::Ink::Icon));
-                });
-            }
-        }
-    }
-}
-
 pub fn decode(source: &Source, size: u32) -> Option<Image> {
     let (bytes, svg) = match source {
         Source::File(path) => (
