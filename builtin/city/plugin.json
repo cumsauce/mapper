@@ -327,7 +327,7 @@
       ],
       "kind_docs": {
         "building": {
-          "about": "A building generated from a footprint of local [x, z] corners (any simple polygon) at the transform's height. facade sets floors, floor and ground heights, window bay, window size, sill and recess, shopfront, parapet, materials and window_prefab, a group placed in each upper window, roof_shape (flat; gable and hip on any footprint, from its straight skeleton, a gable standing its end faces up as walls; mansard) and roof_height (ridge over the eaves), lit (share of glowing windows), clutter (rooftop plant), awning color, slots (groups placed at door, ground_bay, balcony, cornice, roof; {prefab, every, floors}), setbacks ({floor, inset} where upper floors step back), bands ({from, to, wall, window_width, window_height, sill} for floor ranges) and pilasters (pier width). The longest wall gets a door. `interior: {}` makes any building walkable, setbacks included (corridor, rooms, stair, floors, lights): the built-in layout is laid along the longest wall over the footprint's bounding rectangle and kept inside each floor's outline, and rooms it cannot reach are opened into their neighbours. interior.plans replaces the layout, by floor from the ground, the last repeating: walls {from, to, doors (meters along from `from`)}, clipped to each floor's outline; stairs (near-left corners; 2.6 m wide, running +v); and rooms (points that must be reachable, or {at, use} where use is bedroom, kitchen, living, office, bathroom, shop or storage and picks the furniture), in [u, v] meters: u along the front wall from the left end of the footprint's extent seen from outside, v inward from the front of that extent. interior.handrails adds rails along stairs and floor openings, and interior.furniture places placeholder boxes against room walls (a set by room use, else by size; the built-in layout gives shop to an open ground floor and living, bedroom, kitchen, bathroom or storage by size elsewhere) without blocking doors, stairs or routes (both default off). The shaping op building_interior writes the built-in layout out for editing. Places that cannot be walked to are warned about. `garage: {}` makes it an open-deck car park instead of a building with windows: a deck every garage.floor_height (3 m) for garage.levels storeys (default facade.floors) plus a roof deck, columns on a grid, a low wall round each deck, bays garage.bay (2.5 m) wide painted in rows along the longest wall, an entry in the middle of that wall at ground level, and 1:7 ramps garage.ramp_width (6 m) wide laid out by garage.ramps: straight (the default; stacked in one strip along a side, each from one deck to the next, so one drives round the deck between ramps), switchback (two scissor strips side by side climbing turn about, a U-turn at each deck's end), split (split level: the front and back halves half a storey apart, joined across a gap by short ramps at both ends; needs 11 m of depth a half), helix (a square tower round a circular ramp of one turn a storey, in a back corner, or against a flat end outside the footprint if no corner holds it) or auto (whichever fits the most bays). Every ramp starts and ends on level deck. A layout the footprint has no room for is warned about and gives one level. A garage has no interior and a flat roof.",
+          "about": "A building generated from a footprint of local [x, z] corners (any simple polygon) at the transform's height. facade sets floors, floor and ground heights, window bay, window size, sill and recess, shopfront, parapet, materials and window_prefab, a group placed in each upper window, roof_shape (flat; gable and hip on any footprint, from its straight skeleton, a gable standing its end faces up as walls; mansard) and roof_height (ridge over the eaves), lit (share of glowing windows), clutter (rooftop plant), awning color, slots (groups placed at door, ground_bay, balcony, cornice, roof; {prefab, every, floors}), setbacks ({floor, inset} where upper floors step back), bands ({from, to, wall, window_width, window_height, sill} for floor ranges) and pilasters (pier width). The longest wall gets a door. `interior: {}` makes any building walkable, setbacks included (corridor, rooms, stair, floors, lights): the built-in layout is laid along the longest wall over the footprint's bounding rectangle and kept inside each floor's outline, and rooms it cannot reach are opened into their neighbours. interior.plans replaces the layout, by floor from the ground, the last repeating: walls {from, to, doors (meters along from `from`)}, clipped to each floor's outline; stairs (near-left corners; 2.6 m wide, running +v); and rooms (points that must be reachable, or {at, use} where use is bedroom, kitchen, living, office, bathroom, shop or storage and picks the furniture), in [u, v] meters: u along the front wall from the left end of the footprint's extent seen from outside, v inward from the front of that extent. interior.handrails adds rails along stairs and floor openings, and interior.furniture places placeholder boxes against room walls (a set by room use, else by size; the built-in layout gives shop to an open ground floor and living, bedroom, kitchen, bathroom or storage by size elsewhere) without blocking doors, stairs or routes (both default off). The shaping op building_interior writes the built-in layout out for editing. Places that cannot be walked to are warned about. `garage: {}` makes it an open-deck car park instead of a building with windows: a deck every garage.floor_height (3 m) for garage.levels storeys (default facade.floors) plus a roof deck, columns on a grid, a low wall round each deck, bays garage.bay (2.5 m) wide painted in rows along the longest wall, an entry in the middle of that wall at ground level, and 1:7 ramps garage.ramp_width (6 m) wide laid out by garage.ramps: straight (the default; stacked in one strip along a side, each from one deck to the next, so one drives round the deck between ramps), switchback (two scissor strips side by side climbing turn about, a U-turn at each deck's end), split (split level: the front and back halves half a storey apart, joined across a gap by short ramps at both ends; needs 11 m of depth a half), helix (a square tower round a circular ramp of one turn a storey, in a back corner, or against a flat end outside the footprint if no corner holds it) or auto (whichever fits the most bays). Every ramp starts and ends on level deck. A layout the footprint has no room for is warned about and gives one level. A garage has no interior and a flat roof. address {street, number} (written by city_fill) is passed through to the game data. Game data: each building publishes its `buildings` entry (world footprint, base, height to the roof deck or eaves, floors, use, doors with position, facing, kind and width, rooms per floor with use, outline and area when it has an interior, and a garage's levels, bays, entry and an outside helix tower's outline), `walks` (a door segment from just inside each entrance to 1.5 m outside; inside, corridor and room segments per floor through the doorways and stair segments joining floors; in a garage, deck segments along the aisles and ramp segments up every ramp layout) and, for a garage, every bay as `parking` with its deck and aisle access point. A helix tower standing outside the footprint is warned about when it overlaps another building.",
           "schema": {
             "type": "object",
             "properties": {
@@ -836,6 +836,30 @@
                     "description": "How the ramps climb: straight (one strip, all one way), switchback (two scissor strips, a U-turn at each end), split (split-level halves half a storey apart, short ramps at both ends), helix (a circular ramp tower, inside a back corner or outside against a flat end), or auto (the one that fits the most bays)."
                   }
                 }
+              },
+              "address": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "additionalProperties": false,
+                "description": "The street address, for the game data: the street the building fronts and its number. city_fill writes it; leave it out for none.",
+                "required": [
+                  "street",
+                  "number"
+                ],
+                "properties": {
+                  "street": {
+                    "type": "string",
+                    "description": "The street's name, else the id of the road the building fronts."
+                  },
+                  "number": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1000000,
+                    "description": "The house number: odd on one side of the street, even on the other."
+                  }
+                }
               }
             },
             "required": [
@@ -870,7 +894,15 @@
           }
         }
       },
-      "validate": "validate.luau"
+      "validate": "validate.luau",
+      "exports": [
+        {
+          "file": "buildings.json",
+          "data": [
+            "buildings"
+          ]
+        }
+      ]
     },
     {
       "script": "lot.luau",
@@ -880,7 +912,7 @@
       ],
       "kind_docs": {
         "ground": {
-          "about": "Open ground inside an outline of local [x, y, z] corners: surface paving, asphalt, parking (painted bays), grass, dirt, gravel, plaza (stone setts) or water (glossy, rippled, with shallows and foam along the banks). fence is a height, trees the spacing of scattered trees, cars the share of parking bays filled. items stand fountains, monuments, benches, lamps, kiosks, bollards, planters, trees, railings and quay walls on it. A `drape` ground follows the terrain inside its outline, `lift` meters over it, easing over `ease` meters to the outline's heights at its edges; off a terrain it is flat. props gives `tree`, `parked_car` and item models (a key per item kind) as in a road profile; without them built-in stand-ins are used. city_fill writes these.",
+          "about": "Open ground inside an outline of local [x, y, z] corners: surface paving, asphalt, parking (painted bays), grass, dirt, gravel, plaza (stone setts) or water (glossy, rippled, with shallows and foam along the banks). fence is a height, trees the spacing of scattered trees, cars the share of parking bays filled. items stand fountains, monuments, benches, lamps, kiosks, bollards, planters, trees, railings and quay walls on it. A `drape` ground follows the terrain inside its outline, `lift` meters over it, easing over `ease` meters to the outline's heights at its edges; off a terrain it is flat. props gives `tree`, `parked_car` and item models (a key per item kind) as in a road profile; without them built-in stand-ins are used. walks are polylines people walk (local [x, z] points, a width and a kind: plaza, path, promenade or footpath): the generator publishes them as `walks` game data and wears trodden lines along them into the surface, more with `weather` (0 new to 1 worn; it also ages the surface). A parking surface publishes its bays as `parking` game data (kind lot, the heading a parked car faces, and the aisle point it drives in from), and its aisles as `aisle` walks reaching the lot's edge unless `walks` gives them. city_fill writes these.",
           "schema": {
             "type": "object",
             "properties": {
@@ -1078,6 +1110,58 @@
                   "additionalProperties": false
                 },
                 "description": "Things standing on the ground: square and promenade furniture and quay walls."
+              },
+              "walks": {
+                "type": "array",
+                "maxItems": 200,
+                "description": "Where people walk across it, published as `walks` game data (segments joined where their ends meet; an outer end on the outline meets the sidewalk) and worn into the surface as trodden lines (the 32 longest segments).",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "points": {
+                      "type": "array",
+                      "minItems": 2,
+                      "maxItems": 200,
+                      "items": {
+                        "type": "array",
+                        "items": {
+                          "type": "number"
+                        },
+                        "minItems": 2,
+                        "maxItems": 2
+                      },
+                      "description": "Local `[x, z]` points along it."
+                    },
+                    "width": {
+                      "type": "number",
+                      "minimum": 0.5,
+                      "maximum": 30,
+                      "default": 2,
+                      "description": "Meters wide."
+                    },
+                    "kind": {
+                      "enum": [
+                        "plaza",
+                        "path",
+                        "promenade",
+                        "footpath",
+                        "aisle"
+                      ],
+                      "default": "footpath",
+                      "description": "What the walk graph calls it: across a square, a park path, along a waterfront, any other footpath, or a car park's aisle (not worn into the surface). A parking ground without aisle walks publishes its own, down each aisle and across the middle."
+                    }
+                  },
+                  "required": [
+                    "points"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "weather": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1,
+                "description": "How worn the surface is, 0 new to 1 badly worn: ages it and deepens the trodden lines along its walks. Default: lightly aged (0.3)."
               }
             },
             "required": [
@@ -1122,7 +1206,27 @@
           "file": "lanes.json",
           "data": [
             "lanes",
-            "signals"
+            "signals",
+            "crossings"
+          ]
+        },
+        {
+          "file": "walks.json",
+          "data": [
+            "walks"
+          ]
+        },
+        {
+          "file": "parking.json",
+          "data": [
+            "parking"
+          ]
+        },
+        {
+          "file": "transit.json",
+          "data": [
+            "stops",
+            "routes"
           ]
         }
       ],
@@ -1132,7 +1236,7 @@
       ],
       "kind_docs": {
         "road": {
-          "about": "A road between two road_node entities. Prefer shape_map road, which makes the nodes and splits crossings. via are the points where the straights would meet; each becomes a clothoid, arc, clothoid curve and sets the height there. profile sets lanes (traffic keeps right), parking, bike, median, sidewalk, curb, corner_radius, markings and materials. profile.turn_lane adds turn lanes. profile.bus_lane makes the outermost lane each way a bus lane (true) or adds one that wide (a number), painted red-brown with BUS. profile.tram lays grooved tram rails in the innermost lanes, with poles and wires. profile.speed_bumps puts solid humps across the carriageway that many meters apart, clear of intersections. profile.rail marks a railway: roads meeting it at a road_node cross on the level, with rails across, crossbucks and half barriers. profile.traffic false makes a footpath or pedestrian street: its lanes only give the paved width and lanes.json has none for it. Presets: alley, street, avenue, boulevard, highway, dirt, track, race, cobble, rail, tram, footpath, pedestrian. merge makes it a one-way ramp into another road's side. furniture repeats a prefab group or glTF along either side. profile.layers and profile.sweeps make any other kind of road; profile.props gives lamps, barriers, piers and the rest their models. plugin_report roads reports curves, grades, lanes and the blocks enclosed. Revise roads with road_edit (new points, preset or profile, keeping the ID), road_split, road_join and road_remove (which tidies the intersections left behind).",
+          "about": "A road between two road_node entities. Prefer shape_map road, which makes the nodes and splits crossings. via are the points where the straights would meet; each becomes a clothoid, arc, clothoid curve and sets the height there. profile sets lanes (traffic keeps right), parking, bike, median, sidewalk, curb, corner_radius, markings and materials. profile.turn_lane adds turn lanes. profile.bus_lane makes the outermost lane each way a bus lane (true) or adds one that wide (a number), painted red-brown with BUS. profile.tram lays grooved tram rails in the innermost lanes, with poles and wires. profile.speed_bumps puts solid humps across the carriageway that many meters apart, clear of intersections. profile.rail marks a railway: roads meeting it at a road_node cross on the level, with rails across, crossbucks and half barriers. profile.traffic false makes a footpath or pedestrian street: its lanes only give the paved width and lanes.json has none for it. Bus stops stand where `bus_stop` props do, else every profile.bus_stops meters along a bus_lane road; profile.tram_stops spaces tram stops along tram roads (each with a shelter). The generator publishes game data besides lanes and signals: walks (sidewalk centre lines, crosswalks, corners, footpaths), parking (street bays in the parking lanes), stops and routes (bus and tram, along the lanes), signal timings (cycle, timings, walk) and crossings (level crossings, each barrier's boom a mesh of its own to turn). Presets: alley, street, avenue, boulevard, highway, dirt, track, race, cobble, rail, tram, footpath, pedestrian. merge makes it a one-way ramp into another road's side. furniture repeats a prefab group or glTF along either side. profile.layers and profile.sweeps make any other kind of road; profile.props gives lamps, barriers, piers and the rest their models. plugin_report roads reports curves, grades, lanes and the blocks enclosed. Revise roads with road_edit (new points, preset or profile, keeping the ID), road_split, road_join and road_remove (which tidies the intersections left behind).",
           "schema": {
             "type": "object",
             "properties": {
@@ -1625,7 +1729,7 @@
                   "tram": {
                     "type": "boolean",
                     "default": false,
-                    "description": "Grooved tram rails in the innermost lane each way, with `tram_pole`s and overhead wires; lanes.json marks those lanes `tram`."
+                    "description": "Grooved tram rails in the innermost lane each way, with `tram_pole`s and overhead wires; lanes.json marks those lanes `tram`. Where two or more tram roads meet, the rails and wires run on across the junction, held by `tram_pole`s on its corners; at a roundabout they go round its innermost circle, with poles on the island."
                   },
                   "speed_bumps": {
                     "type": "number",
@@ -1643,6 +1747,20 @@
                     "type": "boolean",
                     "default": true,
                     "description": "false: nothing drives here (footpath, pedestrian presets). Its lanes only give the paved width; it has no lanes in lanes.json, no signals or signs, and a pedestrian street 4 m or wider gets bollards across its ends."
+                  },
+                  "tram_stops": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 5000,
+                    "default": 400,
+                    "description": "Meters between tram stops along a road with tram (each with a shelter on the sidewalk and published in `stops`); at least one on a road over 30 m long. 0 for none."
+                  },
+                  "bus_stops": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 5000,
+                    "default": 400,
+                    "description": "Meters between bus stops along a bus_lane road that has no `bus_stop` props (each with a shelter on the sidewalk and published in `stops`); at least one on a road over 30 m long. 0 for none."
                   }
                 },
                 "additionalProperties": false,
@@ -2232,7 +2350,7 @@
     {
       "id": "city_fill",
       "script": "ops/city_fill.luau",
-      "about": "Fill the blocks between roads with lots, buildings and open ground, by district: downtown, midtown, houses, industrial, park, parking (a multi-storey car park on a block of 4000 m² or more), plaza (a paved square round a fountain or monument, with benches, trees, lamps and kiosks; buildings on the short sides of a large block), waterfront (a quay wall where water reaches in, a promenade along the water and low mixed buildings behind) or suburb (cul-de-sac streets with turnarounds branching from the surrounding road of a large block, detached houses facing every street). Running it again with the same `id` replaces what it made, a suburb's streets included. Unless `level` is false it sinks the terrain under what it made; unless `drape` is false its grounds follow the terrain; each building stands on the lowest ground under it.",
+      "about": "Fill the blocks between roads with lots, buildings and open ground, by district: downtown, midtown, houses, industrial, park, parking (a multi-storey car park on a block of 4000 m² or more), plaza (a paved square round a fountain or monument, with benches, trees, lamps and kiosks; buildings on the short sides of a large block), waterfront (a quay wall following the water's edge where it reaches in, a promenade along the water and low mixed buildings behind) or suburb (cul-de-sac streets with turnarounds branching from the surrounding road of a large block, detached houses facing every street). Running it again with the same `id` replaces what it made, a suburb's streets included: where a cul-de-sac split a road, the road is joined back into one. Every building gets an `address` {street, number} on the street it fronts (the road's name, or its ID without a piece's `-N`; odd numbers on the left, even on the right, rising along the road about 2 per 10 m). Plazas, promenades and park paths get `walks` reaching the block's edge. Unless `level` is false it sinks the terrain under what it made; unless `drape` is false its grounds follow the terrain; each building stands on the lowest ground under it.",
       "params_schema": {
         "type": "object",
         "properties": {
@@ -2613,7 +2731,7 @@
     {
       "id": "city_grid",
       "script": "ops/city_grid.luau",
-      "about": "A whole town in one call: a graded street grid like `road_grid` with the terrain levelled under it, then every block filled like `city_fill` (towers in the middle, then midtown, then houses, industry, parks and parking at the edge, or the `edge` mix given; with `waterfront`, blocks beside water are waterfront). Running it again with the same `id` replaces the buildings and grounds, not the roads.",
+      "about": "A whole town in one call: a graded street grid like `road_grid` with the terrain levelled under it, then every block filled like `city_fill` (towers in the middle, then midtown, then houses, industry, parks and parking at the edge, or the `edge` mix given; with `waterfront`, blocks beside water are waterfront). Running it again with the same `id` replaces the buildings and grounds (and suburb streets, joining the roads they split back), not the grid roads.",
       "params_schema": {
         "type": "object",
         "required": [

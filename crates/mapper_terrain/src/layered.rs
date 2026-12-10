@@ -43,12 +43,23 @@ struct GpuTrack {
     look: Vec4,
 }
 
+#[derive(ShaderType, Reflect, Debug, Clone, Copy, Default)]
+struct GpuPath {
+    // a, b
+    ends: Vec4,
+    // half, grime, polish, sink
+    band: Vec4,
+    // rut, scuff, mottle, unused
+    look: Vec4,
+}
+
 #[derive(ShaderType, Reflect, Debug, Clone)]
 struct Params {
     shape: Vec4,
     state: Vec4,
     tiles: Vec4,
     tracks: [GpuTrack; TRACKS],
+    paths: [GpuPath; PATHS],
     seed: u32,
     feather: Vec2,
     marks: [GpuMark; MARKS],
@@ -91,6 +102,14 @@ impl LayeredSurface {
                 look: Vec4::new(t.sink, t.rut, t.scuff, t.mottle),
             };
         }
+        let mut paths = [GpuPath::default(); PATHS];
+        for (to, w) in paths.iter_mut().zip(&recipe.paths) {
+            *to = GpuPath {
+                ends: Vec4::new(w.a[0], w.a[1], w.b[0], w.b[1]),
+                band: Vec4::new(w.half, w.grime, w.polish, w.sink),
+                look: Vec4::new(w.rut, w.scuff, w.mottle, 0.),
+            };
+        }
         let mut tiles = Vec4::ONE;
         for (i, slot) in slots.iter().take(SLOTS).enumerate() {
             tiles[i] = slot.tile_m;
@@ -103,7 +122,12 @@ impl LayeredSurface {
         };
         LayeredSurface {
             params: Params {
-                shape: Vec4::new(recipe.width, recipe.age, recipe.grain, 0.),
+                shape: Vec4::new(
+                    recipe.width,
+                    recipe.age,
+                    recipe.grain,
+                    recipe.paths.len().min(PATHS) as f32,
+                ),
                 state: Vec4::new(
                     recipe.wear,
                     f32::from(u8::from(recipe.upright)),
@@ -112,6 +136,7 @@ impl LayeredSurface {
                 ),
                 tiles,
                 tracks,
+                paths,
                 seed: recipe.seed,
                 feather: recipe.feather.into(),
                 marks,
@@ -140,5 +165,15 @@ impl MaterialExtension for LayeredSurface {
         AssetPath::from_path_buf(embedded_path!("layered.wesl"))
             .with_source("embedded")
             .into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn params_fit_a_uniform_buffer() {
+        assert!(Params::min_size().get() < 64 * 1024);
     }
 }

@@ -308,3 +308,183 @@ fn a_ramp_layout_that_does_not_fit_is_warned_about() {
         );
     }
 }
+
+/// The game data the generators publish for a map: (buildings, walks, parking).
+fn game_data(project: &Project) -> (Vec<Value>, Vec<Value>, Vec<Value>) {
+    let data = crate::generate::lower_data(project);
+    let list = |name: &str| {
+        data.get(name)
+            .and_then(|v| v.as_array().cloned())
+            .unwrap_or_default()
+    };
+    (list("buildings"), list("walks"), list("parking"))
+}
+
+fn xyz(p: &Value) -> [f64; 3] {
+    [0, 1, 2].map(|k| p[k].as_f64().unwrap())
+}
+
+/// Whether walking the segments from `from`, joined where ends meet within
+/// 5 cm, reaches one that `goal` accepts.
+fn reaches(walks: &[Value], from: [f64; 3], goal: impl Fn(&Value) -> bool) -> bool {
+    let near = |a: [f64; 3], b: [f64; 3]| (0..3).all(|k| (a[k] - b[k]).abs() < 0.05);
+    let mut seen = vec![false; walks.len()];
+    let mut front = vec![from];
+    while let Some(q) = front.pop() {
+        for (i, w) in walks.iter().enumerate() {
+            if seen[i] {
+                continue;
+            }
+            let (a, b) = (xyz(&w["a"]), xyz(&w["b"]));
+            if near(a, q) || near(b, q) {
+                seen[i] = true;
+                if goal(w) {
+                    return true;
+                }
+                front.push(a);
+                front.push(b);
+            }
+        }
+    }
+    false
+}
+
+/// Where the building's door segment ends outside.
+fn outside(walks: &[Value]) -> [f64; 3] {
+    let door = walks
+        .iter()
+        .find(|w| w["kind"] == "door")
+        .expect("no door walk");
+    xyz(&door["b"])
+}
+
+#[test]
+fn a_building_with_an_interior_publishes_doors_rooms_and_a_walk_to_the_top() {
+    let editor = put(json!({"type": "building",
+        "footprint": [[-8, -7], [8, -7], [8, 7], [-8, 7]],
+        "interior": {}, "address": {"street": "Main Street", "number": 12},
+        "facade": {"floors": 3}}));
+    let (lowered, warnings) = lower(&editor.project);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    evaluate(&lowered).unwrap();
+    let (buildings, walks, parking) = game_data(&editor.project);
+    assert!(parking.is_empty());
+    assert_eq!(buildings.len(), 1);
+    let b = &buildings[0];
+    assert_eq!(b["id"], "b");
+    assert_eq!(b["floors"], 3);
+    assert_eq!(b["address"], json!({"street": "Main Street", "number": 12}));
+    assert_eq!(b["footprint"].as_array().unwrap().len(), 4);
+    assert!((b["height"].as_f64().unwrap() - (4. + 2. * 3.2)).abs() < 1e-3);
+    let doors = b["doors"].as_array().unwrap();
+    assert_eq!(doors.len(), 1);
+    assert!(doors[0]["width"].as_f64().unwrap() > 1.);
+    let rooms = b["rooms"].as_array().unwrap();
+    for floor in 0..3 {
+        assert!(
+            rooms.iter().any(|r| r["floor"] == floor),
+            "no rooms on floor {floor}"
+        );
+    }
+    for r in rooms {
+        assert!(r["area"].as_f64().unwrap() > 1., "{r}");
+        assert_eq!(r["outline"].as_array().unwrap().len(), 4);
+        assert!(r["use"].is_string());
+    }
+    // From the pavement through the door, up the stairs to a room on top.
+    let start = outside(&walks);
+    assert!(start[1].abs() < 1e-3);
+    assert!(reaches(&walks, start, |w| w["kind"] == "stair" && w["level"] == 1));
+    assert!(reaches(&walks, start, |w| w["kind"] == "room" && w["level"] == 2));
+    assert!(walks.iter().all(|w| w["owner"] == "b"));
+}
+
+#[test]
+fn a_building_without_an_interior_publishes_its_door_and_no_address() {
+    let editor = put(json!({"type": "building",
+        "footprint": [[0, 0], [12, 0], [12, 8], [0, 8]], "facade": {"floors": 2}}));
+    let (buildings, walks, _) = game_data(&editor.project);
+    assert_eq!(buildings.len(), 1);
+    assert!(buildings[0].get("address").is_none());
+    assert!(buildings[0].get("rooms").is_none());
+    assert_eq!(walks.len(), 1);
+    assert_eq!(walks[0]["kind"], "door");
+    // The door is in the longest wall, its outer end 1.5 m out.
+    let at = xyz(&buildings[0]["doors"][0]["at"]);
+    let out = xyz(&walks[0]["b"]);
+    let away = ((at[0] - out[0]).powi(2) + (at[2] - out[2]).powi(2)).sqrt();
+    assert!((away - 1.5).abs() < 1e-2, "{away}");
+}
+
+/// A three-level garage's game data: bays on every deck and a walk from
+/// the entry up the ramps onto the roof deck (level 3).
+fn garage_data(footprint: Value, ramps: &str) -> Value {
+    let editor = put(json!({"type": "building", "footprint": footprint,
+        "garage": {"ramps": ramps}, "facade": {"floors": 3}}));
+    let (_, warnings) = lower(&editor.project);
+    assert!(warnings.is_empty(), "{ramps}: {warnings:?}");
+    let (buildings, walks, parking) = game_data(&editor.project);
+    assert_eq!(buildings.len(), 1);
+    let b = &buildings[0];
+    assert_eq!(b["use"], "garage", "{ramps}");
+    assert_eq!(b["garage"]["levels"], 4, "{ramps}");
+    assert_eq!(
+        b["garage"]["bays"].as_u64().unwrap() as usize,
+        parking.len(),
+        "{ramps}"
+    );
+    assert_eq!(b["doors"][0]["kind"], "garage");
+    for level in 0..4 {
+        assert!(
+            parking
+                .iter()
+                .any(|p| p["level"] == level && p["kind"] == "garage"),
+            "{ramps}: no bays on deck {level}"
+        );
+    }
+    assert!(parking.iter().all(|p| p["access"].is_array()));
+    let start = outside(&walks);
+    assert!(reaches(&walks, start, |w| w["kind"] == "ramp"), "{ramps}");
+    assert!(
+        reaches(&walks, start, |w| w["kind"] == "deck" && w["level"] == 3),
+        "{ramps}: the roof deck cannot be walked to"
+    );
+    b.clone()
+}
+
+#[test]
+fn a_garage_publishes_bays_and_a_walk_up_every_ramp_layout() {
+    for ramps in ["straight", "switchback", "helix"] {
+        let b = garage_data(json!([[0, 0], [40, 0], [40, 30], [0, 30]]), ramps);
+        assert!(b["garage"].get("tower").is_none(), "{ramps}");
+    }
+    // The helix outside a narrow garage gives its tower's outline.
+    let b = garage_data(json!([[0, 0], [40, 0], [40, 16], [0, 16]]), "helix");
+    assert_eq!(b["garage"]["tower"].as_array().unwrap().len(), 4);
+}
+
+#[test]
+fn a_helix_tower_over_a_neighbour_is_warned_about() {
+    let mut editor = put(json!({"type": "building",
+        "footprint": [[0, 0], [40, 0], [40, 16], [0, 16]],
+        "garage": {"ramps": "helix"}, "facade": {"floors": 3}}));
+    // A house against each end: the tower stands on one of them.
+    for (id, x) in [("west", -10.), ("east", 42.)] {
+        let entity = Entity::new(
+            id,
+            id,
+            EntityKind::from_value(json!({"type": "building",
+                "footprint": [[x, 4.], [x + 8., 4.], [x + 8., 12.], [x, 12.]],
+                "facade": {"floors": 1}}))
+            .unwrap(),
+        );
+        editor.apply(vec![Command::Put { entity }]).unwrap();
+    }
+    let (_, warnings) = lower(&editor.project);
+    assert!(
+        warnings
+            .iter()
+            .any(|w| w.starts_with("b:") && w.contains("helix tower") && w.contains("overlaps")),
+        "{warnings:?}"
+    );
+}

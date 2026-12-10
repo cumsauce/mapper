@@ -6,12 +6,17 @@
 -- building stands on the lowest ground under it, buried on a slope rather
 -- than floating. Unless `drape` is false its grounds follow the terrain
 -- (lib/lot/drape). Plaza, waterfront and suburb lay out a block in their own
--- modules (lib/lot/<district>), through the helpers `F` below.
+-- modules (lib/lot/<district>), through the helpers `F` below. Every building
+-- gets an `address` on the street it fronts (lib/lot/address); plazas,
+-- promenades and park paths carry `walks` for the walk graph.
 --   {"op": "city_fill", "id": "old-town", "district": "midtown"}
 local v = require("vec")
 local net = require("ops/net")
 local plan = require("lot/plan")
 local drape = require("lot/drape")
+local clear = require("lot/clear")
+local address = require("lot/address")
+local aisles = require("lot/aisles")
 
 local range = plan.range
 local facade, lots, inside, surface = plan.facade, plan.lots, plan.inside, plan.surface
@@ -131,11 +136,7 @@ return function(args)
 	end
 	-- What an earlier fill with this id made goes first: a suburb's streets
 	-- would change the blocks.
-	for _, e in map.list() do
-		if e.group == id then
-			map.delete(e.id)
-		end
-	end
+	clear(id)
 	local blocks = {}
 	for _, block in net.blocks() do
 		local ring = block.corners
@@ -167,6 +168,8 @@ return function(args)
 	local made = {}
 	-- Per entity: the ground a building sits on, and grounds not to sink.
 	local seats, unsunk = {}, {}
+	-- Per building: the plan point of its front, for its address.
+	local fronts = {}
 	local block_ground, block_lift = nil, LIFT
 	-- Whether the terrain sinks under this block's grounds.
 	local sinking = true
@@ -221,6 +224,7 @@ return function(args)
 		end
 		local e = add(kind, "Building", seat(footprint, fallback))
 		seats[e.id] = { outline = block_ground, lift = block_lift }
+		fronts[e.id] = fallback
 		return e
 	end
 	local function frame(lot)
@@ -264,13 +268,13 @@ return function(args)
 	-- The block's own ground, which buildings sit on. `opts`: lift over the
 	-- street, drape_lift over the terrain when draped, items, and sink =
 	-- false to leave the terrain alone under it and the rest of the block's
-	-- grounds (when draped).
+	-- grounds (when draped), walks (see lib/lot/trodden).
 	function F.base(ring, surface, trees, cars, opts)
 		opts = opts or {}
 		local lift = opts.lift or LIFT
 		local extra = nil
-		if opts.items then
-			extra = { items = opts.items }
+		if opts.items or opts.walks then
+			extra = { items = opts.items, walks = opts.walks }
 		end
 		if opts.sink == false then
 			sinking = false
@@ -311,7 +315,7 @@ return function(args)
 		end
 		local base, trees = SURFACE[district][1], SURFACE[district][2]
 		local cars = if base == "parking" then 0.55 else 0
-		F.base(ring, base, trees, cars)
+		local block = F.base(ring, base, trees, cars)
 		if district == "park" then
 			-- Paths from the corners of the longest sides through the middle.
 			local n = #ring
@@ -320,13 +324,27 @@ return function(args)
 				local stop = ring[i + 1]
 				local side = v.scale(v.right(v.unit(v.sub(stop, middle))), 1.2)
 				local strip = { v.add(middle, side), v.add(stop, side), v.sub(stop, side), v.sub(middle, side) }
-				add(ground(strip, 0.12, "gravel", 0, 0, 0), "Path", 0)
+				-- Walked from the block's edge (its sidewalk) to the middle,
+				-- where the paths meet.
+				local walks = { { points = { stop, middle }, width = 2.4, kind = "path" } }
+				add(ground(strip, 0.12, "gravel", 0, 0, 0, false, { walks = walks }), "Path", 0)
 			end
 		elseif district == "parking" and math.abs(geo.area(ring)) >= GARAGE_AREA then
 			-- A multi-storey car park; the rest stays surface parking.
 			local corners = garage_lot(ring)
 			if corners then
 				building(corners, garage_facade(`{id}-{#made + 1}`, lit), corners[1], { garage = {} })
+				-- The aisles go round the car park and reach its entry: the
+				-- middle of its longest wall, 1.5 m out (lib/building/garage).
+				local long = geo.longest(corners)
+				local a, b = corners[long], corners[long % #corners + 1]
+				local middle = v.scale(v.add(a, b), 0.5)
+				local out = v.right(v.unit(v.sub(b, a)))
+				if v.dot(out, v.sub(middle, plan.middle(corners))) < 0 then
+					out = v.scale(out, -1)
+				end
+				local door = v.add(middle, v.scale(out, 1.5))
+				block.kind.walks = aisles.walks(ring, { corners }, { door })
 			end
 		end
 		for _, lot in lots(ring, district) do
@@ -406,6 +424,7 @@ return function(args)
 			end
 		end
 	end
+	address(made, fronts)
 	for _, entity in made do
 		map.put(entity)
 	end

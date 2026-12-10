@@ -247,7 +247,54 @@ fn add(total: &mut Output, made: &Output) {
     total.placements.extend(made.placements.iter().map(copy));
     total.warnings.extend(made.warnings.iter().cloned());
     total.stand_ins.extend(made.stand_ins.iter().cloned());
-    total
-        .data
-        .extend(made.data.iter().map(|(k, v)| (k.clone(), v.clone())));
+    for (name, value) in &made.data {
+        match total.data.get_mut(name) {
+            Some(was) => join(was, value),
+            None => {
+                total.data.insert(name.clone(), value.clone());
+            }
+        }
+    }
+}
+
+/// Two runs' results under one name, as when every entity of a kind publishes
+/// its part: lists are joined, objects merged (lists in them joined too), and
+/// anything else is the later value.
+fn join(was: &mut serde_json::Value, more: &serde_json::Value) {
+    use serde_json::Value;
+    match (was, more) {
+        (Value::Array(a), Value::Array(b)) => a.extend(b.iter().cloned()),
+        (Value::Object(a), Value::Object(b)) => {
+            for (k, v) in b {
+                match a.get_mut(k) {
+                    Some(old) => join(old, v),
+                    None => {
+                        a.insert(k.clone(), v.clone());
+                    }
+                }
+            }
+        }
+        (was, more) => *was = more.clone(),
+    }
+}
+
+#[cfg(test)]
+mod join_tests {
+    use serde_json::json;
+
+    #[test]
+    fn parts_of_one_result_are_joined() {
+        let mut a = json!({"bays": [1], "name": "x", "more": {"n": [1]}});
+        super::join(
+            &mut a,
+            &json!({"bays": [2], "name": "y", "more": {"n": [2], "m": 3}}),
+        );
+        assert_eq!(
+            a,
+            json!({"bays": [1, 2], "name": "y", "more": {"n": [1, 2], "m": 3}})
+        );
+        let mut l = json!([1]);
+        super::join(&mut l, &json!([2, 3]));
+        assert_eq!(l, json!([1, 2, 3]));
+    }
 }

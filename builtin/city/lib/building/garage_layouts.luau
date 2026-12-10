@@ -10,6 +10,13 @@
 --   full     {vlo, vhi}: bands of the outline walled from the ground up
 --   clear    plan rectangles kept free of columns and bays
 --   draw(d)  the ramps and their walls
+-- and for the game data (building/garage_data):
+--   paths    {points = {{u, v, y}}, kind}: walks along the ramps ("ramp",
+--            bottom first) and through the helix tower's doors ("deck")
+--   ports    {u, v, y}: where those paths meet a deck
+--   blocks   plan rectangles no walk on any deck crosses (ramp strips and
+--            their walls, the helix tower)
+--   tower    the helix tower's plan rectangle when it stands outside the plan
 -- `G` is what garage.build knows of the building (see there).
 local S = require("interior/solids")
 local shape = require("interior/shape")
@@ -84,6 +91,21 @@ local function rs(axis, r0, r1, s0, s1)
 	return { s0, s1, r0, r1 }
 end
 
+-- A point given along (r) and across (s) ramps on `axis`, with a height.
+local function pt(axis, r, s, y)
+	if axis == "u" then
+		return { r, s, y }
+	end
+	return { s, r, y }
+end
+
+-- A ramp's walk from `a` up to `b`, both ends ports onto their decks.
+local function ramp_walk(lay, a, b)
+	lay.paths[#lay.paths + 1] = { points = { a, b }, kind = "ramp" }
+	lay.ports[#lay.ports + 1] = a
+	lay.ports[#lay.ports + 1] = b
+end
+
 -- A sloped slab over the rectangle r0..r1 by s0..s1 on `axis`, at `y0` at
 -- r0 and `y1` at r1, `run` long.
 local function slope(d, G, axis, r0, r1, s0, s1, y0, y1, run)
@@ -116,7 +138,17 @@ end
 -- Decks one above another over the whole plan, each but the ground less
 -- `holes(k)`; the ground's low wall open at the entry.
 local function uniform(G, levels, holes)
-	local lay = { levels = levels, slabs = {}, storeys = {}, floors = {}, full = {}, clear = {} }
+	local lay = {
+		levels = levels,
+		slabs = {},
+		storeys = {},
+		floors = {},
+		full = {},
+		clear = {},
+		paths = {},
+		ports = {},
+		blocks = {},
+	}
 	for k = 1, levels do
 		lay.slabs[k] = { holes = holes(k), y = G.deck(k) }
 	end
@@ -161,6 +193,11 @@ function M.straight(G)
 		return { strip }
 	end)
 	lay.clear = { rs(axis, r0 - ramp.approach, r1 + ramp.approach, s0 - 1, s1 + 1) }
+	lay.blocks = { rs(axis, r0, r1, s0 - WALL, s1 + WALL) }
+	for k = 0, levels - 1 do
+		local sm = (s0 + s1) / 2
+		ramp_walk(lay, pt(axis, r0, sm, G.deck(k)), pt(axis, r1, sm, G.deck(k + 1)))
+	end
 	function lay.draw(d)
 		for k = 0, levels - 1 do
 			slope(d, G, axis, r0, r1, s0, s1, G.deck(k), G.deck(k + 1), run)
@@ -207,6 +244,16 @@ function M.switchback(G)
 		return { strip(bb) }
 	end)
 	lay.clear = { rs(axis, r0 - ramp.approach, r1 + ramp.approach, s0 - 1, s1 + 1) }
+	lay.blocks = { rs(axis, r0, r1, s0 - WALL, s1 + WALL) }
+	for k = 0, levels - 1 do
+		if k % 2 == 0 then
+			local sm = (a[1] + a[2]) / 2
+			ramp_walk(lay, pt(axis, r0, sm, G.deck(k)), pt(axis, r1, sm, G.deck(k + 1)))
+		else
+			local sm = (bb[1] + bb[2]) / 2
+			ramp_walk(lay, pt(axis, r1, sm, G.deck(k)), pt(axis, r0, sm, G.deck(k + 1)))
+		end
+	end
 	function lay.draw(d)
 		for k = 0, levels - 1 do
 			if k % 2 == 0 then
@@ -296,7 +343,16 @@ function M.split(G)
 	end
 	local fronts = { { b[1] - 1, b[2] + 1, g0, b[4] + 1 } }
 	local backs = { { b[1] - 1, b[2] + 1, b[3] - 1, g1 } }
-	local lay = { levels = levels, slabs = {}, storeys = {}, floors = {}, full = { { g0, g1 } } }
+	local lay = {
+		levels = levels,
+		slabs = {},
+		storeys = {},
+		floors = {},
+		full = { { g0, g1 } },
+		paths = {},
+		ports = {},
+		blocks = {},
+	}
 	for k = 1, levels do
 		lay.slabs[#lay.slabs + 1] = { holes = fronts, y = front(k) }
 	end
@@ -316,34 +372,46 @@ function M.split(G)
 	-- Rows of stalls from each half's outer wall inward, an aisle kept
 	-- along the gap for the ramps.
 	local stall, aisle = K.STALL, K.AISLE
+	-- Which way each row faces its aisle (+1 toward +v) rides along in
+	-- `sides`.
 	local front_rows, back_rows = {}, {}
+	local front_sides, back_sides = {}, {}
 	local start = b[3] + WALL + 0.1
 	while start < g0 do
-		for _, rv in ipairs({ start, start + stall + aisle }) do
+		for i, rv in ipairs({ start, start + stall + aisle }) do
 			if rv + stall <= g0 - aisle then
 				front_rows[#front_rows + 1] = rv
+				front_sides[#front_rows] = i == 1 and 1 or -1
 			end
 		end
 		start += 2 * stall + aisle
 	end
 	start = b[4] - WALL - 0.1 - stall
 	while start > g1 do
-		for _, rv in ipairs({ start, start - stall - aisle }) do
+		for i, rv in ipairs({ start, start - stall - aisle }) do
 			if rv >= g1 + aisle then
 				back_rows[#back_rows + 1] = rv
+				back_sides[#back_rows] = i == 1 and -1 or 1
 			end
 		end
 		start -= 2 * stall + aisle
 	end
 	for k = 0, levels do
-		local fl = { y = front(k), vhi = g0, ground = k == 0, rows = front_rows }
+		local fl = { y = front(k), vhi = g0, ground = k == 0, rows = front_rows, sides = front_sides }
 		if k == 0 then
 			fl.gaps = { [G.front + 1] = { G.gap } }
 		end
 		lay.floors[#lay.floors + 1] = fl
 	end
 	for j = 0, levels - 1 do
-		lay.floors[#lay.floors + 1] = { y = back(j), vlo = g1, rows = back_rows }
+		lay.floors[#lay.floors + 1] = { y = back(j), vlo = g1, rows = back_rows, sides = back_sides }
+	end
+	-- Up the left ramp from the front to the back half, up the right from
+	-- the back to the front a storey higher.
+	local lm, rm = (left[1] + left[2]) / 2, (right[1] + right[2]) / 2
+	for k = 0, levels - 1 do
+		ramp_walk(lay, { lm, g0, front(k) }, { lm, g1, back(k) })
+		ramp_walk(lay, { rm, g1, back(k) }, { rm, g0, front(k + 1) })
 	end
 	lay.clear = {
 		{ b[1] - 1, b[2] + 1, g0, g1 },
@@ -492,6 +560,40 @@ function M.helix(G)
 		return holes
 	end)
 	lay.clear = found.clear
+	if found.inside then
+		lay.blocks = { found.square }
+	else
+		lay.tower = { c[1] - T, c[1] + T, c[2] - T, c[2] + T }
+	end
+	do
+		-- The walk: out of the tower's door onto each deck, and round the
+		-- lane's middle a turn a storey from one door to the next.
+		local N, L = K.SEGMENTS, K.LANDING
+		local theta0 = o == 1 and 0 or math.pi
+		local middle = K.CORE + width / 2
+		local function on_lane(j)
+			local k = j // N
+			local m = j - k * N
+			local y = G.deck(k)
+			if m > 2 * L and k < levels then
+				y = G.deck(k) + (G.deck(k + 1) - G.deck(k)) * (m - 2 * L) / (N - 2 * L)
+			end
+			local theta = theta0 + (j - L) * 2 * math.pi / N
+			return { c[1] + middle * math.cos(theta), c[2] + middle * math.sin(theta), y }
+		end
+		for k = 0, levels do
+			local out = { c[1] + o * (T + 1), c[2], G.deck(k) }
+			lay.paths[#lay.paths + 1] = { points = { out, on_lane(k * N + L) }, kind = "deck" }
+			lay.ports[#lay.ports + 1] = out
+			if k < levels then
+				local turn = {}
+				for j = k * N + L, (k + 1) * N + L do
+					turn[#turn + 1] = on_lane(j)
+				end
+				lay.paths[#lay.paths + 1] = { points = turn, kind = "ramp" }
+			end
+		end
+	end
 	if found.edge then
 		for _, fl in ipairs(lay.floors) do
 			fl.gaps = fl.gaps or {}

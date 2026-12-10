@@ -1,7 +1,8 @@
 -- The `roads` report (`plugin_report`): each road's length, width, tightest
 -- curve and steepest grade (and bus lanes, trams, rail, speed bumps), the
 -- intersections (control, level crossings), the blocks the roads enclose,
--- the lane count and the generators' warnings.
+-- the lane count, the counts of the roads' walk segments (and crosswalks),
+-- street parking bays, stops and routes, and the generators' warnings.
 local network = require("road/network")
 local presets = require("road/presets")
 local ax = require("road/axis")
@@ -78,11 +79,38 @@ return function()
 	end
 	local blocks = net.blocks()
 	local lanes = generated.data("lanes")
+	-- The game data the road generator publishes (walks and parking also
+	-- hold what lots and buildings add).
+	local function count(name, keep)
+		local n = 0
+		for _, item in generated.data(name) or {} do
+			if keep == nil or keep(item) then
+				n += 1
+			end
+		end
+		return n
+	end
+	local roads_by_id = {}
+	for _, road in roadnet.roads do
+		roads_by_id[road.id] = true
+	end
+	local function ours(item)
+		return roads_by_id[item.owner] == true or roadnet.nodes[item.owner] ~= nil
+	end
 	return {
 		roads = util.array(roads),
 		intersections = util.array(intersections),
 		blocks = util.array(blocks),
 		lane_count = if lanes then #lanes else 0,
+		walk_count = count("walks", ours),
+		crossing_count = count("walks", function(w)
+			return w.kind == "crossing" and ours(w)
+		end),
+		bay_count = count("parking", function(b)
+			return b.kind == "street"
+		end),
+		stop_count = count("stops"),
+		route_count = count("routes"),
 		warnings = util.array((function()
 			local all = {}
 			for _, text in generated.warnings() do

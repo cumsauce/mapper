@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 pub const SLOTS: usize = 4;
 pub const TRACKS: usize = 36;
 pub const MARKS: usize = 128;
+pub const PATHS: usize = 32;
 
 pub const RECT: u32 = 0;
 pub const ELLIPSE: u32 = 1;
@@ -110,8 +111,53 @@ impl Track {
 
     /// 1 at the bottom of its rut, 0 beyond it.
     fn rutted(&self, x: f32, patch: f32) -> f32 {
-        let r = ((x - self.at).abs() / (self.half * (0.75 + 0.3 * patch))).min(1.);
-        1. - r * r
+        rutted((x - self.at).abs(), self.half, patch)
+    }
+}
+
+/// 1 at the bottom of a rut `half` wide at `d` meters from its middle, 0
+/// beyond it.
+fn rutted(d: f32, half: f32, patch: f32) -> f32 {
+    let r = (d / (half * (0.75 + 0.3 * patch))).min(1.);
+    1. - r * r
+}
+
+/// Wear over an area: a capsule from `a` to `b` (a disc when they meet), in
+/// surface coordinates `[x across, s along]`, such as a worn turning, a
+/// doorstep or a patch where people stand. Its strength falls off as
+/// `1 - (d / half)^2` with `d` the distance to the segment; the other fields
+/// mean what they mean on a [`Track`].
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct WearPath {
+    pub a: [f32; 2],
+    pub b: [f32; 2],
+    /// Its radius, in meters.
+    pub half: f32,
+    pub grime: f32,
+    pub polish: f32,
+    pub sink: f32,
+    pub rut: f32,
+    pub scuff: f32,
+    pub mottle: f32,
+}
+
+impl WearPath {
+    /// Meters from `p` to the segment.
+    fn distance(&self, p: [f32; 2]) -> f32 {
+        let d = [self.b[0] - self.a[0], self.b[1] - self.a[1]];
+        let q = [p[0] - self.a[0], p[1] - self.a[1]];
+        let long = d[0] * d[0] + d[1] * d[1];
+        let t = if long > 0. {
+            clamp01((q[0] * d[0] + q[1] * d[1]) / long)
+        } else {
+            0.
+        };
+        (q[0] - d[0] * t).hypot(q[1] - d[1] * t)
+    }
+
+    fn profile(&self, d: f32) -> f32 {
+        1. - (d / self.half).powi(2)
     }
 }
 
@@ -125,6 +171,9 @@ pub struct Recipe {
     /// Bands of wear along it.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub tracks: Vec<Track>,
+    /// Patches of wear over an area.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub paths: Vec<WearPath>,
     /// Age: wear along the tracks, cracks, repairs, dust and grime, 0 to 1.
     pub age: f32,
     /// Mottling, 0 to 1. Loose surfaces (over 0.5) do not crack.
@@ -149,6 +198,7 @@ pub struct Recipe {
 struct Stored {
     width: f32,
     tracks: Vec<Track>,
+    paths: Vec<WearPath>,
     lanes: Vec<f32>,
     rut: f32,
     age: f32,
@@ -169,6 +219,7 @@ impl From<Stored> for Recipe {
         Recipe {
             width: s.width,
             tracks,
+            paths: s.paths,
             age: s.age,
             grain: s.grain,
             wear: s.wear,
@@ -342,6 +393,11 @@ impl Recipe {
             h -= track.sink * self.age * track.profile(x).max(0.);
             h -= track.rut * 0.05 * track.rutted(x, patch).powi(2);
         }
+        for path in self.paths.iter().take(PATHS) {
+            let d = path.distance(p);
+            h -= path.sink * self.age * path.profile(d).max(0.);
+            h -= path.rut * 0.05 * rutted(d, path.half, patch).powi(2);
+        }
         h -= 0.008 * self.crack([x, s]);
         let rough = self.ragged(p);
         for mark in self.marks.iter().take(MARKS) {
@@ -411,6 +467,19 @@ impl Recipe {
                 shade *= 1. - track.rut * 0.35 * track.rutted(x, patch);
             }
         }
+        for path in self.paths.iter().take(PATHS) {
+            let d = path.distance(p);
+            let mut w = path.profile(d).max(0.);
+            if w > 0. && path.mottle > 0. {
+                let blot = clamp01((noise(p, [0.4, 2.5], seed ^ 41) - 0.35) * 2.);
+                w *= 1. - path.mottle * (1. - blot);
+            }
+            shade *= 1. - age * path.grime * w;
+            out.roughness -= age * path.polish * w;
+            if path.rut > 0. {
+                shade *= 1. - path.rut * 0.35 * rutted(d, path.half, patch);
+            }
+        }
         if self.width > 0. && age > 0. {
             // Repairs in newer asphalt, and dust in the gutters.
             let [rx, rs] = self.ragged(p);
@@ -444,6 +513,9 @@ impl Recipe {
             .iter()
             .take(TRACKS)
             .fold(0_f32, |most, t| most.max(t.profile(x) * t.scuff));
+        let tyres = self.paths.iter().take(PATHS).fold(tyres, |most, w| {
+            most.max(w.profile(w.distance(p)) * w.scuff)
+        });
         let gone = clamp01((flake - (0.82 - fade * 0.42 - tyres * fade * 0.1)) * 7.);
         let worn = (1. - gone * clamp01(fade * 2.5)) * (1. - 0.3 * fade * speck);
         let rough = self.ragged(p);
@@ -563,5 +635,122 @@ mod tests {
         let json = serde_json::to_string(&r).unwrap();
         assert!(json.contains("\"tracks\"") && !json.contains("lanes"));
         assert_eq!(serde_json::from_str::<Recipe>(&json).unwrap(), r);
+        assert!(!json.contains("paths"));
+    }
+
+    fn worn() -> Recipe {
+        Recipe {
+            age: 0.8,
+            wear: 0.6,
+            grain: 0.3,
+            seed: 5,
+            marks: vec![Mark {
+                rect: [-3., 3., -10., 10.],
+                color: [1., 1., 1., 1.],
+                wears: true,
+                ..Mark::default()
+            }],
+            ..Recipe::default()
+        }
+    }
+
+    #[test]
+    fn a_path_along_wears_as_a_track_does() {
+        let track = Track {
+            at: 0.7,
+            half: 0.5,
+            grime: 0.3,
+            polish: 0.2,
+            sink: 0.01,
+            rut: 0.5,
+            scuff: 1.,
+            mottle: 0.6,
+        };
+        let by_track = Recipe {
+            tracks: vec![track],
+            ..worn()
+        };
+        let by_path = Recipe {
+            paths: vec![WearPath {
+                a: [0.7, -20.],
+                b: [0.7, 20.],
+                half: 0.5,
+                grime: 0.3,
+                polish: 0.2,
+                sink: 0.01,
+                rut: 0.5,
+                scuff: 1.,
+                mottle: 0.6,
+            }],
+            ..worn()
+        };
+        for i in 0..300 {
+            let p = [-0.5 + i as f32 * 0.009, -8. + i as f32 * 0.053];
+            let (a, b) = (
+                by_track.shade(p, &under(), 0.),
+                by_path.shade(p, &under(), 0.),
+            );
+            for k in 0..3 {
+                assert!((a.color[k] - b.color[k]).abs() < 1e-5, "{p:?}");
+                assert!((a.normal[k] - b.normal[k]).abs() < 1e-4, "{p:?}");
+            }
+            assert!((a.roughness - b.roughness).abs() < 1e-5, "{p:?}");
+            assert!((by_track.height(p, 0.) - by_path.height(p, 0.)).abs() < 1e-6);
+        }
+    }
+
+    #[test]
+    fn a_point_path_wears_a_disc() {
+        let r = Recipe {
+            paths: vec![WearPath {
+                a: [1., 2.],
+                b: [1., 2.],
+                half: 0.6,
+                grime: 0.5,
+                polish: 0.3,
+                sink: 0.02,
+                ..WearPath::default()
+            }],
+            ..worn()
+        };
+        let bare = worn();
+        for i in 0..200 {
+            let turn = i as f32 * 0.7;
+            let d = (i % 9) as f32 * 0.1;
+            let p = [1. + d * turn.cos(), 2. + d * turn.sin()];
+            let (a, b) = (r.shade(p, &under(), 0.), bare.shade(p, &under(), 0.));
+            if d < 0.55 {
+                assert!(
+                    a.color[0] < b.color[0] && a.roughness < b.roughness,
+                    "{p:?}"
+                );
+                assert!(r.height(p, 0.) < bare.height(p, 0.));
+            } else if d > 0.65 {
+                assert_eq!(a.color, b.color, "{p:?}");
+            }
+        }
+        // Rings at the same distance wear alike.
+        let at = |t: f32| r.height([1. + 0.3 * t.cos(), 2. + 0.3 * t.sin()], 0.);
+        let base = |t: f32| bare.height([1. + 0.3 * t.cos(), 2. + 0.3 * t.sin()], 0.);
+        assert!(((at(0.) - base(0.)) - (at(2.) - base(2.))).abs() < 1e-6);
+    }
+
+    #[test]
+    fn paths_round_trip() {
+        let r = Recipe {
+            paths: vec![WearPath {
+                a: [0., 1.],
+                b: [2., 3.],
+                half: 0.4,
+                scuff: 0.5,
+                ..WearPath::default()
+            }],
+            ..Recipe::default()
+        };
+        let json = serde_json::to_string(&r).unwrap();
+        assert!(json.contains("\"paths\""));
+        assert_eq!(serde_json::from_str::<Recipe>(&json).unwrap(), r);
+        let short: Recipe = serde_json::from_str(r#"{"paths":[{"a":[1,1],"half":2}]}"#).unwrap();
+        assert_eq!(short.paths[0].b, [0., 0.]);
     }
 }

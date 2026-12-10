@@ -275,7 +275,7 @@ markings or weathering. The shader (`layered.wesl`) and the headless viewer
 (`surface.rs`) compute the same surface. A surface recipe's wear is a list of
 `tracks`, bands along it (`at`, `half`, `grime`, `polish`, `sink`, `rut`,
 `scuff`, `mottle`); the engine knows nothing of lanes, and older recipes'
-`lanes` and `rut` are read as the tracks a lane leaves. `cargo run -p mapper_terrain --example snapshot -- x.mapper.glb
+`lanes` and `rut` are read as the tracks a lane leaves. Wear over an area is a list of `paths` (at most 32): each a capsule from `a` to `b` in surface coordinates `[x across, s along]` (a disc when `a` equals `b`), with radius `half` and the same `grime`, `polish`, `sink`, `rut`, `scuff` and `mottle` as a track. Its strength falls off as `1 - (d / half)^2`, `d` being the distance to the segment, so a path running along the surface wears exactly as a track at its `x` does. Use them for worn turnings, doorsteps and places where people stand; a recipe without paths leaves them out. `cargo run -p mapper_terrain --example snapshot -- x.mapper.glb
 out.png` draws an export without opening a window.
 
 ## Levels of detail, collision and heights in a game

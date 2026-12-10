@@ -49,6 +49,10 @@ return function(kind, data)
 			end
 		end
 	elseif kind == "building" then
+		local address = data.address
+		if type(address) == "table" and type(address.street) == "string" and #address.street == 0 then
+			return "address.street names the street the building fronts; it cannot be empty"
+		end
 		local garage = data.garage
 		if type(garage) == "table" then
 			if type(data.interior) == "table" then

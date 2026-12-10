@@ -30,6 +30,10 @@ they call for heavy loops is generic and lives in `src/geom/`.
   and the rest but `near` patches, simplified within `error_m` and without
   pieces smaller than `smallest_m` (see [the MCP
   reference](mcp.md#levels-of-detail-collision-and-heights-in-a-game)).
+- Results with the same `ctx.out.data` name from several entities or
+  generators are joined: lists concatenated, objects merged (lists inside
+  them joined), anything else the later value. So a per-entity generator
+  publishes its own part of a shared list.
 - `exports` is `[{file, data: [names]}]`: export writes `<map>.<file>` as a
   JSON object of those `ctx.out.data` results (a missing one is `[]`), unless
   the first is empty.

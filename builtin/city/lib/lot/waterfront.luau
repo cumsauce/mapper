@@ -1,20 +1,25 @@
 -- The `waterfront` district of `city_fill`, for blocks beside water: ground of
 -- surface `water` on the map (the `river` op's), or terrain under the op's
 -- `water_level`. Where the water reaches into the block it is cut off along a
--- straight quay wall; a paved promenade with a railing, bollards, benches,
+-- quay wall that follows the water's edge 1.5 m back (lib/lot/shore, simplified
+-- to within 0.3 m); a paved promenade with a railing, bollards, benches,
 -- lamps and trees runs along the water side, and low mixed buildings stand
--- behind it. A block with no water near gets the buildings only.
+-- behind it, and a walk runs down its middle. A block with no water near
+-- gets the buildings only.
 --   require("lot/waterfront").layout(F, ring)    F: the helpers lib/ops/fill passes
 --   require("lot/waterfront").side(ring, waters, level)
 --       -> { dir, line, inside } or nil: the way to the water, the offset
 --          along it where the land ends, and whether the water reaches in
 local v = require("vec")
 local plan = require("lot/plan")
+local shore = require("lot/shore")
 
 local M = {}
 
 -- How far past the block to look for water, and the least land to keep.
 local LOOK, LEAST = 40, 25
+-- Meters the quay may stray from the water's edge as it is simplified.
+local TOLERANCE = 0.3
 
 local function wet(p, waters, level)
 	for _, w in waters do
@@ -112,6 +117,42 @@ local function surface_near(waters, level, p)
 	return y
 end
 
+-- A polyline moved `back` meters to its left (away from the water on its
+-- right), mitred at the bends.
+local function offset(points, back)
+	local out = {}
+	for i, p in points do
+		local before = if i > 1 then v.right(v.unit(v.sub(p, points[i - 1]))) else nil
+		local after = if i < #points then v.right(v.unit(v.sub(points[i + 1], p))) else nil
+		local n = v.unit(v.add(before or after, after or before))
+		local c = math.max(v.dot(n, after or before), 0.5)
+		out[i] = v.sub(p, v.scale(n, back / c))
+	end
+	return out
+end
+
+local function length(points)
+	local total = 0
+	for i = 1, #points - 1 do
+		total += v.length(v.sub(points[i + 1], points[i]))
+	end
+	return total
+end
+
+-- The point and direction `s` meters along a polyline.
+local function along(points, s)
+	for i = 1, #points - 1 do
+		local a, b = points[i], points[i + 1]
+		local side = v.length(v.sub(b, a))
+		if s <= side or i == #points - 1 then
+			local d = v.unit(v.sub(b, a))
+			return v.add(a, v.scale(d, math.clamp(s, 0, side))), d
+		end
+		s -= side
+	end
+	return points[1], { 1, 0 }
+end
+
 function M.layout(F, ring)
 	local waters = F.waters()
 	local level = F.args.water_level
@@ -121,30 +162,37 @@ function M.layout(F, ring)
 		buildings(F, ring)
 		return
 	end
+	-- Square to the block's side facing the water when nearly so: the
+	-- sampled way to the water is a little off, and the quay should end on
+	-- the side streets, not in a sliver at a corner.
 	local dir = side.dir
+	local centre, best = plan.middle(ring), math.cos(math.rad(15))
+	for i = 1, #ring do
+		local a, b = ring[i], ring[i % #ring + 1]
+		if v.length(v.sub(b, a)) >= 10 then
+			local n = v.right(v.unit(v.sub(b, a)))
+			if v.dot(n, v.sub(v.scale(v.add(a, b), 0.5), centre)) < 0 then
+				n = v.scale(n, -1)
+			end
+			if v.dot(n, side.dir) > best then
+				best, dir = v.dot(n, side.dir), n
+			end
+		end
+	end
 	local promenade = plan.range(8, 11)
-	local land = plan.clip(ring, dir, side.line, false)
-	local inner = plan.clip(land, dir, side.line - promenade, false)
-	local walk = plan.clip(land, dir, side.line - promenade, true)
-	if #inner < 3 or #walk < 3 then
+	-- The land's edge, following the water where it reaches into the block.
+	local function is_wet(p)
+		return wet(p, waters, level)
+	end
+	local least = math.max(LEAST * 0.6, promenade + 4)
+	local edge = shore.simplify(shore.edge(ring, dir, is_wet, LOOK, least), TOLERANCE)
+	local land = shore.clip(ring, dir, edge, 0, false)
+	local inner = shore.clip(land, dir, edge, -promenade, false)
+	local walk = shore.clip(land, dir, edge, -promenade, true)
+	if #edge < 2 or #inner < 3 or #walk < 3 then
 		F.base(ring, "paving", 0, 0)
 		buildings(F, ring)
 		return
-	end
-	-- The water edge of the promenade, run so the water lies to its right.
-	local across = v.right(dir)
-	local from, to = nil, nil
-	local tolerance = if side.inside then 0.3 else 2
-	for _, p in walk do
-		if v.dot(p, dir) >= side.line - tolerance then
-			local t = v.dot(p, across)
-			if from == nil or t > v.dot(from, across) then
-				from = p
-			end
-			if to == nil or t < v.dot(to, across) then
-				to = p
-			end
-		end
 	end
 	local items = {}
 	local function put(kind, p, facing)
@@ -152,49 +200,68 @@ function M.layout(F, ring)
 			items[#items + 1] = { kind = kind, at = p, facing = plan.degrees(facing) }
 		end
 	end
-	if from and to and v.length(v.sub(to, from)) > 4 then
-		local run = v.unit(v.sub(to, from))
-		local length = v.length(v.sub(to, from))
-		local function at(s, back)
-			return v.sub(v.add(from, v.scale(run, s)), v.scale(dir, back))
-		end
-		if side.inside then
-			local middle = at(length / 2, 0)
-			local top = F.height(middle) + 0.1
-			local water = surface_near(waters, level, middle) or (top - 2)
-			local drop = math.clamp(top - water + 1, 1, 15)
-			items[#items + 1] = { kind = "quay", at = from, to = to, size = drop }
-			items[#items + 1] = { kind = "railing", at = at(0.4, 0.35), to = at(length - 0.4, 0.35) }
-			local s = 3.5
-			while s < length - 1 do
-				put("bollard", at(s, 0.9), dir)
-				s += 7
+	-- Quay walls where the water reaches in, run with the water on their
+	-- right, a railing just behind and bollards along them.
+	for _, run in shore.runs(dir, edge) do
+		local rail = offset(run, 0.35)
+		for i = 1, #run - 1 do
+			local a, b = run[i], run[i + 1]
+			if v.length(v.sub(b, a)) > 0.2 then
+				local middle = v.scale(v.add(a, b), 0.5)
+				local top = F.height(middle) + 0.1
+				local water = surface_near(waters, level, middle) or (top - 2)
+				local drop = math.clamp(top - water + 1, 1, 15)
+				items[#items + 1] = { kind = "quay", at = a, to = b, size = drop }
+				items[#items + 1] = { kind = "railing", at = rail[i], to = rail[i + 1] }
 			end
 		end
-		local s = 6
-		while s < length - 2 do
-			put("bench", at(s, 3), dir)
+		local total = length(run)
+		local s = 3.5
+		while s < total - 1 do
+			local p, d = along(run, s)
+			put("bollard", v.sub(p, v.scale(v.right(d), 0.9)), v.right(d))
+			s += 7
+		end
+	end
+	-- Benches, lamps and trees along the whole promenade, facing the water.
+	local line = {}
+	for i, e in edge do
+		line[i] = shore.plan(dir, { e[1], e[2] })
+	end
+	local total = length(line)
+	local function at(s, back)
+		local p, d = along(line, s)
+		return v.sub(p, v.scale(v.right(d), back)), d
+	end
+	local s = 6
+	while s < total - 2 do
+		local p, d = at(s, 3)
+		put("bench", p, v.right(d))
+		s += 12
+	end
+	s = 12
+	while s < total - 2 do
+		local p, d = at(s, 5.5)
+		put("lamp", p, v.right(d))
+		s += 18
+	end
+	if promenade > 8.5 then
+		s = 9
+		while s < total - 2 do
+			local p, d = at(s, promenade - 2)
+			put("tree", p, d)
 			s += 12
 		end
-		s = 12
-		while s < length - 2 do
-			put("lamp", at(s, 5.5), dir)
-			s += 18
-		end
-		if promenade > 8.5 then
-			s = 9
-			while s < length - 2 do
-				put("tree", at(s, promenade - 2), run)
-				s += 12
-			end
-		end
 	end
-	local extra = nil
-	if next(items) then
-		extra = { items = items }
+	-- People walk down the promenade's middle, from one side street to the
+	-- other: its ends lie on the block's edge.
+	local middle = {}
+	for i, e in edge do
+		middle[i] = shore.plan(dir, { e[1], e[2] - promenade / 2 })
 	end
+	local walks = { { points = middle, width = math.max(promenade - 5, 3), kind = "promenade" } }
 	F.base(inner, "paving", 0, 0)
-	F.add(F.ground(walk, 0.1, "plaza", 0, 0, 0, true, extra), "Promenade", 0)
+	F.add(F.ground(walk, 0.1, "plaza", 0, 0, 0, true, { items = if next(items) then items else nil, walks = walks }), "Promenade", 0)
 	buildings(F, inner)
 end
 

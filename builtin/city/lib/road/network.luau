@@ -335,15 +335,6 @@ function M.new(ctx)
 			continue
 		end
 		if node.control == "roundabout" then
-			local trams = 0
-			for _, leg in node.legs do
-				if roads[leg.road].profile.tram == true then
-					trams += 1
-				end
-			end
-			if trams > 0 then
-				table.insert(warnings, `{node.id}: tram rails stop at the roundabout; they are not laid round it`)
-			end
 			local widest = 0
 			local circles = nil
 			for _, leg in node.legs do
@@ -529,6 +520,7 @@ function M.build(net, ctx)
 	local footway = require("road/footway")
 	local crossing = require("road/crossing")
 	local tram_junction = require("road/tram_junction")
+	local tram_poles = require("road/tram_poles")
 	-- Which junctions trams cross, and their ways through, before the roads
 	-- run their wires up to them.
 	tram_junction.prepare(net)
@@ -564,7 +556,6 @@ function M.build(net, ctx)
 		local drawing = draw.new()
 		local near, far = kerb.levels(drawing)
 		junction.junction(net, node, drawing)
-		tram_junction.wires(node, drawing)
 		local worn = util.maxf(node.legs, function(l)
 			return width(net.roads[l.road].profile)
 		end)
@@ -574,6 +565,7 @@ function M.build(net, ctx)
 			near:weather(node.id, p.weather, p.grain)
 		end
 		local placer = props.Placer.new(ctx, drawing)
+		tram_poles.dress(net, node, placer)
 		crossing.draw(net, node, drawing, placer)
 		node_dress.guard(net, ctx, node, placer)
 		node_dress.corners(net, node, placer)

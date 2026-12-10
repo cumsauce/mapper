@@ -272,7 +272,7 @@ function Placer:stand(owner, profile, kind, id, base, facing, text)
 		self:block("#e8e8e2", up(2.1), facing, { 0.6, 0.75, 0.05 })
 	elseif kind == "exit_sign" then
 		-- A green board with the destination over EXIT, sized to the words.
-		local destination = font.fit(string.upper(text or "EXIT"), 20)
+		local destination = font.fit(font.upper(text or "EXIT"), 20)
 		local big, small = 0.42, 0.26
 		local wide = math.max(font.strokes(destination) * big, font.strokes("EXIT") * small) + 0.8
 		wide = math.max(wide, 2.4)

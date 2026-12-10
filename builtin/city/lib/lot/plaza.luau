@@ -2,7 +2,10 @@
 -- fountain or monument, with benches facing it, trees in a ring or in two
 -- avenues, a border of trees and lamps, and a kiosk or two. A large block
 -- keeps buildings along its two short sides. Everything stands on the one
--- ground as its `items`.
+-- ground as its `items`. Its `walks` run from the middle of each open side
+-- (on the block's edge, where the sidewalk is) to a ring round the feature,
+-- with a short spur to each bench; nothing else stands on them, and the
+-- generator wears trodden lines along them.
 --   require("lot/plaza").layout(F, ring)    F: the helpers lib/ops/fill passes
 local v = require("vec")
 local plan = require("lot/plan")
@@ -51,6 +54,16 @@ local function heading(a)
 	return { math.sin(a), math.cos(a) }
 end
 
+-- Plan distance from p to the segment a-b.
+local function gap(p, a, b)
+	local ab = v.sub(b, a)
+	local t = math.clamp(v.dot(v.sub(p, a), ab) / math.max(v.dot(ab, ab), 1e-9), 0, 1)
+	return v.length(v.sub(p, v.add(a, v.scale(ab, t))))
+end
+
+-- Widths of the walks: from the edge, round the feature, to a bench.
+local SPOKE, RING, SPUR = 3, 2.5, 1.5
+
 function M.layout(F, ring)
 	local area = math.abs(geo.area(ring))
 	local along, into = plan.grain(ring)
@@ -64,7 +77,13 @@ function M.layout(F, ring)
 			end
 		end
 	end
+	local spokes = {}
 	local function free(p, margin)
+		for _, s in spokes do
+			if gap(p, s.a, s.b) < margin + SPOKE / 2 then
+				return false
+			end
+		end
 		for _, d in { { 0, 0 }, { margin, 0 }, { -margin, 0 }, { 0, margin }, { 0, -margin } } do
 			if not plan.inside(ring, v.add(p, d)) then
 				return false
@@ -87,14 +106,50 @@ function M.layout(F, ring)
 	local size = math.clamp(math.sqrt(area) * 0.05, 2.5, 5)
 	put(feature, centre, into, size)
 	local near = size + 3
+	-- Spokes from the middle of each open side to the ring round the
+	-- feature; a side with a building on it has no entrance.
+	local around = size + 1.5
+	for i = 1, #ring do
+		local a, b = ring[i], ring[i % #ring + 1]
+		local door = v.scale(v.add(a, b), 0.5)
+		local out = v.sub(door, centre)
+		if v.length(v.sub(b, a)) >= 12 and v.length(out) > around + 2 then
+			local stop = v.add(centre, v.scale(v.unit(out), around))
+			local open = true
+			for k = 0, 8 do
+				local p = v.add(door, v.scale(v.sub(stop, door), k / 8))
+				for _, lot in built do
+					if plan.inside(grow(lot.corners, SPOKE / 2), p) then
+						open = false
+					end
+				end
+			end
+			if open then
+				spokes[#spokes + 1] = { a = door, b = stop, angle = math.atan2(out[1], out[2]) }
+			end
+		end
+	end
 	-- Benches round the feature, facing it.
 	local benches = plan.count(6, 8)
 	local turn = math.random() * math.pi
+	local seats = {}
 	for k = 0, benches - 1 do
-		local d = heading(turn + k / benches * 2 * math.pi)
-		local p = v.add(centre, v.scale(d, near))
-		if free(p, 1) then
-			put("bench", p, v.scale(d, -1))
+		-- Nudged round the feature off a walk running out from it.
+		for _, nudge in { 0, 0.3, -0.3, 0.6, -0.6 } do
+			local angle = turn + k / benches * 2 * math.pi + nudge
+			local d = heading(angle)
+			local p = v.add(centre, v.scale(d, near))
+			local apart = true
+			for _, other in seats do
+				if v.length(v.sub(heading(other), d)) * near < 2.2 then
+					apart = false
+				end
+			end
+			if apart and free(p, 1) then
+				put("bench", p, v.scale(d, -1))
+				seats[#seats + 1] = angle
+				break
+			end
 		end
 	end
 	-- Kiosks just past the benches, facing out.
@@ -146,7 +201,38 @@ function M.layout(F, ring)
 			end
 		end
 	end
-	F.base(ring, "plaza", 0, 0, { items = items })
+	-- The ring round the feature passes through every spoke's and bench
+	-- spur's end, so they meet it exactly.
+	local walks = {}
+	local angles = {}
+	for k = 0, 11 do
+		angles[#angles + 1] = k / 12 * 2 * math.pi
+	end
+	for _, s in spokes do
+		angles[#angles + 1] = s.angle % (2 * math.pi)
+		walks[#walks + 1] = { points = { s.a, s.b }, width = SPOKE, kind = "plaza" }
+	end
+	for _, angle in seats do
+		local d = heading(angle)
+		angles[#angles + 1] = angle % (2 * math.pi)
+		local seat = v.add(centre, v.scale(d, near - 0.6))
+		walks[#walks + 1] = { points = { v.add(centre, v.scale(d, around)), seat }, width = SPUR, kind = "plaza" }
+	end
+	table.sort(angles)
+	local circle = {}
+	for _, angle in angles do
+		local last = circle[#circle]
+		if last == nil or angle - last > 1e-4 then
+			circle[#circle + 1] = angle
+		end
+	end
+	local loop = {}
+	for _, angle in circle do
+		loop[#loop + 1] = v.add(centre, v.scale(heading(angle), around))
+	end
+	loop[#loop + 1] = loop[1]
+	walks[#walks + 1] = { points = loop, width = RING, kind = "plaza" }
+	F.base(ring, "plaza", 0, 0, { items = items, walks = walks })
 	for _, lot in built do
 		local point, rect = F.frame(lot)
 		local footprint = rect(0, lot.width, 0, lot.depth * plan.range(0.7, 1))

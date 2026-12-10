@@ -3,8 +3,9 @@
 -- with control `turnaround`), and detached houses face every street: round
 -- the block's edge, along both sides of each cul-de-sac and round its bulb.
 -- Streets are drawn with the `road` op; they and their end nodes join the
--- group, so filling again replaces them. A small block gets houses round its
--- edge only.
+-- group, so filling again replaces them; the node where one met the outer
+-- road goes then too, the outer road joined back into one (lib/lot/clear).
+-- A small block gets houses round its edge only.
 --   require("lot/suburb").layout(F, ring)    F: the helpers lib/ops/fill passes
 local v = require("vec")
 local net = require("ops/net")
@@ -125,7 +126,13 @@ local function draw(F, street)
 	end
 	local half = v.length(v.sub(pts[2], pts[1]))
 	local y1, y2 = rise(pts[2], half), rise(pts[3], run)
-	local id = net.unused(`{F.id}-cul`)
+	-- The road op names its pieces `<id>-N`, so skip IDs whose first piece
+	-- is taken too. lot/clear finds the junctions by this prefix.
+	local n = 1
+	while map.has(`{F.id}-cul-{n}`) or map.has(`{F.id}-cul-{n}-1`) do
+		n += 1
+	end
+	local id = `{F.id}-cul-{n}`
 	local last = { pts[3][1], y2, pts[3][2] }
 	map.shape({
 		op = "road",

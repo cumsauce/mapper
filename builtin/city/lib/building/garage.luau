@@ -9,6 +9,7 @@ local v = require("vec")
 local S = require("interior/solids")
 local shape = require("interior/shape")
 local layouts = require("building/garage_layouts")
+local garage_data = require("building/garage_data")
 local M = {}
 
 local K = layouts.K
@@ -73,8 +74,9 @@ local function free(lay, r)
 end
 
 -- Bays: rows of stalls facing aisles, a line each side of every stall,
--- drawn into `d` if given. How many stalls there are.
-local function bays(G, lay, d)
+-- drawn into `d` if given, and listed in `stalls` if given as {u, rv, side
+-- (+1 when the aisle is toward +v), fl}. How many stalls there are.
+local function bays(G, lay, d, stalls)
 	local b, bay = G.b, G.bay
 	local count = 0
 	local function line(u, v0, v1, y)
@@ -95,7 +97,13 @@ local function bays(G, lay, d)
 				-- The layout's rows, all at once.
 				rows, start = fl.rows, math.huge
 			end
-			for _, rv in ipairs(rows) do
+			for ri, rv in ipairs(rows) do
+				-- The first of a pair faces the aisle after it, the second
+				-- the one before; a layout's rows say which way they face.
+				local side = ri == 1 and 1 or -1
+				if fl.rows then
+					side = (fl.sides and fl.sides[ri]) or 1
+				end
 				local before = false
 				local u = b[1] + WALL + 0.1
 				while u + bay <= b[2] do
@@ -107,6 +115,9 @@ local function bays(G, lay, d)
 						and (fl.vhi == nil or rv + STALL <= fl.vhi)
 					if ok then
 						count += 1
+						if stalls then
+							stalls[#stalls + 1] = { u = u, rv = rv, side = side, fl = fl }
+						end
 						if d then
 							if not before then
 								line(u, rv, rv + STALL, y)
@@ -125,7 +136,7 @@ local function bays(G, lay, d)
 end
 M.bays = bays
 
-local function render(G, lay, facade)
+local function render(G, lay, facade, stalls)
 	local d = draw.new()
 	local frame, plan, b, n, concrete = G.frame, G.plan, G.b, G.n, G.concrete
 	local top = G.deck(lay.levels)
@@ -235,15 +246,15 @@ local function render(G, lay, facade)
 		end
 	end
 
-	bays(G, lay, d)
+	bays(G, lay, d, stalls)
 
 	d:weather(G.id, facade.weather, 0, { G.paint })
 	return d
 end
 
 -- `g` is the building's `garage` field, `ring` the footprint in the world,
--- wound with positive area.
-function M.build(ctx, e, facade, g, ring)
+-- wound with positive area; `col` collects the game data (building/data).
+function M.build(ctx, e, facade, g, ring, col)
 	local G = {
 		id = e.id,
 		h = g.floor_height or 3,
@@ -314,8 +325,12 @@ function M.build(ctx, e, facade, g, ring)
 		ctx.out.warn(string.format("%s: %s, so the garage has one level", e.id, why))
 		lay = layouts.none(G)
 	end
-	local d = render(G, lay, facade)
+	local stalls = {}
+	local d = render(G, lay, facade, stalls)
 	d:emit(e.id, e.name, e.group, "all")
+	if col then
+		garage_data.publish(ctx, e, G, lay, stalls, ring, col)
+	end
 end
 
 return M

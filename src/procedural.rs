@@ -4,7 +4,7 @@
 //! meters. Generators make them with `paint.material` and `d:weather`. Maps
 //! saved when the prefix was `road:` (roads were the first user) still read.
 use crate::material::{self, PREFIX};
-use mapper_terrain::surface::{MARKS, Mark, Point, Recipe, SLOTS};
+use mapper_terrain::surface::{MARKS, Mark, PATHS, Point, Recipe, SLOTS};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
@@ -104,6 +104,7 @@ pub fn load(root: &Path, json: &str) -> Result<Procedural, String> {
     let mut sheet: Sheet =
         serde_json::from_str(json).map_err(|e| format!("procedural surface: {e}"))?;
     sheet.recipe.marks.truncate(MARKS);
+    sheet.recipe.paths.truncate(PATHS);
     let saved = sheet.materials.iter().any(|m| m.starts_with(PREFIX));
     // A library material can change under the same name.
     let stamp = if saved { material::stamp(root) } else { 0 };

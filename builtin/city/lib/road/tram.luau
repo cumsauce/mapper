@@ -11,11 +11,18 @@
 --       the same rails along a track's middle line, as triangles in world
 --       {x, z} (for surfaces whose UVs are world meters, such as floors).
 --   tram.wire(d, a: V3, b: V3)                    a contact wire
---   tram.dress(net, road, placer)                 `tram_pole`s both sides,
---       a span wire between each pair and a contact wire over each track,
---       run on to the road's ends where trams go on across the junction
---       (node.tram_legs of 2 or more, see road/tram_junction).
---   tram.CONTACT                                  contact wire height
+--   tram.span(d, a: V3, b: V3)                    a span wire
+--   tram.dropper(d, p: V3, top)                   a dropper from height `top`
+--       down to the contact wire at p
+--   tram.gantry(placer, owner, road, x: Station, id: (0|1) -> string) -> {V3}
+--       `tram_pole`s both sides of the road at station x, ids id(side), a
+--       span wire between them and droppers; the contact wire's point over
+--       each track there.
+--   tram.dress(net, road, placer)                 gantries along the road
+--       and a contact wire over each track, run on to the road's ends where
+--       trams go on across the junction (node.tram_legs of 2 or more, see
+--       road/tram_junction; road/tram_poles holds them there).
+--   tram.CONTACT, tram.SPAN                       contact and span wire heights
 local ax = require("road/axis")
 local marks = require("road/marks")
 local pgeo = require("road/profile_geo")
@@ -32,6 +39,7 @@ local WIRE = "#1b1b1b"
 local CONTACT = 5.8
 local SPAN = 6.3
 M.CONTACT = CONTACT
+M.SPAN = SPAN
 
 function M.on(profile)
 	return profile.tram == true and profile.traffic ~= false
@@ -153,6 +161,41 @@ function M.wire(d, a, b)
 	thin(d, a, b, 0.02)
 end
 
+function M.span(d, a, b)
+	thin(d, a, b, 0.03)
+end
+
+function M.dropper(d, p, top)
+	thin(d, p, { p[1] + 0.03, p[2], p[3] }, top - p[2])
+end
+
+function M.gantry(placer, owner, road, x, id)
+	local profile = road.profile
+	local half = pgeo.width(profile) / 2
+	local median = profile.median / 2
+	local divide = pgeo.divide_of(profile, half, median)
+	local up = if profile.sidewalk > 0 then profile.curb_height else 0
+	local out = if profile.sidewalk > 0 then 0.45 else 0.6
+	local feet = {}
+	for _, side in { -1, 1 } do
+		local base = ax.point(x, side * (half + out), up)
+		local facing = { x.d[2] * side, -x.d[1] * side }
+		placer:stand(owner, profile, "tram_pole", id(place.bit(side)), base, facing)
+		feet[side] = base
+	end
+	local a, b = feet[-1], feet[1]
+	local d = placer.drawing
+	thin(d, { a[1], x.y + SPAN, a[3] }, { b[1], x.y + SPAN, b[3] }, 0.03)
+	local wires = {}
+	for k, track in M.tracks(profile, divide, median) do
+		wires[k] = ax.point(x, track[1], CONTACT)
+		-- A dropper from the span wire to the contact wire.
+		local top = ax.point(x, track[1], SPAN - 0.02)
+		thin(d, { top[1], wires[k][2], top[3] }, { top[1] + x.d[1] * 0.03, wires[k][2], top[3] + x.d[2] * 0.03 }, SPAN - CONTACT)
+	end
+	return wires
+end
+
 function M.dress(net, road, placer)
 	local profile = road.profile
 	if not M.on(profile) then
@@ -171,30 +214,15 @@ function M.dress(net, road, placer)
 	local median = profile.median / 2
 	local divide = pgeo.divide_of(profile, half, median)
 	local tracks = M.tracks(profile, divide, median)
-	local up = if profile.sidewalk > 0 then profile.curb_height else 0
-	local out = if profile.sidewalk > 0 then 0.45 else 0.6
 	local d = placer.drawing
 	local last, first = nil, nil
 	local s = from + math.min(every / 2, (to - from) / 2)
 	local n = 0
 	while s < to and n < 2000 do
 		local x = ax.sample(axis, s)
-		local feet = {}
-		for _, side in { -1, 1 } do
-			local base = ax.point(x, side * (half + out), up)
-			local facing = { x.d[2] * side, -x.d[1] * side }
-			placer:stand(owner, profile, "tram_pole", `{owner.id}#tram_pole{place.bit(side)}-{n}`, base, facing)
-			feet[side] = base
-		end
-		local a, b = feet[-1], feet[1]
-		thin(d, { a[1], x.y + SPAN, a[3] }, { b[1], x.y + SPAN, b[3] }, 0.03)
-		local wires = {}
-		for k, track in tracks do
-			wires[k] = ax.point(x, track[1], CONTACT)
-			-- A dropper from the span wire to the contact wire.
-			local top = ax.point(x, track[1], SPAN - 0.02)
-			thin(d, { top[1], wires[k][2], top[3] }, { top[1] + x.d[1] * 0.03, wires[k][2], top[3] + x.d[2] * 0.03 }, SPAN - CONTACT)
-		end
+		local wires = M.gantry(placer, owner, road, x, function(bit)
+			return `{owner.id}#tram_pole{bit}-{n}`
+		end)
 		if last then
 			for k in tracks do
 				thin(d, last[k], wires[k], 0.02)

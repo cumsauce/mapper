@@ -20,6 +20,7 @@ look, edit or override those scripts; the authored data stays the same.
 - [Districts](#districts)
 - [Rivers and tunnels](#rivers-and-tunnels)
 - [Stunt pieces](#stunt-pieces)
+- [Game data](#game-data)
 - [Check and export](#check-and-export)
 
 ## Order of work
@@ -90,13 +91,32 @@ cuts stay inside the copy.
   in the road's surface, in the innermost lane each way, with `tram_pole`s both
   sides every 30 m carrying a span wire and a contact wire over each track.
   `lanes.json` marks those lanes `"tram": true` (cars share them).
+  At a road_node where two or more legs carry trams"
+  to "is warned about." with:
+
   At a road_node where two or more legs carry trams, the rails run on across
   the junction along the tram lanes' ways through it: straight on, and the turns
   lanes.json allows between tram legs, curved. They are painted into the
-  junction's pavement like the road's own rails, and the contact wire runs on
-  over the straight ways. Where only one leg has trams, the rails end at the
-  junction. Rails are not laid round roundabouts: a roundabout with a tram leg
-  is warned about.
+  junction's pavement like the road's own rails, and a contact wire follows
+  each way. A `tram_pole` stands on each corner next to a tram leg, on the
+  sidewalk 0.45 m back from the kerb at the middle of the corner (0.6 m past
+  the curb where there is no sidewalk), clear of the crossings; a span wire
+  runs between the two poles either side of each tram leg's mouth, over its
+  tracks, with droppers to the contact wires, and a pull-off holds each
+  turning wire to its nearest pole. Where only one leg has trams, the rails
+  end at the junction.
+  At a roundabout the rails keep to the tram lanes' circle (the innermost)
+  rather than cutting across the island: a curve in from each tram leg, round
+  the circle, and a curve out to each tram leg, each piece laid once, the way
+  `lanes.json` sends trams. A roundabout carrying rails paints its lane lines
+  with them, in world meters, without the circulating wear tracks. A pair of
+  poles stands across each tram leg just past its crossing, and poles on the
+  island (about every 20 m of circle) hold the wire round it with pull-offs.
+  Junction poles follow the tram roads' `profile.props.tram_pole` (off: no
+  poles and no wires).
+- `profile.tram_stops`: meters between tram stops on a tram road (default 400,
+  0 none). `profile.bus_stops`: meters between bus stops on a bus_lane road
+  that has no `bus_stop` props (default 400, 0 none).
 - `profile.speed_bumps` (meters apart, 0 for none, at least 10) puts solid humps
   across the carriageway, 0.08 m high and 3.5 m long with white chevrons, kept
   15 m clear of the road's ends. They are geometry, solid in a game.
@@ -134,8 +154,17 @@ cuts stay inside the copy.
   from a curve in to a curve out at its exit.
 - Exit signs name where the exit goes: the ramp's `merge.sign`, else the road
   it leads to by name (`road` takes `name`), else that road's ID without the
-  segment number (`hw-2` reads HW). They are lettered in a stroke font, sized
-  to the name (cut at 20 characters).
+  segment number (`hw-2` reads HW). They are lettered in a stroke font, sized to the name (cut at 20
+  characters)." with:
+
+  They are lettered in a stroke font, sized to the name (cut at 20
+  characters). The font (`lib/font.luau`) has capitals, lower case (x-height
+  two thirds, descenders a quarter), digits, `- . / ' " , ; : & ( ) ! ? + # =
+  _ *`, and accented Latin letters drawn as the letter and its accent (acute,
+  grave, circumflex, diaeresis, ring, tilde, caron, cedilla, stroke: é è ê ë
+  à â ä å ö ø ü ç ñ š ž č ł and their capitals), with ß, æ, Æ, œ, Œ. Text is
+  UTF-8 (other bytes are read as Latin-1); any other character leaves a
+  space. `font.upper` makes capitals of accented letters too.
 - Roads dress themselves: lamps and speed signs, and on wide enough sidewalks
   hydrants, bins, trees and benches (`profile.dressing: false` leaves these
   out). Edges 1 m or more above the ground get barriers, and decks 3 m up get
@@ -395,6 +424,39 @@ the garage gets one level.
 - Remove a district with the core op `{"op":"delete","group":"old-town"}`:
   it deletes everything `city_fill` wrote in that group.
 
+Every building `city_fill` places gets an `address: {street, number}`. The
+street is the road nearest the building's front: the road's `name`, or, when
+it keeps the default name `Road`, its ID without the `-N` of split pieces (it is shortened while the
+shorter ID is still a road, then the road op's own `-N` is dropped, so
+`x-50-1` and `x-50-1-1` are both street `x-50`). Numbers rise along the street
+from the end it starts at (pieces are chained `to` → `from`), about 2 per
+10 m of frontage: odd on the left, even on the right, looking along the road
+(right is where `vec.right` of its direction points). Within one fill no
+number repeats on a side; separate fills of the two sides of a street use
+opposite parities, so they do not clash either.
+
+A plaza's ground carries `walks`: a spoke from the middle of each open side
+(on the block's edge, where the sidewalk is) to a ring round the fountain or
+monument, and a short spur to each bench. Trees, lamps and kiosks keep off
+the spokes, and benches are nudged round the feature to clear them. Each
+park path ground carries a `path` walk from its corner on the block's edge
+to the middle, where they all meet. A waterfront's promenade carries a
+`promenade` walk down its middle, from one side street to the other.
+
+A waterfront's quay follows the water's edge 1.5 m back: the land's edge is
+sampled every ~2 m across the block, found to 5 cm, and simplified to within
+0.3 m (`lib/lot/shore`), and the block is cut along that line rather than a
+straight one. Where the water reaches in, each straight piece of it is a
+`quay` item with a `railing` 0.35 m behind (mitred at the bends) and
+bollards every 7 m; benches, lamps and trees follow the promenade's line.
+
+Filling a suburb again (or `city_grid` again) removes the junctions its
+cul-de-sacs made on the outer road: the outer road's two halves are joined
+back into one under its original ID (only while they still match in every
+way, as `road_join` with tidy does). Deleting the group with the core
+`delete` op does not do this; fill again with another district or run
+`road_join` on the node.
+
 ### Ground items and draping
 
 A `ground` takes:
@@ -411,6 +473,34 @@ A `ground` takes:
   3 m world grid (coarser on very large grounds) and each vertex lifted onto
   `terrain.ground`; off a terrain it is the flat outline as before.
 - surface `plaza`: square setts with sunk joints.
+
+`walks` on a ground are polylines people walk: `{points: [[x, z], ...]
+(local), width, kind}` with kind `plaza`, `path`, `promenade`, `footpath` or `aisle`.
+The ground generator publishes each segment as `walks` game data (`a`, `b`
+on the ground's surface, width, kind, owner the ground's ID). Segments of
+one ground meet exactly where their points coincide; an outer end lies on
+the ground's outline, within a sidewalk's width of the sidewalk's own walk,
+so the consumer's 3 m snap joins them. The 32 longest segments are also worn
+into the surface as trodden lines (the recipe's `paths` area wear: darker,
+smoother, a little sunk, the setts' joints scuffed), scaled by the recipe's
+age: a ground's optional `weather` (0 to 1) sets that age (default 0.3).
+
+A `parking` ground publishes its bays as `parking` game data: `{at, heading,
+size: [2.6, 5], kind: "lot", owner, access}`, `heading` the way a parked car
+faces (nose in), `access` the middle of the aisle behind the bay. The first
+row backs onto the lot's edge (the street), so its `access` is the bay's back
+edge. Bays are published whether or not a car stands in them.
+
+A `parking` ground also publishes its aisles as `walks` of kind `aisle`
+(6 m wide, not worn into the surface): one down the middle of each aisle
+between bay rows, along the lot's grain, and one across the lot at its
+middle, each running to the lot's outline (the block's edge, so the
+sidewalks' 3 m snap joins them) and split where they cross so they meet
+exactly (`lib/lot/aisles`). A ground that gives its own `aisle` walks
+publishes those instead. When `city_fill` puts a car park on a parking
+block, it writes the aisles onto the ground itself: cut where the car park
+stands, and joined by a short aisle to its entry (the middle of the
+building's longest wall, 1.5 m out, where the garage's `door` walk ends).
 
 ### A whole town at once
 
@@ -456,6 +546,134 @@ Put a `stunt` entity with `piece.shape` of `kicker` (`width`,
 `length`, `radius`, `turns`) or `half_pipe` (`length`, `radius`, `flat`). Each
 starts at the entity's origin heading +Z; move and turn it to meet a road. They
 get collision. Whether a car makes the loop depends on the game's physics.
+
+## Game data
+
+Export writes what the city's generators publish for a game, joined across
+roads, grounds and buildings: `<map>.lanes.json` (`lanes`, `signals`,
+`crossings`), `<map>.walks.json` (`walks`), `<map>.parking.json`
+(`parking`), `<map>.transit.json` (`stops`, `routes`) and
+`<map>.buildings.json` (`buildings`). Points are world meters, headings
+degrees from +Z toward +X. Walk segments meet at shared endpoints; a door or
+a ground's walk ends near, not on, a sidewalk, so join any loose end to the
+nearest segment within 3 m. Scripts read the same results with
+`generated.data(name)`.
+
+### Roads
+
+The road generator publishes, besides `lanes` and `signals`:
+
+- `walks`: segments `{a, b, width, kind, owner, signal?}` in world meters.
+  `sidewalk`: the centre line of each sidewalk (at curb height), owned by its
+  road, split where a crosswalk meets it; round each intersection's corners
+  (owned by the node): a curve through where the two centre lines meet, an
+  arc round a roundabout's ring or a turnaround's bulb. `crossing`: each
+  crosswalk (3 m wide, 2.3 m into the road from its end, where the road ends
+  in a stop or yield and has sidewalks), between the two sidewalks' centre
+  lines, `signal` naming the node where it has signals; also over the rails
+  at a level crossing (owned by the node) and across a ramp's way in where it
+  cuts a sidewalk. `footpath`: the axis of a road with `traffic: false`
+  (pedestrian streets too), its full paved width; it meets the neighbours'
+  corners at its end. Pieces meet at shared endpoints (well within 5 cm), so
+  the walks along a street and across its intersections are one graph. A dead
+  end leaves its two sidewalks unjoined. A ramp's end on the road it joins is
+  left open (a consumer snaps within 3 m).
+- `parking`: street bays `{at, heading, size: [width, length], kind:
+  "street", owner, access}` in each parking lane (`profile.parking`): 6 m
+  bays along the kerb, or 2.5 m bays nose to the kerb where the lane is 4.5 m
+  or wider. They keep clear of crosswalks and stop lines (6.3 m from a
+  stopping end, 1 m from an open one), of a right-turn pocket that takes the
+  parking lane, of ramps and of 15 m round each stop. `access` lies on the
+  traffic lane nearest the bay; `heading` is the way a parked car faces
+  (with the traffic beside it).
+- `stops`: `{id: "<road>/<n>", kind: "bus" | "tram", at (on the lane the
+  vehicle stops in), heading, road, side, platform? (on the sidewalk's
+  centre line)}`. Bus stops are where `bus_stop` props stand; a bus_lane road
+  without them gets one each way every `profile.bus_stops` meters (default
+  400, 0 for none), each with a shelter. Tram roads get one each way every
+  `profile.tram_stops` meters (default 400, 0 for none; at least one on a
+  road over 30 m), in the innermost lane, with a shelter on the sidewalk
+  (the `bus_stop` prop's model when it has one; `bus_stop: {off: true}`
+  leaves them out). Shelters are meshes `<road>#stops#n`.
+- `routes`: `{id: "bus-<n>" | "tram-<n>", kind, stops?, path}`, one per chain
+  of connected roads with that service (bus: bus_lane roads and roads with
+  bus stops; tram: tram roads), the chain following the straightest way on
+  at each intersection. The path runs along the lane centre lines out to the
+  chain's end and back, through the intersections' lane links (lanes.json),
+  preferring lanes marked `bus` / `tram`; at each end it jumps across to the
+  return lane. `stops` are in the order the route passes them.
+- `signals`: each entry keeps `node` and `phases` (lists of road IDs) and
+  gains `cycle` (seconds), `timings` (one per phase, same order:
+  `{green: road IDs, seconds, amber: 3, red: 2}`) and `walk`
+  (`[{crossing: road ID, phase: zero-based, seconds, clear}]`): people cross
+  a road during the phase in which its own traffic waits, walking `seconds`
+  then `clear` seconds of flashing don't-walk (the road's width at 1.2 m/s);
+  green is 18 s + 6 s a lane (15 to 45 s), lengthened to fit 7 s of walk plus
+  the clearance. Match a walk to its segments by `owner == crossing` and
+  `signal == node`.
+- `crossings`: level crossings `{node, at, rails, roads, barriers?,
+  lights?}`. Each road approach's half barrier: its post and light stand
+  with the node's mesh; its boom is a mesh of its own,
+  `<node>#barrier_arm<i>#0` and `#1` (its red and white parts; `entity` is
+  the first, `pieces` both), drawn raised. `pivot` is its foot, `toward` the
+  way it points when down (across the arriving lanes), `axis` the unit
+  rotation axis (toward x up): turning the drawn boom by `angle - drawn_deg`
+  about `axis` (right-handed) sets it to `angle`, between `down_deg` 0 and
+  `up_deg` 90; `length` 4 m. With a `rail_barrier` model the entry is
+  `{entity: the model's id, model: true, pivot}`.
+
+The `roads` report adds `walk_count` (the roads' walk segments),
+`crossing_count`, `bay_count` (street bays), `stop_count` and `route_count`.
+
+### Buildings
+
+Every building publishes its part of four results (joined across buildings
+by core; export writes `<map>.buildings.json`, and the lead's walks and
+parking exports pick up the rest):
+
+- `buildings`: one entry each: `id`, `address` (when the building has one),
+  `footprint` (world `[x, z]` corners, wound with positive area), `base`,
+  `height` (from the base to the roof deck or the eaves; a parapet or
+  pitched roof stands above it), `floors`, `use` (`garage`; with an
+  interior, from its rooms: `shop`, `residential`, `office` or `mixed`),
+  `doors` (`at` where the doorway's middle meets the floor at the wall,
+  `facing` the heading out of it, `kind` `main` or `shop` (a shopfront
+  building's front door) or `garage`, `width` its clear width), `rooms` with
+  an interior (`floor`, `use` (`room` for a bare point), `outline` world
+  `[x, z]` and `area`: the rectangle a flood from the room's point covers
+  with its doors shut, to about 0.15 m) and for a garage `garage: {levels
+  (decks, ground and roof included), bays, entry, tower?}`.
+- `walks`: a `door` segment from just inside each entrance (0.7 m in) to
+  1.5 m outside it at the base height; its outer end lies on the pavement in
+  front, not on a sidewalk segment, so consumers snap it to the nearest walk
+  within 3 m. With an interior, each floor (`level` = storey) has `corridor`
+  and `room` segments: the shortest ways, kept 0.25 m clear of walls, from
+  where one arrives (the door, the stair heads) through each doorway to every
+  room and stair the walk check reaches; each stair is a chain of `stair`
+  segments (level = the floor it climbs from) up the first flight, across the
+  half landing and up the second to the landing above, which is where the
+  next floor's walk starts. A garage has a `door` at its entry, `deck`
+  segments along each deck's aisles joined to each other, the ramps and the
+  entry by the shortest straight links that stay on the deck (level = deck by
+  height from 0 at the ground), and `ramp` segments up every ramp layout
+  (straight, switchback, split level, helix: one per segment of the helix's
+  middle line, with `deck` segments through the tower's door at each deck).
+  Garages have no pedestrian stair; people walk the ramps.
+- `parking`: every garage bay, `kind: "garage"`, `at` its centre on the
+  deck, `heading` the way a car parked nose-in faces, `size` [bay, 5],
+  `level` its deck and `access` the point on the aisle in front of it.
+
+A helix tower standing outside the footprint is published as
+`garage.tower` (world `[x, z]` corners) and warned about when it overlaps
+another building's footprint. To check, that garage reads every entity
+(`ctx.entities()`), so only its own cached result depends on the rest of the
+map. Roads and grounds under the tower are not checked.
+
+Building `address: {street, number}` is optional; city_fill writes it and
+the generator passes it through.
+
+Interior floors are drawn in flat colors, not procedural surface sheets, so
+the new surface `paths` area wear is not used for them.
 
 ## Check and export
 

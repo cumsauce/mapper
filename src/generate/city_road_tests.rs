@@ -1,5 +1,6 @@
-//! Road features of the city plugin: bus lanes, trams, speed bumps, level
-//! crossings, turnarounds, footpaths and the kerbs' far level.
+//! Road features of the city plugin: bus lanes, trams (rails, poles and
+//! wires, at junctions and round roundabouts), speed bumps, level crossings,
+//! turnarounds, footpaths and the kerbs' far level.
 use super::city_tests::*;
 use crate::{
     EntityKind, Project,
@@ -335,4 +336,84 @@ fn tram_rails_run_on_across_a_junction_of_tram_roads() {
         road("s", json!([[0, 0, -80], [0, 0, 80]])),
     ]));
     assert!(junction_marks(&tee.project).is_empty());
+}
+
+/// Every vertex of the meshes drawn for road nodes.
+fn node_vertices(project: &Project) -> Vec<[f32; 3]> {
+    evaluate(project)
+        .unwrap()
+        .meshes
+        .into_iter()
+        .filter(|m| m.entity_id.contains("node"))
+        .flat_map(|m| m.positions)
+        .collect()
+}
+
+#[test]
+fn tram_poles_stand_on_the_corners_of_a_tram_junction() {
+    let editor = roads(json!([
+        {"op": "road", "id": "a", "preset": "tram", "points": [[-80, 0, 0], [80, 0, 0]]},
+        {"op": "road", "id": "b", "preset": "tram", "points": [[0, 0, -80], [0, 0, 80]]},
+    ]));
+    let vertices = node_vertices(&editor.project);
+    // Pole tops (7 m over the curb), one on each corner, off both roads.
+    let tops: Vec<_> = vertices
+        .iter()
+        .filter(|p| (6.9..7.4).contains(&p[1]))
+        .collect();
+    assert!(!tops.is_empty());
+    assert!(
+        tops.iter().all(|p| p[0].abs() > 3. && p[2].abs() > 3.),
+        "{tops:?}"
+    );
+    let quadrants: std::collections::BTreeSet<_> =
+        tops.iter().map(|p| (p[0] > 0., p[2] > 0.)).collect();
+    assert_eq!(quadrants.len(), 4);
+    // Span wires between them over the junction.
+    assert!(vertices.iter().any(|p| (6.2..6.4).contains(&p[1])));
+    // A street without trams has none at its junctions.
+    let plain = roads(json!([
+        road("a", json!([[-80, 0, 0], [80, 0, 0]])),
+        road("b", json!([[0, 0, -80], [0, 0, 80]])),
+    ]));
+    assert!(
+        node_vertices(&plain.project)
+            .iter()
+            .all(|p| !(6.9..7.4).contains(&p[1]))
+    );
+}
+
+#[test]
+fn tram_rails_go_round_a_roundabout_of_tram_roads() {
+    let editor = roads(json!([
+        {"op": "road", "id": "a", "preset": "tram", "points": [[-90, 0, 0], [90, 0, 0]]},
+        {"op": "road", "id": "b", "preset": "tram", "points": [[0, 0, -90], [0, 0, 90]]},
+        {"op": "road_junction", "at": [0, 0], "control": "roundabout"},
+    ]));
+    let net = network(&editor.project);
+    assert!(
+        net.warnings.iter().all(|w| !w.contains("tram")),
+        "{:?}",
+        net.warnings
+    );
+    // The island is 8 m and the ring 13 m, so the tram lanes' circle is
+    // 10.5 m round: rails on it all the way round.
+    let marks = junction_marks(&editor.project);
+    let radius = |p: &[f64; 2]| (p[0] * p[0] + p[1] * p[1]).sqrt();
+    let bins: std::collections::BTreeSet<_> = marks
+        .iter()
+        .filter(|t| t.iter().all(|p| (radius(p) - 10.5).abs() < 0.9))
+        .map(|t| (t[0][1].atan2(t[0][0]).to_degrees() / 10.).floor() as i32)
+        .collect();
+    assert!(bins.len() >= 34, "{bins:?}");
+    // Rails run in from the legs too, outside the ring.
+    assert!(marks.iter().any(|t| t.iter().all(|p| radius(p) > 14.)));
+    // Wires over them, and poles on the island holding them.
+    let vertices = node_vertices(&editor.project);
+    assert!(vertices.iter().any(|p| (5.7..5.9).contains(&p[1])));
+    assert!(
+        vertices
+            .iter()
+            .any(|p| { (6.9..7.4).contains(&p[1]) && (p[0] * p[0] + p[2] * p[2]).sqrt() < 8. })
+    );
 }

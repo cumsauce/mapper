@@ -6,6 +6,30 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
 
 ## Current checkpoint
 
+- City game data and loose ends (Dec 10, 2026, five parallel agents, merged):
+  core joins same-named generator results across entities (lists
+  concatenated, objects merged; `generate/cache.rs`), so every road, ground
+  and building publishes its part. Exports: `lanes.json` (+ `crossings`),
+  `walks.json`, `parking.json`, `transit.json` (`stops`, `routes`),
+  `buildings.json`. Roads: walks (sidewalks, crossings, corners, footpaths),
+  street bays, bus and tram stops with shelters (`bus_stops`, `tram_stops`),
+  routes, signal timings and walk phases, level-crossing booms as their own
+  meshes with pivots. Buildings: doors, rooms, interior walk graphs with
+  stairs, garage bays and deck/ramp walks for every layout, `address`, helix
+  overlap warning. Grounds: lot bays, plaza/park/promenade walks worn into
+  the paving (surface recipe `paths`, generic area wear in the engine),
+  addresses from `city_fill`, quays following the water's edge, suburb
+  refills rejoining the outer road. Trams round roundabouts, poles and span
+  wires at junction corners; sign font with lower case, punctuation and
+  accents. Kerbs already had a far level (the note below was stale).
+  Evidence: full workspace tests (201 lib), Luau suite, GPU renders (tram
+  roundabout, plaza wear), an exported 3x3 town whose walks form one graph
+  with its garages, stdio smoke on the release and installed app.
+  Open: deleting a suburb group with core `delete` leaves its junction
+  nodes; bus stops from props repeat dress's placement maths; dead ends
+  leave sidewalks unjoined; interior walks may cut a wall where the graph
+  misses a room; room outlines are boxes; the helix overlap check ignores
+  roads and grounds; interior floors have no worn paths; no service doors.
 - City plugin gaps filled (Dec 10, 2026), built by five parallel agents and
   merged; generic pieces are Rust, city pieces Luau:
   - Core (Rust): the `delete` shaping op (ids, group or kind, with their cuts),
@@ -38,9 +62,7 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
   Old `lanes`/`rut` recipes load as lane tracks. A unit test checks lane
   tracks against the old formula; a GPU render of a weathered avenue differs
   from the previous build by at most 9/255 in 4 pixels.
-  Open: level-crossing barriers are drawn raised; water is opaque; quays are
-  straight; no tram poles at junction corners; an outside helix is not checked
-  against neighbours; the automatic join after remove/edit needs every road field equal;
+  Open: water is opaque; the automatic join after remove/edit needs every road field equal;
   a suburb refill leaves the junction node where a cul-de-sac met its road.
 
 - Scripts reach what MCP agents do (Dec 10, 2026): `map.find`, `map.patch`
@@ -228,8 +250,7 @@ climbing, lamp brightness and large-map frame rate in play.
   processes held 4+ cores, and before and after alternated between 11 and
   26 ms. Open: retime on a quiet machine (`SNAPSHOT_TIME=1`); a 4x4 city has
   ~500 glb nodes and ~3,800 primitives now (was 1 and 1,388), which may cost
-  CPU per frame; road kerbs (stone courses, ~60% of the near level) have no
-  stand-in of their own (road Luau); repeated pieces are not instanced (only
+  CPU per frame; repeated pieces are not instanced (only
   17% of triangles repeat by translation, at ~59k nodes); terrain normals are
   flat, so its vertices are barely shared (8.5 MB). Evidence: `cargo test
   --release --lib` (137), `--test docs`, `--test mcp_contract`,
@@ -239,8 +260,7 @@ climbing, lamp brightness and large-map frame rate in play.
 - Interchanges: a sidewalk meeting a sidewalk-less ramp now tapers away round
   the curb (the paving wedges are gone, checked in a GPU render). Two-lane
   roundabouts let an inner-circle exit cut across the outer circle at the
-  exit, as real ones do, with no spiral markings to show it. Sign lettering
-  has only `A-Z 0-9 - . /`; other characters leave a space.
+  exit, as real ones do, with no spiral markings to show it.
 - Interchange rough edges fixed (2026-12-09): roundabout lanes keep their own
   circle from a curve in to a curve out (`lanes.circulate`); a cloverleaf
   loop's lane now runs the whole weave to the next loop's exit (it was 45 m

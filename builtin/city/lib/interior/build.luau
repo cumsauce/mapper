@@ -7,6 +7,8 @@ local shape = require("interior/shape")
 local rails = require("interior/rails")
 local furniture = require("interior/furniture")
 local grid = require("interior/grid")
+local walks = require("interior/walks")
+local data = require("building/data")
 local v = require("vec")
 local M = {}
 
@@ -31,8 +33,10 @@ local function view(frame, source, fl)
 	return out
 end
 
--- `door` is the front door's u in the frame.
-function M.build(ctx, e, frame, facade, interior, door, drawing)
+-- `door` is the front door's u in the frame. With `col` (building/data)
+-- it adds each floor's walk graph and stairs to the game data, and returns
+-- the rooms of every floor as the `buildings` entry lists them.
+function M.build(ctx, e, frame, facade, interior, door, drawing, col)
 	local w, d = frame.width, frame.depth
 	local base = e.transform.translation[2]
 	local plans = P.plans(frame, facade, interior, door)
@@ -53,6 +57,13 @@ function M.build(ctx, e, frame, facade, interior, door, drawing)
 		return base + facade.ground_height + (floor - 1) * facade.floor_height
 	end
 	local inner = { C.SHELL, w - C.SHELL, C.SHELL, d - C.SHELL }
+	-- Rooms of every floor, and the walks and rooms worked out once for each
+	-- plan on each outline.
+	local rooms = {}
+	local walked, measured = {}, {}
+	local function world(p, y)
+		return frame.at(p[1], p[2], y)
+	end
 	-- Where one arrives on a floor: the front door, then the stair heads.
 	local starts = { P.start(frame, door) }
 	local holes = {}
@@ -76,7 +87,8 @@ function M.build(ctx, e, frame, facade, interior, door, drawing)
 				S.prism(drawing, frame, C.FLOOR, q, low - thick, low + 0.02)
 			end
 		end
-		local source = plans[math.min(floor, #plans - 1) + 1]
+		local which = math.min(floor, #plans - 1) + 1
+		local source = plans[which]
 		if not source then
 			break
 		end
@@ -146,6 +158,13 @@ function M.build(ctx, e, frame, facade, interior, door, drawing)
 					continue
 				end
 				S.flights(drawing, frame, { u, sv }, low, height, back)
+				if col then
+					local chain = {}
+					for i, p in ipairs(walks.stair({ u, sv }, back, low, height)) do
+						chain[i] = frame.at(p[1], p[2], p[3])
+					end
+					data.chain(col, chain, C.FLIGHT, "stair", floor)
+				end
 				if interior.handrails then
 					rails.stair(drawing, frame, plan, { u, sv }, low, height, back)
 				end
@@ -160,6 +179,34 @@ function M.build(ctx, e, frame, facade, interior, door, drawing)
 			targets[#targets + 1] = l
 		end
 		local reached = grid.walk(frame, plan, starts, targets, {}, false, fl)
+		if col then
+			local key = which .. "/" .. fl.tier
+			for _, p in ipairs(starts) do
+				key ..= string.format("/%.2f,%.2f", p[1], p[2])
+			end
+			local edges = walked[key]
+			if not edges then
+				edges = walks.floor(frame, plan, fl, starts, targets, reached, #plan.rooms)
+				walked[key] = edges
+			end
+			for _, edge in ipairs(edges) do
+				data.walk(col, world(edge.a, low), world(edge.b, low), edge.width, edge.kind, floor)
+			end
+			local shape_key = which .. "/" .. fl.tier
+			local found = measured[shape_key]
+			if not found then
+				found = walks.rooms(frame, plan, fl, plan.uses)
+				measured[shape_key] = found
+			end
+			for _, r in ipairs(found) do
+				local outline = {}
+				for i, p in ipairs(r.ring) do
+					local q = world(p, low)
+					outline[i] = { q[1], q[3] }
+				end
+				rooms[#rooms + 1] = { floor = floor, use = r.use, outline = outline, area = r.area }
+			end
+		end
 		for i, target in ipairs(targets) do
 			if not reached[i] then
 				ctx.out.warn(
@@ -212,7 +259,7 @@ function M.build(ctx, e, frame, facade, interior, door, drawing)
 			frame.at(w - C.SHELL, d - C.SHELL, ceiling),
 			frame.at(C.SHELL, d - C.SHELL, ceiling),
 		}, { 0, -1, 0 })
-		return
+		return rooms
 	end
 	for floor = 0, facade.floors - 1 do
 		local fl, up = frame.floors[floor + 1], frame.floors[floor + 2]
@@ -229,6 +276,7 @@ function M.build(ctx, e, frame, facade, interior, door, drawing)
 			end
 		end
 	end
+	return rooms
 end
 
 return M

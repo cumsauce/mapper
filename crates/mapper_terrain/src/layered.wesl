@@ -28,14 +28,24 @@ struct Track {
     look: vec4<f32>,
 }
 
+struct Path {
+    // a, b
+    ends: vec4<f32>,
+    // half, grime, polish, sink
+    band: vec4<f32>,
+    // rut, scuff, mottle, unused
+    look: vec4<f32>,
+}
+
 struct Surface {
-    // width, age, grain, unused
+    // width, age, grain, path count
     shape: vec4<f32>,
     // wear, upright, track count, mark count
     state: vec4<f32>,
     // Meters per repeat of each material.
     tiles: vec4<f32>,
     tracks: array<Track, 36>,
+    paths: array<Path, 32>,
     seed: u32,
     // Where a verge breaks up: from, to.
     feather: vec2<f32>,
@@ -157,6 +167,31 @@ fn track_profile(i: u32, x: f32) -> f32 {
     return 1.0 - pow((x - band.x) / band.y, 2.0);
 }
 
+// Meters from p to a wear path's segment.
+fn path_distance(i: u32, p: vec2<f32>) -> f32 {
+    let ends = road.paths[i].ends;
+    let d = ends.zw - ends.xy;
+    let q = p - ends.xy;
+    let long = dot(d, d);
+    var t = 0.0;
+    if long > 0.0 {
+        t = clamp(dot(q, d) / long, 0.0, 1.0);
+    }
+    return length(q - d * t);
+}
+
+// Whether p is near enough a wear path's box to feel it.
+fn path_near(i: u32, p: vec2<f32>) -> bool {
+    let ends = road.paths[i].ends;
+    let reach = road.paths[i].band.x * 1.06;
+    return all(p > min(ends.xy, ends.zw) - reach) && all(p < max(ends.xy, ends.zw) + reach);
+}
+
+// 1 on a wear path's middle, falling to 0 at its edge and below beyond.
+fn path_profile(i: u32, d: f32) -> f32 {
+    return 1.0 - pow(d / road.paths[i].band.x, 2.0);
+}
+
 // Where worn paint really lies: age leaves no edge straight.
 fn ragged(p: vec2<f32>) -> vec2<f32> {
     let amount = max(road.state.x, road.shape.y);
@@ -247,6 +282,32 @@ fn fragment(
             height -= look.y * 0.05 * pow(1.0 - r * r, 2.0);
         }
     }
+    for (var i = 0u; i < u32(road.shape.w); i += 1u) {
+        if !path_near(i, p) {
+            continue;
+        }
+        let band = road.paths[i].band;
+        let look = road.paths[i].look;
+        let d = path_distance(i, p);
+        // A rut reaches at most 1.05 of the path's half width.
+        if d > band.x * 1.06 {
+            continue;
+        }
+        let whole = max(path_profile(i, d), 0.0);
+        height -= band.w * age * whole;
+        var w = whole;
+        if w > 0.0 && look.z > 0.0 {
+            let blot = clamp((noise(p, vec2(0.4, 2.5), road.seed ^ 41u) - 0.35) * 2.0, 0.0, 1.0);
+            w *= 1.0 - look.z * (1.0 - blot);
+        }
+        shade *= 1.0 - age * band.y * w;
+        rough -= age * band.z * w;
+        if look.x > 0.0 {
+            let r = min(d / (band.x * (0.75 + 0.3 * patched)), 1.0);
+            shade *= 1.0 - look.x * 0.35 * (1.0 - r * r);
+            height -= look.x * 0.05 * pow(1.0 - r * r, 2.0);
+        }
+    }
     // Worked out once, and only where something needs it.
     var rough_p = p;
     if aa < 0.08 && max(road.state.x, age) > 0.0 {
@@ -294,6 +355,11 @@ fn fragment(
                 var tyres = 0.0;
                 for (var k = 0u; k < u32(road.state.z); k += 1u) {
                     tyres = max(tyres, track_profile(k, p.x) * road.tracks[k].look.z);
+                }
+                for (var k = 0u; k < u32(road.shape.w); k += 1u) {
+                    if path_near(k, p) {
+                        tyres = max(tyres, path_profile(k, path_distance(k, p)) * road.paths[k].look.y);
+                    }
                 }
                 let gone = clamp((flake - (0.82 - fade * 0.42 - tyres * fade * 0.1)) * 7.0, 0.0, 1.0);
                 worn = (1.0 - gone * clamp(fade * 2.5, 0.0, 1.0)) * (1.0 - 0.3 * fade * speck);

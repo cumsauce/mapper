@@ -216,6 +216,10 @@ function M.junction(net, node, drawing)
 				drawing:wall(profile.curb, curb[k], curb[k + 1], y, top, face)
 			end
 		end
+		-- Where tram poles stand (road/tram_poles).
+		if node.tram_corners and (node.tram_legs or 0) >= 2 then
+			node.tram_corners[i] = { curb = curb, outer = outer, top = if walk then top else y, walk = walk }
+		end
 		local edge, height, surfaced
 		if walk then
 			edge, height, surfaced = outer, top, profile.paving
@@ -249,7 +253,14 @@ function M.junction(net, node, drawing)
 		return if node.level_crossing and l.rail then -1 else l.half
 	end)
 	local road = net.roads[widest.road]
-	if node.circles > 1 and node.ring > 0 and marks.accepts(road.profile.asphalt) then
+	-- Rails round a roundabout are painted in world meters, its lane lines with
+	-- them (road/tram_junction).
+	if
+		node.circles > 1
+		and node.ring > 0
+		and marks.accepts(road.profile.asphalt)
+		and not tram_junction.carries(node, road.profile)
+	then
 		M.circulating(node, road, pavement, drawing)
 	elseif not tram_junction.floor(node, road.profile, pavement, drawing) then
 		drawing:floor(road.profile.asphalt, pavement, y)

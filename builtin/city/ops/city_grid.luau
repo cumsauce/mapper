@@ -12,6 +12,7 @@ local grid = require("ops/grid")
 local conform = require("ops/conform")
 local fill = require("ops/fill")
 local waterfront = require("lot/waterfront")
+local clear = require("lot/clear")
 
 -- Towers within DOWNTOWN of the way out to the farthest block, midtown within
 -- MIDTOWN, and the edge after that.
@@ -44,11 +45,17 @@ return function(args)
 	-- An earlier fill's groups go first: a suburb's streets would change
 	-- the blocks.
 	local prefix = `{args.id}-b`
+	local groups, seen = {}, {}
 	for _, e in map.list() do
 		local g = e.group
-		if g and string.sub(g, 1, #prefix) == prefix and tonumber(string.sub(g, #prefix + 1)) then
-			map.delete(e.id)
+		if g and not seen[g] and string.sub(g, 1, #prefix) == prefix and tonumber(string.sub(g, #prefix + 1)) then
+			seen[g] = true
+			groups[#groups + 1] = g
 		end
+	end
+	table.sort(groups)
+	for _, g in groups do
+		clear(g)
 	end
 	local mix = EDGE
 	if args.edge then

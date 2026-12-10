@@ -6,9 +6,11 @@ local place = require("lot/place")
 local drape = require("lot/drape")
 local water = require("lot/water")
 local models = require("lot/models")
+local trodden = require("lot/trodden")
+local aisles = require("lot/aisles")
 
 -- Parking bays: width, depth, and the repeat of two rows and an aisle.
-local BAY, DEEP, ROWS = 2.6, 5, 16
+local BAY, DEEP, ROWS = aisles.BAY, aisles.DEEP, aisles.ROWS
 
 local COLORS = {
 	paving = "#9a968e",
@@ -61,15 +63,22 @@ local function build(ctx, e)
 		return { vec.dot(r, along), vec.dot(r, into) }
 	end
 	local parking = surface == "parking"
+	-- A local [x, z] on the map's plan.
+	local function plan(q)
+		local w = geo.transform({ q[1], 0, q[2] }, e.transform)
+		return { w[1], w[3] }
+	end
 	local material
 	if surface == "water" then
 		material = nil
 	else
 		local recipe = {
-			age = 0.3,
+			age = if k.weather ~= nil then k.weather else 0.3,
 			grain = 0.5,
 			seed = geo.seed(e.id) % 4,
 		}
+		-- Feet wear trodden lines along the ground's walks.
+		recipe.paths = trodden.wear(k.walks, plan, localp)
 		if parking then
 			recipe.marks = { {
 				kind = 0,
@@ -221,7 +230,9 @@ local function build(ctx, e)
 			end
 		end
 	end
-	if parking and cars > 0 then
+	-- The bays a game can park in, with the aisle point a car drives from.
+	local bays = {}
+	if parking then
 		-- Bays start where the painted stripes do.
 		local count = 0
 		local depth, low, high = 0, 0, 0
@@ -245,10 +256,28 @@ local function build(ctx, e)
 						end
 					end
 					count = count + 1
+					local facing = half == 0 and into or vec.scale(into, -1)
+					if fits and #bays < 2000 then
+						local p = world_of(q)
+						-- The aisle behind the bay; the first row backs onto the
+						-- lot's edge, so it is reached from there.
+						local back = if half == 0 then -1 else 1
+						local aisle = world_of({ x, q[2] + back * (DEEP / 2 + 3) })
+						if not inside(ring, aisle) then
+							aisle = world_of({ x, q[2] + back * (DEEP / 2 - 0.05) })
+						end
+						bays[#bays + 1] = {
+							at = vec.at(p, height(p)),
+							heading = math.deg(math.atan2(facing[1], facing[2])),
+							size = { BAY, DEEP },
+							kind = "lot",
+							owner = e.id,
+							access = vec.at(aisle, height(aisle)),
+						}
+					end
 					if fits and chance(7000 + count) < cars then
 						local p = world_of(q)
 						local id = e.id .. "#car" .. count
-						local facing = half == 0 and into or vec.scale(into, -1)
 						place.stand(ctx, d, e, props, "parked_car", id, vec.at(p, height(p)), facing)
 					end
 					x = x + BAY
@@ -258,10 +287,6 @@ local function build(ctx, e)
 		end
 	end
 	for m, item in ipairs(k.items or {}) do
-		local function plan(q)
-			local w = geo.transform({ q[1], 0, q[2] }, e.transform)
-			return { w[1], w[3] }
-		end
 		local at = plan(item.at)
 		local facing = along
 		if item.facing then
@@ -274,6 +299,30 @@ local function build(ctx, e)
 		models.draw(ctx, d, e, props, item, id, vec.at(at, height(at)), facing, to, height)
 	end
 	d:emit(e.id, e.name, e.group)
+	if #bays > 0 then
+		ctx.out.data("parking", bays)
+	end
+	local walks = trodden.segments(k.walks, plan, height, e.id) or {}
+	-- A car park's aisles, unless the ground gives its own.
+	if parking then
+		local own = false
+		for _, w in k.walks or {} do
+			if w.kind == "aisle" then
+				own = true
+			end
+		end
+		if not own then
+			local function same(p)
+				return p
+			end
+			for _, s in trodden.segments(aisles.walks(ring), same, height, e.id) or {} do
+				walks[#walks + 1] = s
+			end
+		end
+	end
+	if #walks > 0 then
+		ctx.out.data("walks", walks)
+	end
 end
 
 return function(ctx)

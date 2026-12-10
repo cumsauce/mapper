@@ -8,6 +8,7 @@ local outline = require("building/outline")
 local roof_lib = require("building/roof")
 local facade_lib = require("building/facade")
 local garage = require("building/garage")
+local data = require("building/data")
 
 local TRIM = 0.25
 local OUT = 0.12
@@ -33,7 +34,8 @@ local function copy(e, prefab, id, place, outward)
 	}
 end
 
-function M.build(ctx, e)
+-- `col` collects the game data (building/data).
+function M.build(ctx, e, col)
 	local kind = e.kind
 	local facade = facade_lib.resolve(kind.facade)
 	local inside = kind.interior
@@ -54,7 +56,7 @@ function M.build(ctx, e)
 		ring = flipped
 	end
 	if type(kind.garage) == "table" then
-		garage.build(ctx, e, facade, kind.garage, ring)
+		garage.build(ctx, e, facade, kind.garage, ring, col)
 		return
 	end
 	local base = e.transform.translation[2]
@@ -96,6 +98,8 @@ function M.build(ctx, e)
 		return s.floors == nil or (floor >= s.floors[1] and floor <= s.floors[2])
 	end
 	local windows = {}
+	-- The front door, as the facade cuts it: for the game data.
+	local entrance = nil
 	for t = 0, #tiers - 1 do
 		local tier = tiers[t + 1]
 		local from, to, tring = tier.from, tier.to, tier.ring
@@ -150,6 +154,15 @@ function M.build(ctx, e)
 					end
 					w = math.min(w, bay - 0.2)
 					h = math.min(h, height - sill - 0.2)
+					if door then
+						entrance = {
+							at = v.at(point(middle, 0), low),
+							inside = v.at(point(middle, C.SHELL + C.BODY + 0.15), low),
+							outside = v.at(point(middle, -1.5), low),
+							outward = outward,
+							width = w,
+						}
+					end
 					if floor == 0 and not door and wants("ground_bay", floor, n) then
 						put("ground_bay", e.id .. "#g" .. tag, v.at(point(middle, 0), low), outward)
 					end
@@ -344,10 +357,25 @@ function M.build(ctx, e)
 	for _, w in ipairs(windows) do
 		ctx.out.place(w)
 	end
+	local entry = data.entry(e, ring, base, roof - base, facade.floors)
+	local rooms = nil
 	if frame then
 		local door = plan_lib.entrance(ring, front, facade) + frame.shift
-		interior_build.build(ctx, e, frame, facade, inside, door, d)
+		rooms = interior_build.build(ctx, e, frame, facade, inside, door, d, col)
 	end
+	if entrance then
+		local kind = "main"
+		if facade.shopfront and not (rooms and #rooms > 0 and rooms[1].use ~= "shop") then
+			kind = "shop"
+		end
+		data.door(entry, entrance.at, entrance.outward, kind, entrance.width)
+		data.walk(col, entrance.inside, entrance.outside, entrance.width, "door", 0)
+	end
+	if rooms and #rooms > 0 then
+		entry.rooms = rooms
+		entry.use = data.use_of(rooms)
+	end
+	col.buildings[#col.buildings + 1] = entry
 	local CLEAN = {
 		facade.glass,
 		facade.door,

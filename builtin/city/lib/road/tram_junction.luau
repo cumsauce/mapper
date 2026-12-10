@@ -1,18 +1,27 @@
 -- Tram rails across junctions: where two or more legs of a road_node carry
 -- `profile.tram`, the rails follow the tram lanes' ways through it (straight
--- on and the turns lanes.json allows), painted into the junction's pavement,
--- and the contact wire runs on over the straight ways. Roundabouts are left
--- out (road/network warns).
+-- on and the turns lanes.json allows), painted into the junction's pavement.
+-- At a roundabout the rails keep to the tram lanes' circle, the innermost:
+-- a curve in from each tram leg, round the circle (each piece of it laid
+-- once) and a curve out to each tram leg; the island is left whole. Poles
+-- and wires over them are road/tram_poles.
 --
 --   local tj = require("road/tram_junction")
---   tj.prepare(net)        sets node.tram_legs and node.tram_paths =
---                          {{points: {V3}, through: boolean}} on each node
+--   tj.prepare(net)        sets on each node: tram_legs, tram_corners = {}
+--                          (road/junction fills it), tram_paths =
+--                          {{points: {V3}, through: boolean, wire: boolean,
+--                          arc: boolean}}, and at a roundabout tram_radius and
+--                          tram_arcs = {{lo, hi}} (counter-clockwise angles of
+--                          the circle the rails cover)
+--   tj.carries(node, profile) -> boolean   rails to paint into its pavement
 --   tj.floor(node, profile, pavement: {V2}, drawing) -> boolean
---       the pavement with the rails in it; false when it has none to carry
---       (the caller draws its plain floor)
---   tj.wires(node, drawing)  contact wires over the straight ways
+--       the pavement with the rails in it (and a roundabout's lane lines);
+--       false when it has none to carry (the caller draws its plain floor)
 local marks = require("road/marks")
 local tram = require("road/tram")
+local util = require("road/util")
+
+local TAU = util.TAU
 
 local M = {}
 
@@ -41,18 +50,113 @@ local function straighten(points)
 	return out
 end
 
+-- Ways round a roundabout, from road/lanes' circulate: a curve of 9 points
+-- in, the circle, and a curve of 9 points out.
+local CURVE = 9
+
+-- Counter-clockwise arcs {lo, sweep} joined: {{lo, hi}}, lo in [0, TAU).
+local function merge(arcs)
+	local list = {}
+	for _, a in arcs do
+		table.insert(list, { a[1], a[1] + a[2] })
+	end
+	table.sort(list, function(x, y)
+		return x[1] < y[1]
+	end)
+	local out = {}
+	for _, it in list do
+		local top = out[#out]
+		if top and it[1] <= top[2] + 1e-3 then
+			top[2] = math.max(top[2], it[2])
+		else
+			table.insert(out, { it[1], it[2] })
+		end
+	end
+	-- The last may run on past a full turn over the first.
+	local last = out[#out]
+	while #out > 1 and last[2] >= out[1][1] + TAU - 1e-3 do
+		last[2] = math.max(last[2], out[1][2] + TAU)
+		table.remove(out, 1)
+	end
+	for _, it in out do
+		if it[2] - it[1] >= TAU - 1e-3 then
+			return { { 0, TAU } }
+		end
+	end
+	return out
+end
+
+-- A roundabout's tram ways cut into curves in, curves out and the circle,
+-- each laid once.
+local function round(node, ways)
+	local c = node.p
+	local lane = (node.ring - node.island) / node.circles
+	local radius = node.island + 0.5 * lane
+	local function on_circle(v)
+		return math.abs(math.sqrt((v[1] - c[1]) ^ 2 + (v[3] - c[2]) ^ 2) - radius) < 1e-3
+	end
+	local function angle(v)
+		return math.atan2(v[3] - c[2], v[1] - c[1])
+	end
+	local function key(v)
+		return `{math.round(v[1] * 100)},{math.round(v[3] * 100)}`
+	end
+	local seen = {}
+	local function piece(points)
+		local k = `{key(points[1])}:{key(points[#points])}`
+		if not seen[k] then
+			seen[k] = true
+			table.insert(node.tram_paths, { points = straighten(points), through = false, wire = true, arc = false })
+		end
+	end
+	local arcs = {}
+	for _, points in ways do
+		local n = #points
+		local first, last = CURVE, n - CURVE + 1
+		if n < 2 * CURVE or not on_circle(points[first]) or not on_circle(points[last]) then
+			piece(points)
+			continue
+		end
+		piece(table.move(points, 1, first, 1, {}))
+		piece(table.move(points, last, n, 1, {}))
+		-- Clockwise from where it joins the circle to where it leaves.
+		local from, to = angle(points[first]), angle(points[last])
+		local sweep = util.rem(from - to, TAU)
+		if sweep > TAU - 1e-3 then
+			sweep = 0
+		end
+		if sweep > 1e-3 then
+			table.insert(arcs, { util.rem(to, TAU), sweep })
+		end
+	end
+	node.tram_radius = radius
+	node.tram_arcs = merge(arcs)
+	for _, arc in node.tram_arcs do
+		local lo, hi = arc[1], arc[2]
+		local steps = math.max(math.ceil((hi - lo) / 0.15), 1)
+		local points = {}
+		for k = 0, steps do
+			local t = lo + (hi - lo) * k / steps
+			table.insert(points, { c[1] + math.cos(t) * radius, node.y, c[2] + math.sin(t) * radius })
+		end
+		table.insert(node.tram_paths, { points = points, through = false, wire = true, arc = true })
+	end
+end
+
 function M.prepare(net)
 	for _, id in net.order do
 		local node = net.nodes[id]
 		local n = 0
 		for _, leg in node.legs do
-			local p = net.roads[leg.road].profile
-			if p.tram == true and p.traffic ~= false then
+			if tram.on(net.roads[leg.road].profile) then
 				n += 1
 			end
 		end
 		node.tram_legs = n
 		node.tram_paths = {}
+		node.tram_corners = {}
+		node.tram_arcs = nil
+		node.tram_radius = nil
 	end
 	local lanes = require("road/lanes")
 	local all = lanes.lanes(net)
@@ -63,9 +167,19 @@ function M.prepare(net)
 			source[k + 1] = lane
 		end
 	end
+	-- Each roundabout's tram ways, in lane order.
+	local rings, ring_order = {}, {}
 	for i, link in all do
 		local node = net.nodes[link.on]
-		if not link.tram or not node or node.tram_legs < 2 or node.control == "roundabout" then
+		if not link.tram or not node or node.tram_legs < 2 then
+			continue
+		end
+		if node.control == "roundabout" and node.ring > 0 then
+			if not rings[link.on] then
+				rings[link.on] = {}
+				table.insert(ring_order, link.on)
+			end
+			table.insert(rings[link.on], link.points)
 			continue
 		end
 		local from, to = source[i], all[link.next[1] + 1]
@@ -78,8 +192,51 @@ function M.prepare(net)
 		for _, v in lanes.hermite(p, heading(a[#a - 1], a[#a]), q, heading(b[1], b[2]), STEPS) do
 			table.insert(points, v)
 		end
-		table.insert(node.tram_paths, { points = straighten(points), through = link.turn == "through" })
+		local through = link.turn == "through"
+		table.insert(node.tram_paths, { points = straighten(points), through = through, wire = true, arc = false })
 	end
+	for _, id in ring_order do
+		round(net.nodes[id], rings[id])
+	end
+end
+
+function M.carries(node, profile)
+	return node.tram_paths ~= nil and #node.tram_paths > 0 and marks.accepts(profile.asphalt)
+end
+
+-- A roundabout's dashed lines between its circles, as triangle marks.
+local function ring_lines(node, profile)
+	local out = {}
+	if node.control ~= "roundabout" or node.circles < 2 or not profile.markings then
+		return out
+	end
+	local lane = (node.ring - node.island) / node.circles
+	local c = node.p
+	for k = 1, node.circles - 1 do
+		local r = node.island + k * lane
+		-- Dashes 4 m long with 2 m gaps, each drawn in two pieces.
+		local count = math.max(math.floor(TAU * r / 6), 1)
+		local period = TAU / count
+		for j = 0, count - 1 do
+			local a0 = j * period
+			for _, part in { { 0, 1 / 3 }, { 1 / 3, 2 / 3 } } do
+				local t0, t1 = a0 + period * part[1], a0 + period * part[2]
+				local function at(radius, t)
+					return { c[1] + math.cos(t) * radius, c[2] + math.sin(t) * radius }
+				end
+				local p, q = at(r - 0.06, t0), at(r - 0.06, t1)
+				local u, v = at(r + 0.06, t1), at(r + 0.06, t0)
+				for _, tri in { { p, q, u }, { p, u, v } } do
+					local m = marks.paint(profile.white, { 0, 0 }, { 0, 0 })
+					m.kind = marks.TRIANGLE
+					m.rect = { tri[1][1], tri[1][2], tri[2][1], tri[2][2] }
+					m["repeat"] = { tri[3][1], tri[3][2], 0, 0 }
+					table.insert(out, m)
+				end
+			end
+		end
+	end
+	return out
 end
 
 local function bounds(xs, zs)
@@ -134,15 +291,20 @@ local function clip(poly, box)
 end
 
 function M.floor(node, profile, pavement, drawing)
-	local paths = node.tram_paths
-	if not paths or #paths == 0 or #pavement < 3 or not marks.accepts(profile.asphalt) then
+	if not M.carries(node, profile) or #pavement < 3 then
 		return false
 	end
 	local list = {}
-	for _, path in paths do
+	local function add(m)
+		local r, q = m.rect, m["repeat"]
+		table.insert(list, { mark = m, box = bounds({ r[1], r[3], q[1] }, { r[2], r[4], q[2] }) })
+	end
+	for _, m in ring_lines(node, profile) do
+		add(m)
+	end
+	for _, path in node.tram_paths do
 		for _, m in tram.rails_along(path.points) do
-			local r, q = m.rect, m["repeat"]
-			table.insert(list, { mark = m, box = bounds({ r[1], r[3], q[1] }, { r[2], r[4], q[2] }) })
+			add(m)
 		end
 	end
 	local xs, zs = {}, {}
@@ -206,15 +368,6 @@ function M.floor(node, profile, pavement, drawing)
 		end
 	end
 	return true
-end
-
-function M.wires(node, drawing)
-	for _, path in node.tram_paths or {} do
-		if path.through then
-			local p, q = path.points[1], path.points[#path.points]
-			tram.wire(drawing, { p[1], p[2] + tram.CONTACT, p[3] }, { q[1], q[2] + tram.CONTACT, q[3] })
-		end
-	end
 end
 
 return M
