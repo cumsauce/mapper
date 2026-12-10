@@ -1,12 +1,15 @@
 -- The `waterfront` district of `city_fill`, for blocks beside water: ground of
 -- surface `water` on the map (the `river` op's), or terrain under the op's
--- `water_level`. Where the water reaches into the block it is cut off along a
--- quay wall that follows the water's edge 1.5 m back (lib/lot/shore, simplified
--- to within 0.3 m), its pieces mitred at the bends (lib/lot/models); a paved
--- promenade of even width (its back the quay line moved square to each
--- piece) with a railing, bollards, benches, lamps and trees runs along the
--- water side, a walk down its middle, and low mixed buildings stand behind. A block with no water near
--- gets the buildings only.
+-- `water_level`. Beside water grounds the land is the block less the water
+-- grown by 1.5 m (geo.offset, geo.boolean): the quay runs along every side of
+-- it that is not the block's edge, so it follows any shore, an inlet or a
+-- loop; the promenade is the land within its width of the quay (the water
+-- grown again). Under a water level only, the land's edge is sampled across
+-- the block (lib/lot/shore) and the promenade is its offset. Quay pieces are
+-- mitred at the bends (lib/lot/models); a railing, bollards, benches, lamps
+-- and trees run along the promenade, a walk down its middle ends on the
+-- block's edge, and low mixed buildings stand behind. A block with no water
+-- near gets the buildings only.
 --   require("lot/waterfront").layout(F, ring)    F: the helpers lib/ops/fill passes
 --   require("lot/waterfront").side(ring, waters, level)
 --       -> { dir, line, inside } or nil: the way to the water, the offset
@@ -21,6 +24,8 @@ local M = {}
 local LOOK, LEAST = 40, 25
 -- Meters the quay may stray from the water's edge as it is simplified.
 local TOLERANCE = 0.3
+-- Meters the quay keeps back from the water.
+local SHORT = 1.5
 
 local function wet(p, waters, level)
 	for _, w in waters do
@@ -155,6 +160,197 @@ local function along(points, s)
 	return points[1], { 1, 0 }
 end
 
+-- Meters from a plan point to the nearest side of a ring.
+local function to_ring(ring, p)
+	local best = math.huge
+	for i = 1, #ring do
+		local a, b = ring[i], ring[i % #ring + 1]
+		local ab = v.sub(b, a)
+		local t = math.clamp(v.dot(v.sub(p, a), ab) / math.max(v.dot(ab, ab), 1e-12), 0, 1)
+		best = math.min(best, v.length(v.sub(p, v.add(a, v.scale(ab, t)))))
+	end
+	return best
+end
+
+-- The outer rings of a boolean's result (holes left out), largest first.
+local function outers(rings)
+	local out = {}
+	for _, r in rings do
+		if geo.area(r) > 1 then
+			out[#out + 1] = r
+		end
+	end
+	table.sort(out, function(a, b)
+		return geo.area(a) > geo.area(b)
+	end)
+	return out
+end
+
+-- The quay lines: the sides of the land that are not the block's edge, as
+-- polylines run with the water on their right.
+local function shores(land, ring)
+	local n = #land
+	local street = {}
+	local any = false
+	for i = 1, n do
+		local mid = v.scale(v.add(land[i], land[i % n + 1]), 0.5)
+		street[i] = to_ring(ring, mid) < 0.05
+		any = any or street[i]
+	end
+	local runs, run = {}, nil
+	-- Start just after a street side, so a run is never cut in two.
+	local first = 1
+	if any then
+		while not street[first] do
+			first += 1
+		end
+		first = first % n + 1
+	end
+	for k = 0, n - 1 do
+		local i = (first - 1 + k) % n + 1
+		if street[i] then
+			run = nil
+		else
+			if run == nil then
+				run = { land[i] }
+				runs[#runs + 1] = run
+			end
+			run[#run + 1] = land[i % n + 1]
+		end
+	end
+	-- The land lies to the right of a counter-clockwise ring's sides.
+	local turn = geo.area(land) > 0
+	local out = {}
+	for _, r in runs do
+		if turn then
+			local back = {}
+			for k = #r, 1, -1 do
+				back[#back + 1] = r[k]
+			end
+			r = back
+		end
+		r = shore.simplify(r, 0.1)
+		if #r >= 2 and length(r) > 2 then
+			out[#out + 1] = r
+		end
+	end
+	return out
+end
+
+-- Beside water grounds: the land is the block less the water grown by the
+-- quay's 1.5 m (geo.boolean, geo.offset), so the quay follows the water's
+-- edge round any bend, an inlet or a loop; the promenade is the land within
+-- its width of the quay. False when the water does not reach the block.
+local function contour(F, ring, waters, level, promenade)
+	local water = {}
+	for _, w in waters do
+		water[#water + 1] = w.ring
+	end
+	local quayside = geo.offset(water, SHORT)
+	local land = outers(geo.boolean({ ring }, quayside, "difference"))[1]
+	if not land then
+		return false
+	end
+	local runs = shores(land, ring)
+	if #runs == 0 then
+		return false
+	end
+	local back = geo.offset(water, SHORT + promenade)
+	local inner = outers(geo.boolean({ land }, back, "difference"))[1]
+	local walks_ = outers(geo.boolean({ land }, back, "intersection"))
+	if not inner or math.abs(geo.area(inner)) < 200 or #walks_ == 0 then
+		return false
+	end
+	-- Every item and walk goes on the promenade ground it lies on.
+	local grounds = {}
+	for k, r in walks_ do
+		grounds[k] = { ring = r, items = {}, walks = {} }
+	end
+	local function ground_of(p)
+		for _, g in grounds do
+			if geo.inside(p, g.ring) then
+				return g
+			end
+		end
+		local best, near = grounds[1], math.huge
+		for _, g in grounds do
+			local d = to_ring(g.ring, p)
+			if d < near then
+				best, near = g, d
+			end
+		end
+		return best
+	end
+	local function put(kind, p, facing)
+		for _, g in grounds do
+			if #g.items < 400 and geo.inside(p, g.ring) then
+				g.items[#g.items + 1] = { kind = kind, at = p, facing = plan.degrees(facing) }
+				return
+			end
+		end
+	end
+	for _, run in runs do
+		-- The quay, its railing and bollards; on the ground beside each piece.
+		local rail = offset(run, 0.35)
+		for i = 1, #run - 1 do
+			local a, b = run[i], run[i + 1]
+			if v.length(v.sub(b, a)) > 0.2 then
+				local middle = v.scale(v.add(a, b), 0.5)
+				local g = ground_of(v.sub(middle, v.scale(v.right(v.unit(v.sub(b, a))), 0.5)))
+				local top = F.height(middle) + 0.1
+				local water_y = surface_near(waters, level, middle) or (top - 2)
+				local drop = math.clamp(top - water_y + 1, 1, 15)
+				g.items[#g.items + 1] = { kind = "quay", at = a, to = b, size = drop }
+				g.items[#g.items + 1] = { kind = "railing", at = rail[i], to = rail[i + 1] }
+			end
+		end
+		local total = length(run)
+		local s = 3.5
+		while s < total - 1 do
+			local p, d = along(run, s)
+			put("bollard", v.sub(p, v.scale(v.right(d), 0.9)), v.right(d))
+			s += 7
+		end
+		-- Benches, lamps and trees in rows square to the quay.
+		local function at(s, by)
+			return along(shore.offset(run, by), s)
+		end
+		s = 6
+		while s < total - 2 do
+			local p, d = at(s, 3)
+			put("bench", p, v.right(d))
+			s += 12
+		end
+		s = 12
+		while s < total - 2 do
+			local p, d = at(s, 5.5)
+			put("lamp", p, v.right(d))
+			s += 18
+		end
+		if promenade > 8.5 then
+			s = 9
+			while s < total - 2 do
+				local p, d = at(s, promenade - 2)
+				put("tree", p, d)
+				s += 12
+			end
+		end
+		-- A walk down the promenade's middle, its ends on the block's edge.
+		local middle = shore.within(shore.offset(run, promenade / 2), ring)
+		if middle then
+			local g = ground_of(middle[math.max(1, #middle // 2)])
+			g.walks[#g.walks + 1] = { points = middle, width = math.max(promenade - 5, 3), kind = "promenade" }
+		end
+	end
+	F.base(inner, "paving", 0, 0)
+	for _, g in grounds do
+		local extra = { items = if next(g.items) then g.items else nil, walks = if next(g.walks) then g.walks else nil }
+		F.add(F.ground(g.ring, 0.1, "plaza", 0, 0, 0, true, extra), "Promenade", 0)
+	end
+	buildings(F, inner)
+	return true
+end
+
 function M.layout(F, ring)
 	local waters = F.waters()
 	local level = F.args.water_level
@@ -182,7 +378,11 @@ function M.layout(F, ring)
 		end
 	end
 	local promenade = plan.range(8, 11)
-	-- The land's edge, following the water where it reaches into the block.
+	if #waters > 0 and contour(F, ring, waters, level, promenade) then
+		return
+	end
+	-- Under a water level only: the land's edge sampled across the block,
+	-- following the water where it reaches in.
 	local function is_wet(p)
 		return wet(p, waters, level)
 	end

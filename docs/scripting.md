@@ -64,3 +64,7 @@ tool with its defaults, so add new examples there.
 Mapper provides general primitives; a particular style, layout or game rule is
 a script. If a script cannot express something, add the missing primitive
 rather than a special case. See [the architecture notes](architecture.md).
+
+`geo.boolean` and `geo.offset` combine and grow plan regions: a block less a
+river grown by its banks is `geo.boolean({block}, geo.offset(river, 3),
+"difference")`. Results are outer rings counter-clockwise, holes clockwise.

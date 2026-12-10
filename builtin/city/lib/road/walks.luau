@@ -174,6 +174,51 @@ function M.mouths(net)
 	return out
 end
 
+-- Where a ramp's paving reaches the host's sidewalk walk line: the host
+-- stations {a, b} over which any point across the ramp (its kerb lines and
+-- between) lies on or inside the line, which a slip lane pushes out; with
+-- half a meter's margin. The walk stops at a and goes on at b, so neither
+-- end lies on the ramp. nil when the ramp is not found or never reaches it.
+function M.edge_gap(net, index, o)
+	local host = net.roads[index]
+	local slip = o.slip
+	local ramp = nil
+	for _, r in net.roads do
+		if r.slip == slip or r.branch == slip then
+			ramp = r
+		end
+	end
+	if not ramp then
+		return nil
+	end
+	local half = pgeo.width(host.profile) / 2
+	local line = half + host.profile.sidewalk / 2
+	local wide = pgeo.width(ramp.profile) / 2
+	local anchor = ax.sample(host.axis, slip.s).p
+	local a0, a1 = ramp.setback[1], ramp.axis.length - ramp.setback[2]
+	local steps = math.max(math.ceil((a1 - a0) / 0.5), 1)
+	local lo, hi = nil, nil
+	for k = 0, steps do
+		local x = ax.sample(ramp.axis, a0 + (a1 - a0) * k / steps)
+		if length(sub(x.p, anchor)) > 150 then
+			continue
+		end
+		for _, f in { -1, -0.5, 0, 0.5, 1 } do
+			local q = ax.point(x, f * wide, 0)
+			local out, sh = across(host, slip, q)
+			local hx = ax.sample(host.axis, sh)
+			if math.abs(hx.y - q[2]) < 3 and out > -half and out < line + place.shift(o, sh) + 0.05 then
+				lo = if lo == nil then sh else math.min(lo, sh)
+				hi = if hi == nil then sh else math.max(hi, sh)
+			end
+		end
+	end
+	if lo == nil then
+		return nil
+	end
+	return { lo - 0.5, hi + 0.5 }
+end
+
 function M.walks(net)
 	local out = {}
 	local seen = {}
@@ -228,7 +273,8 @@ function M.walks(net)
 			local gaps = {}
 			for _, o in openings do
 				if o.slip.side == side and o.gap then
-					table.insert(gaps, { math.max(o.gap[1], from), math.min(o.gap[2], to) })
+					local g = M.edge_gap(net, index, o) or o.gap
+					table.insert(gaps, { math.max(g[1], from), math.min(g[2], to) })
 				end
 			end
 			table.sort(gaps, function(a, b)

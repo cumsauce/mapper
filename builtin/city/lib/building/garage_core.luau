@@ -3,10 +3,13 @@
 --
 -- The corner core (about 3 by 6 m) stands against the outline where no
 -- ramp, ramp approach or entry needs the room: in a front corner first,
--- then a back corner, then the middle of a side. Its doors onto the decks
--- are in its side facing the garage, at its landing; where its front or
--- outer side lies on the outline, a door there opens to the street at
--- ground level.
+-- then a back corner, then the middle of a side (sliding in where a side
+-- slants), a place with its front or outer side on the outline before one
+-- without. Its doors onto the decks are in its side facing the garage, at
+-- its landing; where its front or outer side lies on the outline, a door
+-- there opens to the street at ground level. A core with neither, like the
+-- gap core, is walked to across the ground deck from a pedestrian door in
+-- the nearest outer wall (`walk_in`).
 --
 -- A split-level garage also gets a gap core between its ramps, spanning the
 -- gap between the halves: each storey's landing opens onto the front half's
@@ -16,7 +19,7 @@
 -- Each adds itself to a ramp layout (building/garage_layouts): kept clear of
 -- bays and columns, an opening in each deck for its flights, gaps in low
 -- walls at its doors, its walls and flights in `draw`, its walk as `paths`
--- and `ports`. `lay.core` says where the corner core's street door is, for
+-- and `ports`. `lay.street_doors` lists people's doors from outside, for
 -- the game data.
 local C = require("interior/consts")
 local P = require("interior/plan")
@@ -165,32 +168,130 @@ local function sites(G, width, depth)
 	local function add(u0, v0, inward)
 		out[#out + 1] = { r = { u0, u0 + width, v0, v0 + depth }, inward = inward }
 	end
-	-- Front corners, then back corners, sliding along the wall.
-	for _, v0 in ipairs({ b[3], b[4] - depth }) do
+	-- Front corners and back corners, sliding along the wall.
+	local groups = {}
+	for _, at in ipairs({ { "front", b[3] }, { "back", b[4] - depth } }) do
+		out = {}
 		local u = 0
 		while u + width <= span / 2 + 1e-6 do
-			add(b[1] + u, v0, "right")
-			add(b[2] - width - u, v0, "left")
+			add(b[1] + u, at[2], "right")
+			add(b[2] - width - u, at[2], "left")
 			u += 0.5
 		end
+		groups[at[1]] = out
 	end
 	-- The middles of the sides, sliding out from the middle.
+	out = {}
+	-- Where a side slants, sliding in from it.
 	local middle = (b[3] + b[4] - depth) / 2
-	local s = 0
-	while middle - s >= b[3] do
-		for _, v0 in ipairs({ middle - s, middle + s }) do
-			if v0 >= b[3] and v0 + depth <= b[4] then
-				add(b[1], v0, "right")
-				add(b[2] - width, v0, "left")
+	local u = 0
+	while u + width <= span / 4 + 1e-6 do
+		local s = 0
+		while middle - s >= b[3] do
+			for _, v0 in ipairs({ middle - s, middle + s }) do
+				if v0 >= b[3] + 1 and v0 + depth <= b[4] - 1 then
+					add(b[1] + u, v0, "right")
+					add(b[2] - width - u, v0, "left")
+				end
 			end
+			s += 1
 		end
-		s += 1
+		u += 0.5
 	end
-	return out
+	groups.side = out
+	return groups
 end
 
--- Adds a corner core to `lay` if one fits; whether it did.
-function M.add(G, lay)
+-- The street door a core at `site` can have: in its front where that is on
+-- the outline, else in its outer side where that is; nil if neither.
+local function street_of(G, site)
+	local r = site.r
+	local u0, u1, v0 = r[1], r[2], r[3]
+	local um = (u0 + u1) / 2
+	local dv = v0 + WALL + C.LANDING / 2
+	local edge, t = edge_at(G, nil, v0, { um, v0 })
+	if edge then
+		return { face = "front", at = um, edge = edge, t = t, door = { um, v0 }, out = { 0, -1 } }
+	end
+	local outer = site.inward == "right" and "left" or "right"
+	local wall_u = outer == "left" and u0 or u1
+	local away = outer == "left" and -1 or 1
+	edge, t = edge_at(G, wall_u, nil, { wall_u, dv })
+	if edge then
+		return { face = outer, at = dv, edge = edge, t = t, door = { wall_u, dv }, out = { away, 0 } }
+	end
+	return nil
+end
+
+-- A pedestrian door in the ground floor's outer wall nearest the plan point
+-- `from` (on the ground deck): a gap in its low wall, room kept clear inside
+-- it, and a port 1 m in that the deck's walk joins; added to
+-- `lay.street_doors`. Whether one was found.
+function M.walk_in(G, lay, from)
+	local fl = nil
+	for _, f in ipairs(lay.floors) do
+		if f.ground then
+			fl = f
+		end
+	end
+	if not fl then
+		return false
+	end
+	local n = #G.plan
+	local best, far = nil, math.huge
+	for i = 1, n do
+		local p, q = G.plan[i], G.plan[i % n + 1]
+		local len = geo.length(p, q)
+		local lo, hi = DOOR / 2 + 0.5, len - DOOR / 2 - 0.5
+		if hi > lo then
+			local dir = { (q[1] - p[1]) / len, (q[2] - p[2]) / len }
+			local t = math.clamp((from[1] - p[1]) * dir[1] + (from[2] - p[2]) * dir[2], lo, hi)
+			local at = { p[1] + dir[1] * t, p[2] + dir[2] * t }
+			local inward = { -dir[2], dir[1] }
+			if not geo.inside({ at[1] + inward[1] * 0.5, at[2] + inward[2] * 0.5 }, G.plan) then
+				inward = { dir[2], -dir[1] }
+			end
+			local inside = { at[1] + inward[1], at[2] + inward[2] }
+			local ok = (fl.vlo == nil or inside[2] >= fl.vlo + 0.5) and (fl.vhi == nil or inside[2] <= fl.vhi - 0.5)
+			-- Not in the vehicle entry.
+			if i == G.front + 1 and t > G.gap[1] - 1.5 and t < G.gap[2] + 1.5 then
+				ok = false
+			end
+			for _, blk in ipairs(lay.blocks or {}) do
+				if inside[1] > blk[1] - 0.5 and inside[1] < blk[2] + 0.5 and inside[2] > blk[3] - 0.5 and inside[2] < blk[4] + 0.5 then
+					ok = false
+				end
+			end
+			local d = math.sqrt((at[1] - from[1]) ^ 2 + (at[2] - from[2]) ^ 2)
+			if ok and d < far then
+				best, far = { edge = i, t = t, at = at, inward = inward, inside = inside }, d
+			end
+		end
+	end
+	if not best then
+		return false
+	end
+	ground_gap(lay, best.edge, best.t - DOOR / 2, best.t + DOOR / 2)
+	local inside = best.inside
+	lay.clear[#lay.clear + 1] = { inside[1] - 1.2, inside[1] + 1.2, inside[2] - 1.2, inside[2] + 1.2 }
+	local y = G.deck(0)
+	lay.ports[#lay.ports + 1] = { inside[1], inside[2], y }
+	lay.street_doors = lay.street_doors or {}
+	lay.street_doors[#lay.street_doors + 1] = {
+		door = best.at,
+		out = { -best.inward[1], -best.inward[2] },
+		inside = { inside[1], inside[2], y },
+		outside = { best.at[1] - best.inward[1] * 1.5, best.at[2] - best.inward[2] * 1.5, G.base },
+		width = DOOR,
+	}
+	return true
+end
+
+-- Adds a corner core to `lay` if one fits; whether it did. `where` (front,
+-- back, side or auto) is tried first; anywhere, a place whose front or
+-- outer side is on the outline, for a street door, comes before one that
+-- is not.
+function M.add(G, lay, where)
 	local width = C.SHAFT + 2 * WALL
 	local depth = math.max(6, P.stair_length(G.h) + 2 * WALL + 0.4)
 	local keep = { G.entry }
@@ -203,15 +304,23 @@ function M.add(G, lay)
 	for _, band in ipairs(lay.full) do
 		keep[#keep + 1] = { -1e9, 1e9, band[1], band[2] }
 	end
-	local chosen = nil
-	for _, site in ipairs(sites(G, width, depth)) do
+	local groups = sites(G, width, depth)
+	local order = { "front", "back", "side" }
+	local passes = {}
+	if where and where ~= "auto" and groups[where] then
+		passes[#passes + 1] = { groups = { where }, street = true }
+		passes[#passes + 1] = { groups = { where }, street = false }
+	end
+	passes[#passes + 1] = { groups = order, street = true }
+	passes[#passes + 1] = { groups = order, street = false }
+	local function fitting(site)
 		local r = site.r
 		local before = { r[2], r[2] + BEFORE, r[3], r[4] }
 		if site.inward == "left" then
 			before = { r[1] - BEFORE, r[1], r[3], r[4] }
 		end
 		local fits = shape.fits({ r[1] + 0.05, r[2] - 0.05, r[3] + 0.05, r[4] - 0.05 }, G.plan)
-			and shape.fits(before, G.plan)
+			and shape.fits({ before[1], before[2], before[3] + 0.05, before[4] - 0.05 }, G.plan)
 			-- In a split level, on the front half, whose decks are whole storeys.
 			and (lay.gap == nil or r[4] <= lay.gap.g0)
 		if fits then
@@ -222,8 +331,22 @@ function M.add(G, lay)
 				end
 			end
 		end
-		if fits then
-			chosen = site
+		return fits
+	end
+	local chosen = nil
+	for _, pass in ipairs(passes) do
+		for _, name in ipairs(pass.groups) do
+			for _, site in ipairs(groups[name]) do
+				if (not pass.street or street_of(G, site)) and fitting(site) then
+					chosen = site
+					break
+				end
+			end
+			if chosen then
+				break
+			end
+		end
+		if chosen then
 			break
 		end
 	end
@@ -265,37 +388,35 @@ function M.add(G, lay)
 			lay.paths[#lay.paths + 1] = { points = chain, kind = "stair", width = C.FLIGHT }
 		end
 	end
-	-- A street door where the core's front or outer side is on the outline.
+	-- A street door where the core's front or outer side is on the outline;
+	-- else a pedestrian door in the outer wall nearest its ground deck door.
 	local ground = G.deck(0)
-	local street = nil
-	local edge, t = edge_at(G, nil, v0, { um, v0 })
-	if edge then
-		doors.front = { { um, { G.base } } }
-		ground_gap(lay, edge, t - DOOR / 2, t + DOOR / 2)
-		lay.paths[#lay.paths + 1] = {
-			points = { { um, dv, ground }, { landing, dv, ground } },
-			kind = "deck",
+	local street = street_of(G, chosen)
+	lay.street_doors = lay.street_doors or {}
+	if street then
+		ground_gap(lay, street.edge, street.t - DOOR / 2, street.t + DOOR / 2)
+		local inside
+		if street.face == "front" then
+			doors.front = { { um, { G.base } } }
+			inside = { um, dv, ground }
+			lay.paths[#lay.paths + 1] = {
+				points = { inside, { landing, dv, ground } },
+				kind = "deck",
+				width = DOOR,
+			}
+		else
+			doors[outer] = { { dv, { G.base } } }
+			inside = { landing, dv, ground }
+		end
+		lay.street_doors[#lay.street_doors + 1] = {
+			door = street.door,
+			out = street.out,
+			inside = inside,
+			outside = { street.door[1] + street.out[1] * 1.5, street.door[2] + street.out[2] * 1.5, G.base },
 			width = DOOR,
 		}
-		street = { door = { um, v0 }, out = { 0, -1 }, inside = { um, dv, ground }, outside = { um, v0 - 1.5, G.base } }
 	else
-		local wall_u = outer == "left" and u0 or u1
-		local away = outer == "left" and -1 or 1
-		edge, t = edge_at(G, wall_u, nil, { wall_u, dv })
-		if edge then
-			doors[outer] = { { dv, { G.base } } }
-			ground_gap(lay, edge, t - DOOR / 2, t + DOOR / 2)
-			street = {
-				door = { wall_u, dv },
-				out = { away, 0 },
-				inside = { landing, dv, ground },
-				outside = { wall_u + away * 1.5, dv, G.base },
-			}
-		end
-	end
-	if street then
-		street.width = DOOR
-		lay.core = street
+		M.walk_in(G, lay, { out, dv })
 	end
 
 	local draw_rest = lay.draw
@@ -365,6 +486,9 @@ function M.add_gap(G, lay)
 			}
 		end
 	end
+	-- In from the street: a pedestrian door in the outer wall nearest its
+	-- ground deck door.
+	M.walk_in(G, lay, { um, v0 - 1 })
 	local top = gap.front(levels) + 2.6
 	local doors = { front = { { um, fronts } }, back = { { um, backs } } }
 	local draw_rest = lay.draw

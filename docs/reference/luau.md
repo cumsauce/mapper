@@ -80,6 +80,8 @@ Definitions for editors: [`types/script.d.luau`](../../types/script.d.luau).
 | `geo.faces` | `(edges: {FaceEdge}) -> {Face}` | The faces a planar graph encloses, largest first. |
 | `geo.skeleton` | `(ring: Ring) -> {SkeletonFace}` | The straight skeleton of a simple ring: for each edge the face its wavefront sweeps, y being the distance from that edge. |
 | `geo.flood_trace` | `(spec: TraceSpec) -> { reached: {boolean}, paths: {TracePath}, rings: {Ring} }` | The walk grid of `grid.flood` traced: a shortest way from a start to each target it reaches, and with `outline` the outlines of the reached area grown by `grow` and simplified within `simplify`. |
+| `geo.boolean` | `(a: {Ring}, b: {Ring}, op: "union" \| "difference" \| "intersection") -> {Ring}` | The union, difference (a less b) or intersection of two sets of rings: outer rings counter-clockwise, holes clockwise. |
+| `geo.offset` | `(rings: {Ring}, by: number, join: ("round" \| "miter" \| "square")?) -> {Ring}` | Rings grown by `by` meters (shrunk when negative), corners round unless `join` says: outer rings counter-clockwise, holes clockwise. |
 
 ### `curve`
 
@@ -186,6 +188,8 @@ Definitions for editors: [`types/generator.d.luau`](../../types/generator.d.luau
 | `geo.faces` | `(edges: {FaceEdge}) -> {Face}` | The faces a planar graph encloses, largest first. |
 | `geo.skeleton` | `(ring: Ring) -> {SkeletonFace}` | The straight skeleton of a simple ring: for each edge the face its wavefront sweeps, y being the distance from that edge. |
 | `geo.flood_trace` | `(spec: TraceSpec) -> { reached: {boolean}, paths: {TracePath}, rings: {Ring} }` | The walk grid of `grid.flood` traced: a shortest way from a start to each target it reaches, and with `outline` the outlines of the reached area grown by `grow` and simplified within `simplify`. |
+| `geo.boolean` | `(a: {Ring}, b: {Ring}, op: "union" \| "difference" \| "intersection") -> {Ring}` | The union, difference (a less b) or intersection of two sets of rings: outer rings counter-clockwise, holes clockwise. |
+| `geo.offset` | `(rings: {Ring}, by: number, join: ("round" \| "miter" \| "square")?) -> {Ring}` | Rings grown by `by` meters (shrunk when negative), corners round unless `join` says: outer rings counter-clockwise, holes clockwise. |
 
 ### `paint`
 

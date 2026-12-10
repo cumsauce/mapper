@@ -447,16 +447,19 @@ park path ground carries a `path` walk from its corner on the block's edge
 to the middle, where they all meet. A waterfront's promenade carries a
 `promenade` walk down its middle, from one side street to the other.
 
-A waterfront's quay follows the water's edge 1.5 m back: the land's edge is
-sampled every ~2 m across the block, found to 5 cm, and simplified to within
-0.3 m (`lib/lot/shore`), and the block is cut along that line rather than a
-straight one. Where the water reaches in, each straight piece of it is a
-`quay` item with a `railing` 0.35 m behind and bollards every 7 m. Pieces of
-one quay whose ends meet (within 1 cm) are drawn as one closed wall: the face
-runs piece to piece at the ground's height at each point, and the coping and
-railing are mitred at the bends. The promenade keeps its width round bends
-and slants: its back is the quay line moved square to each piece by the promenade's width (`shore.offset`): round where the quay turns toward the water, and cut off where the moved pieces cross at an inner bend, so every point of it lies the promenade's width from the quay, however sharp the bend; it is carried on to the block's side streets; its walk runs down the middle the
-same way, and benches, lamps and trees stand in rows square to the quay.
+Beside water grounds, a waterfront's land is the block less the water grown
+by 1.5 m (`geo.offset`, `geo.boolean`), and the quay runs along every side of
+that land which is not the block's edge, with the water on its right: it
+follows any shore, round an inlet, a pool or a river's loop, at 1.5 m from
+the water all along, a `quay` item per straight piece with a `railing`
+0.35 m behind and bollards every 7 m. Pieces of one quay whose ends meet are
+drawn as one closed wall, the coping and railing mitred at the bends. The
+promenade is the land within its width of the quay, so it keeps its width
+round any bend; each piece of it is its own `Promenade` ground with the
+quay, furniture and its middle walk on the piece they stand on. Under a
+`water_level` only (no water grounds), the land's edge is still sampled
+across the block (the promenade then offset with round outer joins and
+trimmed inner crossings, `shore.offset`).
 
 Filling a suburb again (or `city_grid` again) removes the junctions its
 cul-de-sacs made on the outer road: the outer road's two halves are joined
@@ -643,7 +646,10 @@ The `roads` report adds `walk_count` (the roads' walk segments),
   stops at the first point clear of the host's paving. Each then joins, by
   one `sidewalk` segment owned by the ramp, the nearest point of the host's
   sidewalk on that side (within 30 m) reachable without crossing the ramp's,
-  the host's or the slip lane's carriageway (checked at 21 points). Beside a slip lane the host's sidewalk walk
+  the host's or the slip lane's carriageway (checked at 21 points). The host's own
+  sidewalk walk stops where the ramp's paving reaches it (`walks.edge_gap`,
+  half a meter clear) and goes on along the slip lane's pushed kerb line, so
+  it never steps across the ramp's end; a `crossing` segment spans the cut. Beside a slip lane the host's sidewalk walk
   is pushed out with its kerb (the same push as road/cross), sampled every
   3 m along the slip lane.
 - Stops: bus stops from `bus_stop` props are exactly where road/dress stood
@@ -735,6 +741,17 @@ half's deck through its front wall and its long half landing, half a storey
 up, onto the back half's deck through its back wall, so `stair` walks join
 every deck, front and back. A garage with no room for any core is warned
 about: "no room for a stair core: people walk the ramps".
+
+A stair core prefers a place whose front or outer side lies on the
+outline, where it gets a street door. `garage.stair_core` (auto, front,
+back or side) says which places are tried first; auto tries front corners,
+back corners, then the middles of the sides, which slide inward where a
+side slants. A core with no face on the outline (a back or side core in a
+slanted footprint, or a split level's gap core) is walked to across the
+ground deck from a pedestrian door in the nearest outer wall (a gap in the
+low wall, clear of the vehicle entry). Every such door is a `service` door
+with a `door` walk, so from outside the roof deck is reached by deck and
+stair walks without using a ramp.
 
 Helix tower checks against roads follow the road's real centre line: the
 same `curve.new` alignment the road generator lays through its nodes and

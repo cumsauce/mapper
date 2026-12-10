@@ -28,7 +28,16 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
   their width round any bend (`shore.offset`: round outer joins, inner
   crossings cut). Open: the host sidewalk still steps straight across a
   ramp's end; cores off the outline have no street door; a quay that
-  doubles back across a block cannot be followed. Evidence: 216
+  doubles back across a block cannot be followed. Round 5 closed those:
+  host sidewalks stop at the ramp's paving and follow the pushed kerb
+  (`walks.edge_gap`); every stair core is reachable on foot from a door
+  outside (`garage.stair_core` picks where cores go first); quays beside
+  water grounds follow any shore through new generic natives `geo.boolean`
+  and `geo.offset` (src/geom/rings.rs, Clipper2 via manifold_csg). Open: the
+  drawn sidewalk still cuts where network.openings says, slightly apart from
+  the walk; a `water_level`-only shore still uses the sampled edge (no
+  contour native); a pond wholly inside a block leaves a hole the paved
+  grounds ignore. Evidence: 216
   lib tests, workspace, Luau suite, export of a 3x3 town (walks one graph with
   garages and stair cores; dead-end avenue one piece), GPU plaza render, smoke
   on the release and installed app.

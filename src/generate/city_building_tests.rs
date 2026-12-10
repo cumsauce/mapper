@@ -829,3 +829,83 @@ fn a_helix_tower_under_the_bulge_of_a_curved_road_is_warned_about() {
         "{warnings:?}"
     );
 }
+
+/// Whether plan point `p` lies inside `ring`.
+fn inside_ring(p: [f64; 2], ring: &[[f64; 2]]) -> bool {
+    let mut inside = false;
+    for i in 0..ring.len() {
+        let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
+        if (a[1] > p[1]) != (b[1] > p[1])
+            && p[0] < a[0] + (p[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0])
+        {
+            inside = !inside;
+        }
+    }
+    inside
+}
+
+#[test]
+fn every_stair_core_is_walked_into_from_outside() {
+    let wide = json!([[0, 0], [40, 0], [40, 30], [0, 30]]);
+    // Slanted sides: a core at the back or by a side has no face on the
+    // outline, so it is walked to across the ground deck.
+    let slanted = json!([[0, 0], [44, 0], [38, 32], [6, 32]]);
+    let cases = [
+        (wide.clone(), "straight", "auto"),
+        (wide.clone(), "switchback", "auto"),
+        (wide.clone(), "helix", "auto"),
+        (json!([[0, 0], [40, 0], [40, 16], [0, 16]]), "helix", "auto"),
+        (json!([[0, 0], [60, 0], [60, 40], [0, 40]]), "split", "auto"),
+        (wide.clone(), "straight", "back"),
+        (wide.clone(), "straight", "side"),
+        (wide.clone(), "switchback", "back"),
+        (wide.clone(), "switchback", "side"),
+        (wide.clone(), "helix", "back"),
+        (wide.clone(), "helix", "side"),
+        (slanted.clone(), "straight", "back"),
+        (slanted.clone(), "straight", "side"),
+        (slanted.clone(), "switchback", "back"),
+        (slanted.clone(), "switchback", "side"),
+        (slanted.clone(), "helix", "back"),
+        (slanted.clone(), "helix", "side"),
+    ];
+    for (footprint, ramps, core) in cases {
+        let ring: Vec<[f64; 2]> = footprint
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| [p[0].as_f64().unwrap(), p[1].as_f64().unwrap()])
+            .collect();
+        let editor = put(json!({"type": "building", "footprint": footprint,
+            "garage": {"ramps": ramps, "stair_core": core}, "facade": {"floors": 3}}));
+        let (_, warnings) = lower(&editor.project);
+        assert!(warnings.is_empty(), "{ramps} {core}: {warnings:?}");
+        let (buildings, walks, _) = game_data(&editor.project);
+        let top = buildings[0]["garage"]["levels"].as_i64().unwrap() - 1;
+        let on_foot: Vec<Value> = walks
+            .iter()
+            .filter(|w| w["kind"] != "ramp")
+            .cloned()
+            .collect();
+        // People's doors, not the vehicle entry, ending outside.
+        let starts: Vec<[f64; 3]> = on_foot
+            .iter()
+            .filter(|w| w["kind"] == "door" && (w["width"].as_f64().unwrap() - 1.2).abs() < 1e-3)
+            .map(|w| xyz(&w["b"]))
+            .filter(|p| !inside_ring([p[0], p[2]], &ring))
+            .collect();
+        assert!(!starts.is_empty(), "{ramps} {core}: no door from outside");
+        for start in &starts {
+            assert!(
+                reaches(&on_foot, *start, |w| w["kind"] == "stair"),
+                "{ramps} {core}: a door at {start:?} leads to no stair"
+            );
+        }
+        assert!(
+            starts
+                .iter()
+                .any(|s| reaches(&on_foot, *s, |w| w["kind"] == "deck" && w["level"] == top)),
+            "{ramps} {core}: the roof deck is not climbed to without ramps"
+        );
+    }
+}

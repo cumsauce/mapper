@@ -328,7 +328,7 @@ function M.build(ctx, e, facade, g, ring, col)
 	end
 	-- People climb a stair core in a corner or by a side, where there is
 	-- room, and in a split level also one in the gap serving both halves.
-	local cored = garage_core.add(G, lay)
+	local cored = garage_core.add(G, lay, g.stair_core or "auto")
 	local gapped = garage_core.add_gap(G, lay)
 	if not (cored or gapped) then
 		ctx.out.warn(string.format("%s: no room for a stair core: people walk the ramps", e.id))

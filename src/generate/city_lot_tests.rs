@@ -522,3 +522,112 @@ fn a_plugin_hook_rejoins_the_outer_road_when_a_suburb_group_is_deleted() {
     assert_eq!(after["roads"], before["roads"], "{after}");
     evaluate(&editor.project).unwrap();
 }
+
+#[test]
+fn a_quay_follows_an_inlet_round_a_pool() {
+    // The river across the top, and an inlet down from it into the block
+    // opening into a round pool: the shore turns about 270 degrees round it.
+    let mut editor = block(50);
+    put(
+        &mut editor,
+        json!({"id": "water", "name": "water", "revision": 0,
+            "transform": {"translation": [0, 0, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1]},
+            "kind": {"type": "ground", "surface": "water",
+                "outline": [[-90, -1, 30], [90, -1, 30], [90, -1, 75], [-90, -1, 75]]}}),
+    );
+    put(
+        &mut editor,
+        json!({"id": "inlet", "name": "inlet", "revision": 0,
+            "transform": {"translation": [0, 0, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1]},
+            "kind": {"type": "ground", "surface": "water",
+                "outline": [[-4, -1, 5], [4, -1, 5], [4, -1, 35], [-4, -1, 35]]}}),
+    );
+    let pool: Vec<Value> = (0..32)
+        .map(|k| {
+            let a = k as f64 / 32. * std::f64::consts::TAU;
+            json!([10. * a.sin(), -1, 10. * a.cos()])
+        })
+        .collect();
+    put(
+        &mut editor,
+        json!({"id": "pool", "name": "pool", "revision": 0,
+            "transform": {"translation": [0, 0, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1]},
+            "kind": {"type": "ground", "surface": "water", "outline": pool}}),
+    );
+    fill(&mut editor, "waterfront");
+    let found = luau(
+        &editor.project,
+        r#"
+        local v = require("vec")
+        local waters = {}
+        for _, e in map.list("ground") do
+            if e.kind.surface == "water" then
+                local r = {}
+                for i, p in e.kind.outline do r[i] = { p[1], p[3] } end
+                table.insert(waters, r)
+            end
+        end
+        local function to_water(p)
+            local best = math.huge
+            for _, r in waters do
+                for i = 1, #r do
+                    local a, b = r[i], r[i % #r + 1]
+                    local ab = v.sub(b, a)
+                    local t = math.clamp(v.dot(v.sub(p, a), ab) / v.dot(ab, ab), 0, 1)
+                    best = math.min(best, v.length(v.sub(p, v.add(a, v.scale(ab, t)))))
+                end
+            end
+            return best
+        end
+        local quays = {}
+        for _, e in map.list("ground") do
+            if e.group == "d" then
+                for _, item in e.kind.items or {} do
+                    if item.kind == "quay" then table.insert(quays, item) end
+                end
+            end
+        end
+        local low, high, deepest = math.huge, 0, math.huge
+        for _, q in quays do
+            for k = 0, 4 do
+                local p = v.add(q.at, v.scale(v.sub(q.to, q.at), k / 4))
+                local d = to_water(p)
+                low, high = math.min(low, d), math.max(high, d)
+                deepest = math.min(deepest, p[2])
+            end
+        end
+        -- How far the quay's heading swings along each chain of pieces
+        -- meeting end to start.
+        local after = {}
+        for i, a in quays do
+            for j, b in quays do
+                if i ~= j and v.length(v.sub(a.to, b.at)) < 0.01 then after[i] = j end
+            end
+        end
+        local most = 0
+        for i in quays do
+            local heading, low_, high_ = 0, 0, 0
+            local k, steps = i, 0
+            while after[k] and steps < #quays do
+                local a, b = quays[k], quays[after[k]]
+                local d1, d2 = v.unit(v.sub(a.to, a.at)), v.unit(v.sub(b.to, b.at))
+                heading += math.deg(math.atan2(v.cross(d1, d2), v.dot(d1, d2)))
+                low_, high_ = math.min(low_, heading), math.max(high_, heading)
+                k, steps = after[k], steps + 1
+            end
+            most = math.max(most, high_ - low_)
+        end
+        return { quays = #quays, low = low, high = high, deepest = deepest, most = most }
+        "#,
+    );
+    assert!(found["quays"].as_u64().unwrap() >= 8, "{found}");
+    // 1.5 m back from the water all along, within half a meter.
+    assert!(f(&found["low"]) > 1.0 && f(&found["high"]) < 2.0, "{found}");
+    // Round the pool's far side.
+    assert!(f(&found["deepest"]) < -10.5, "{found}");
+    assert!(f(&found["most"]) > 250., "{found}");
+    let widths = promenade_widths(&editor);
+    let low = widths.iter().cloned().fold(f64::MAX, f64::min);
+    let high = widths.iter().cloned().fold(f64::MIN, f64::max);
+    assert!(low >= 7.5 && high <= low * 1.1, "{widths:?}");
+}

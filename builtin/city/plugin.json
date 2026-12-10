@@ -834,6 +834,16 @@
                     ],
                     "default": "straight",
                     "description": "How the ramps climb: straight (one strip, all one way), switchback (two scissor strips, a U-turn at each end), split (split-level halves half a storey apart, short ramps at both ends), helix (a circular ramp tower, inside a back corner or outside against a flat end), or auto (the one that fits the most bays)."
+                  },
+                  "stair_core": {
+                    "type": "string",
+                    "enum": [
+                      "auto",
+                      "front",
+                      "back",
+                      "side"
+                    ],
+                    "description": "Where the stair core is tried first: a front corner, a back corner or the middle of a side; auto (the default) tries them in that order. Anywhere, a place with a face on the outline (for a street door) comes first; a core without one is walked to across the ground deck from a pedestrian door in the nearest outer wall."
                   }
                 }
               },

@@ -526,6 +526,10 @@ declare geo: {
 	skeleton: (ring: Ring) -> {SkeletonFace},
 	--- The walk grid of `grid.flood` traced: a shortest way from a start to each target it reaches, and with `outline` the outlines of the reached area grown by `grow` and simplified within `simplify`.
 	flood_trace: (spec: TraceSpec) -> { reached: {boolean}, paths: {TracePath}, rings: {Ring} },
+	--- The union, difference (a less b) or intersection of two sets of rings: outer rings counter-clockwise, holes clockwise.
+	boolean: (a: {Ring}, b: {Ring}, op: "union" | "difference" | "intersection") -> {Ring},
+	--- Rings grown by `by` meters (shrunk when negative), corners round unless `join` says: outer rings counter-clockwise, holes clockwise.
+	offset: (rings: {Ring}, by: number, join: ("round" | "miter" | "square")?) -> {Ring},
 }
 declare curve: {
 	--- An alignment of straights, clothoids and arcs through plan points.

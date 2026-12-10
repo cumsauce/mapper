@@ -412,9 +412,8 @@ function M.publish(ctx, e, G, lay, stalls, ring, col)
 	entry.use = "garage"
 	data.door(entry, entry_at, { outward[1], outward[3] }, "garage", G.width + 1)
 	entry.garage = { levels = #heights, bays = #stalls, entry = data.point(entry_at) }
-	-- The stair core's street door, people's way in.
-	local core = lay.core
-	if core then
+	-- People's ways in to the stair cores.
+	for _, core in ipairs(lay.street_doors or {}) do
 		local at = frame.at(core.door[1], core.door[2], G.base)
 		local facing = frame.toward(core.out[1], core.out[2], 0)
 		data.door(entry, at, { facing[1], facing[3] }, "service", core.width)

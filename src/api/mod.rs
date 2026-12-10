@@ -113,6 +113,7 @@ pub fn script() -> Sandbox {
     items.extend_from_slice(crate::geom::GEO);
     items.extend_from_slice(crate::geom::skeleton::LUAU);
     items.extend_from_slice(crate::geom::flood_trace::LUAU);
+    items.extend_from_slice(crate::geom::rings::LUAU);
     items.extend_from_slice(crate::geom::curve::LUAU);
     items.extend_from_slice(crate::geom::grid::LUAU);
     items.extend_from_slice(crate::geom::terrain::LUAU);
@@ -149,6 +150,7 @@ pub fn generator() -> Sandbox {
     items.extend_from_slice(crate::geom::GEO);
     items.extend_from_slice(crate::geom::skeleton::LUAU);
     items.extend_from_slice(crate::geom::flood_trace::LUAU);
+    items.extend_from_slice(crate::geom::rings::LUAU);
     items.extend_from_slice(crate::geom::curve::LUAU);
     items.extend_from_slice(crate::geom::grid::LUAU);
     items.extend_from_slice(crate::geom::stone::LUAU);

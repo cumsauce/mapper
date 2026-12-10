@@ -381,7 +381,7 @@ fn a_ramp_sidewalk_joins_its_host_and_the_host_sidewalk_bends_round_the_slip_lan
 
 #[test]
 fn a_ramp_sidewalk_keeps_off_the_carriageways_where_it_joins() {
-    let (editor, _) = ramp_city();
+    let (editor, host) = ramp_city();
     let net = network(&editor.project);
     let ramp: Vec<[f64; 2]> = net
         .roads
@@ -414,7 +414,18 @@ fn a_ramp_sidewalk_keeps_off_the_carriageways_where_it_joins() {
         q[1].abs() < 5.35 || (q[1] > 5.45 && q[1] < 5.4 + slip - 0.05)
     };
     let walks = data(&editor.project, "walks");
-    let ramp_walks: Vec<&Value> = walks.iter().filter(|w| w["owner"] == "ramp").collect();
+    // The ramp's walks, and the host's sidewalk on the ramp's side near it
+    // (its crossing over the ramp's mouth aside).
+    let ramp_walks: Vec<&Value> = walks
+        .iter()
+        .filter(|w| {
+            w["owner"] == "ramp"
+                || (w["owner"] == host.as_str() && w["kind"] == "sidewalk" && {
+                    let (a, b) = (point(&w["a"]), point(&w["b"]));
+                    a[2] > 0. && (-60.0..100.0).contains(&a[0].min(b[0]))
+                })
+        })
+        .collect();
     assert!(!ramp_walks.is_empty());
     for w in ramp_walks {
         let (a, b) = (point(&w["a"]), point(&w["b"]));
