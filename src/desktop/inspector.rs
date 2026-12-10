@@ -67,6 +67,7 @@ pub(super) fn refresh_selection(
                 plugins::sections(
                     content,
                     &view,
+                    project,
                     mapper::plugin::Place::Inspector,
                     Some(entity),
                 );

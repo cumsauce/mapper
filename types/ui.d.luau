@@ -15,6 +15,42 @@ export type Children = { [number]: (Element | {Element} | false)? }
 export type Made = Element | {Element} | nil
 --- What a `ui` script returns: a function per place. Annotate it (`local places: UiScript = {...}`) to have it checked.
 export type UiScript = { toolbar: ((ctx: UiCtx) -> Made)?, inspector: ((entity: Entity, ctx: UiCtx) -> Made)?, world: ((ctx: UiCtx) -> Made)?, menus: { file: ((ctx: UiCtx) -> Made)?, view: ((ctx: UiCtx) -> Made)? }?, modes: {{ id: string, name: string }}? }
+--- Air that works for any body. Thickness is optical depth straight up.
+export type Air = {
+	--- Light an upper layer absorbs, as ozone does.
+	absorber_color: {number},
+	absorber_thickness: number,
+	--- Share of the light dust and haze scatter rather than absorb.
+	dust_color: {number},
+	--- Dust's forward scattering, -1 to 1.
+	dust_forward: number,
+	dust_scale_height_km: number,
+	dust_thickness: number,
+	--- Light the gas scatters, strongest channel at full.
+	gas_color: {number},
+	gas_scale_height_km: number,
+	gas_thickness: number,
+}
+--- Bevy's atmosphere. The sun is a directional light in the map.
+export type Atmosphere = {
+	--- What the air is made of. Absent: the planet preset's own.
+	air: Air?,
+	ground_albedo: {number}?,
+	--- Distance over which aerial haze is computed.
+	haze_km: number?,
+	--- Height of the air above the planet surface.
+	height_km: number?,
+	--- Which planet's air scatters the light.
+	planet: Planet?,
+	--- Planet radius.
+	radius_km: number?,
+	rendering: SkyRendering?,
+	--- Brightness of the light the sky casts on the map.
+	sky_light: number?,
+	sky_samples: number?,
+	--- Where the sun stands. Setting it aims the map's sun light.
+	sun: SunPath?,
+}
 export type BrushOperation = "add" | "subtract"
 export type BrushShape = {
 	type: "box",
@@ -38,18 +74,28 @@ export type BrushShape = {
 	thickness: number,
 	type: "arch",
 }
---- A button that sends its `action`.
+--- A button that sends its `action`. With `menu`, it opens its children
+--- (menu buttons, usually) below it instead, and a choice among them closes
+--- the menu.
 export type ButtonProps = {
-	action: string,
-	label: string,
+	action: string?,
+	--- A kit icon name ([`crate::Icon::named`]); with no label, an icon button.
+	icon: string?,
+	label: string?,
+	menu: boolean?,
+	--- Drawn pressed: a mode or a panel that is open.
+	on: boolean?,
 	variant: ButtonVariant?,
 }
 --- How a button reads.
 export type ButtonVariant = "button" | "primary" | "menu"
---- A labelled choice among `options`; a click moves to the next one.
+--- A labelled choice among `options`, picked from a list under it.
 export type ChoiceProps = {
 	bind: string,
 	label: string,
+	--- What each option shows, in the same order; the options themselves
+	--- where missing.
+	labels: {string}?,
 	options: {string},
 	value: string,
 }
@@ -66,6 +112,13 @@ export type ColliderShape = {
 } | {
 	type: "mesh",
 }
+--- A labelled colour: a swatch that opens red, green and blue sliders.
+--- Values are sRGB, 0 to 1. Dragging previews; letting go changes.
+export type ColorProps = {
+	bind: string,
+	label: string,
+	value: {number},
+}
 --- When a field reports what was typed.
 export type Commit = "typing" | "enter"
 --- The solid a brush fills its `size` with. Cylinders and cones stand along
@@ -76,6 +129,8 @@ export type Commit = "typing" | "enter"
 --- `far.from_m` gives, and simplifies the rest for its far level; `far`
 --- patches never collide, and only export draws them.
 export type Detail = "all" | "near" | "far"
+--- A horizontal rule between groups.
+export type DividerProps = {}
 export type Entity = {
 	components: {[string]: any}?,
 	group: string?,
@@ -199,6 +254,7 @@ export type NumberProps = {
 	unit: string?,
 	value: number,
 }
+export type Planet = "earth" | "hazy_earth" | "mars" | "venus" | "titan" | "custom"
 --- A floating card: a tool's settings, a flyout of subtools. The host
 --- places it; its children are its body.
 export type PopoverProps = {
@@ -207,16 +263,46 @@ export type PopoverProps = {
 	title: string?,
 }
 --- Children side by side.
-export type RowProps = {[string]: any}
+export type RowProps = {}
 --- A titled group in a panel (Inspector, World).
 export type SectionProps = {
 	--- Short text at the heading's right: a count, a unit.
 	meta: string?,
 	title: string,
 }
+export type SkyRendering = "lookup" | "raymarched"
+--- A labelled slider. Dragging sends each value as a preview, and the last
+--- one, when let go, as the change.
+export type SliderProps = {
+	bind: string,
+	label: string,
+	max: number,
+	min: number,
+	--- What the value reads as ("Noon", "45°"); the number if missing.
+	readout: string?,
+	--- The step values snap to; 1 if missing.
+	step: number?,
+	value: number,
+}
 --- A named column of tools.
 export type StripProps = {
 	label: string?,
+}
+--- The sun's place in the sky, in angles so any body reads the same. North
+--- is -Z and east is +X until `north_deg` turns them.
+export type SunPath = {
+	--- 0 to 180; past 90 the body spins backwards.
+	axial_tilt_deg: number?,
+	illuminance_lx: number?,
+	latitude_deg: number?,
+	--- Turns north clockwise as seen from above.
+	north_deg: number?,
+	--- Position in the orbit from the spring equinox, 0 to 360.
+	orbit_deg: number?,
+	--- The body's turn from local noon, -180 to 180.
+	rotation_deg: number?,
+	--- Apparent diameter of the sun.
+	size_deg: number?,
 }
 export type TerrainLayer = {
 	--- "#RRGGBB" or "mat:name".
@@ -254,12 +340,23 @@ export type Transform = {
 	scale: {number},
 	translation: {number},
 }
+--- Map-wide settings. Colors are sRGB in 0..=1.
+export type World = {
+	--- Absent until one is added.
+	atmosphere: Atmosphere?,
+	--- Viewport and game background.
+	clear_color: {number}?,
+}
 
 declare ui: {
-	--- A button that sends its `action`.
+	--- A button that sends its `action`. With `menu`, it opens its children
 	button: (props: ButtonProps & Children) -> Element,
-	--- A labelled choice among `options`; a click moves to the next one.
+	--- A labelled choice among `options`, picked from a list under it.
 	choice: (props: ChoiceProps & Children) -> Element,
+	--- A labelled colour: a swatch that opens red, green and blue sliders.
+	color: (props: ColorProps & Children) -> Element,
+	--- A horizontal rule between groups.
+	divider: (props: DividerProps & Children) -> Element,
 	--- A short instruction in a bubble, as a mode's tools show.
 	hint: (props: HintProps & Children) -> Element,
 	--- A muted line of explanation.
@@ -272,6 +369,8 @@ declare ui: {
 	row: (props: RowProps & Children) -> Element,
 	--- A titled group in a panel (Inspector, World).
 	section: (props: SectionProps & Children) -> Element,
+	--- A labelled slider. Dragging sends each value as a preview, and the last
+	slider: (props: SliderProps & Children) -> Element,
 	--- A named column of tools.
 	strip: (props: StripProps & Children) -> Element,
 	--- A labelled text box; edits send text to `bind`.
@@ -300,6 +399,12 @@ export type UiCtx = {
 	mode: string?,
 	--- The selected entity.
 	selected: Entity?,
+	--- The map's world settings, with any preset the map has not changed filled in (the air and sun of its planet). `world.<path>` binds set them.
+	world: World,
+	--- Whether the map has a sun (a directional light).
+	sunlit: boolean,
+	--- The UI's own flags that are on (`toggle:<flag>` flips one): a group that is open.
+	flags: {[string]: boolean},
 	--- The usual control of a tool setting, by bind (`<tool>.<param>`).
 	setting: (bind: string) -> Element,
 }

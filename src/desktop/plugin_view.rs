@@ -5,10 +5,16 @@
 //!
 //! - actions: `run:<tool>` runs a tool, `open:<tool>` opens or closes its
 //!   flyout, `pick:<tool>` picks a mode's tool, `mode:<id>` (or `mode:`)
-//!   chooses a mode;
+//!   chooses a mode; `toggle:<flag>` flips a flag the UI keeps;
+//!   `world:atmosphere:<planet>`, `world:no_atmosphere` and `world:sun`
+//!   change the map's sky;
 //! - binds: `<tool>.<param>` is a tool setting, kept for its next run;
 //!   `entity.<path>` is a value in the selected entity's kind, set as one
-//!   undoable edit.
+//!   undoable edit; `world.<path>` is a world setting, previewed while a
+//!   slider or colour is dragged and kept when it is let go.
+//!
+//! The editor's own panels are described the same way, by scripts under
+//! `ui/` that own nothing but their flags (see [`editor`]).
 use super::plugins::*;
 use super::*;
 use mapper::plugin::{self, Place};
@@ -23,13 +29,22 @@ pub struct PluginRoot(pub(super) String);
 pub fn action_of(plugin: &str, action: &str) -> Result<Action, String> {
     let owned = |s: &str| (plugin.to_owned(), s.to_owned());
     match action.split_once(':') {
+        Some(("toggle", flag)) => Ok(Action::UiFlag(plugin.into(), flag.into())),
+        Some(("world", "sun")) => Ok(Action::AddSun),
+        Some(("world", "no_atmosphere")) => Ok(Action::RemoveAtmosphere),
+        Some(("world", sky)) if sky.starts_with("atmosphere:") => {
+            let planet = sky.trim_start_matches("atmosphere:");
+            serde_json::from_value(serde_json::Value::String(planet.into()))
+                .map(Action::AddAtmosphere)
+                .map_err(|_| format!("`{planet}` is not a planet"))
+        }
         Some(("run", tool)) => Ok(Action::Plugin(plugin.into(), tool.into())),
         Some(("open", tool)) => Ok(Action::PluginFlyout(plugin.into(), tool.into())),
         Some(("pick", tool)) => Ok(Action::PluginPick(plugin.into(), tool.into())),
         Some(("mode", "")) => Ok(Action::PluginMode(None)),
         Some(("mode", mode)) => Ok(Action::PluginMode(Some(owned(mode)))),
         _ => Err(format!(
-            "`{action}` is not an action (run:, open:, pick:, mode:)"
+            "`{action}` is not an action (run:, open:, pick:, mode:, toggle:, world:)"
         )),
     }
 }
@@ -57,6 +72,21 @@ pub const CTX: &[mapper::api::Luau] = &[
     ),
     mapper::api::luau("UiCtx.selected", "Entity?", "The selected entity."),
     mapper::api::luau(
+        "UiCtx.world",
+        "World",
+        "The map's world settings, with any preset the map has not changed filled in (the air and sun of its planet). `world.<path>` binds set them.",
+    ),
+    mapper::api::luau(
+        "UiCtx.sunlit",
+        "boolean",
+        "Whether the map has a sun (a directional light).",
+    ),
+    mapper::api::luau(
+        "UiCtx.flags",
+        "{[string]: boolean}",
+        "The UI's own flags that are on (`toggle:<flag>` flips one): a group that is open.",
+    ),
+    mapper::api::luau(
         "UiCtx.setting",
         "(bind: string) -> Element",
         "The usual control of a tool setting, by bind (`<tool>.<param>`).",
@@ -69,6 +99,7 @@ pub fn context(
     view: &View,
     entry: &Entry,
     selected: Option<&serde_json::Value>,
+    facts: &Facts,
 ) -> serde_json::Value {
     let ours = |key: &Option<(String, String)>| {
         key.as_ref()
@@ -100,7 +131,107 @@ pub fn context(
         "active": ours(&view.plugin_active),
         "mode": ours(&view.plugin_mode),
         "selected": selected,
+        "world": facts.world,
+        "sunlit": facts.sunlit,
+        "flags": view
+            .ui_flags
+            .iter()
+            .filter(|(owner, _)| owner == &entry.plugin)
+            .map(|(_, flag)| (flag.clone(), true.into()))
+            .collect::<serde_json::Map<_, _>>(),
     })
+}
+
+/// What described UI knows of the map besides its plugin's own state.
+#[derive(Clone, Default)]
+pub struct Facts {
+    /// The world being shown ([`effective`]).
+    pub world: serde_json::Value,
+    pub sunlit: bool,
+}
+
+impl Facts {
+    pub fn of(project: &mapper::Project, view: &View) -> Self {
+        let world = view.world_preview.as_ref().unwrap_or(&project.world);
+        Facts {
+            world: effective(world),
+            sunlit: has_sun(project),
+        }
+    }
+}
+
+/// A world as panels show it: the air and sun of its planet filled in where
+/// the map keeps none of its own.
+pub fn effective(world: &mapper::World) -> serde_json::Value {
+    let mut world = world.clone();
+    if let Some(atmosphere) = &mut world.atmosphere {
+        let planet = atmosphere.planet;
+        atmosphere
+            .air
+            .get_or_insert_with(|| mapper::Air::preset(planet));
+        atmosphere
+            .sun
+            .get_or_insert_with(|| mapper::SunPath::preset(planet));
+    }
+    serde_json::to_value(world).unwrap_or_default()
+}
+
+/// `world` with the value at `path` (`atmosphere.sun.orbit_deg`) set. A
+/// group the map keeps none of is first filled in as [`effective`] shows it,
+/// so editing one value of a preset keeps the rest.
+pub fn set_world(
+    world: &mapper::World,
+    path: &str,
+    value: serde_json::Value,
+) -> Result<mapper::World, String> {
+    let missing = || format!("`world.{path}` is not a world setting");
+    let shown = effective(world);
+    let mut json = serde_json::to_value(world).map_err(|e| e.to_string())?;
+    let keys: Vec<&str> = path.split('.').collect();
+    let (last, groups) = keys.split_last().ok_or_else(missing)?;
+    let (mut at, mut full) = (&mut json, &shown);
+    for key in groups {
+        full = full.get(key).ok_or_else(missing)?;
+        let slot = at
+            .as_object_mut()
+            .ok_or_else(missing)?
+            .entry(*key)
+            .or_insert(serde_json::Value::Null);
+        if slot.is_null() {
+            if full.is_null() {
+                return Err(missing());
+            }
+            *slot = full.clone();
+        }
+        at = slot;
+    }
+    if full.get(last).is_none() {
+        return Err(missing());
+    }
+    at.as_object_mut()
+        .ok_or_else(missing)?
+        .insert((*last).to_owned(), value);
+    serde_json::from_value(json).map_err(|e| format!("world.{path}: {e}"))
+}
+
+/// The editor's own described panels, as an entry owning only its script.
+pub fn editor() -> &'static Entry {
+    static EDITOR: std::sync::LazyLock<Entry> = std::sync::LazyLock::new(|| Entry {
+        plugin: "editor".into(),
+        tools: Vec::new(),
+        at: Default::default(),
+        ui: Some(UiScript {
+            source: include_str!("ui/world.luau").into(),
+            modules: Default::default(),
+        }),
+        icons: Vec::new(),
+    });
+    &EDITOR
+}
+
+/// The editor's entry, then every enabled plugin's.
+fn entries(view: &View) -> impl Iterator<Item = &Entry> {
+    std::iter::once(editor()).chain(&view.plugin_tools)
 }
 
 /// The control of every tool setting, by bind (`<tool>.<param>`).
@@ -149,6 +280,7 @@ fn control(
                 .unwrap_or_default()
                 .to_owned(),
             options: param.options.clone(),
+            labels: None,
         }),
         String | Point => Element::of(props::Text {
             label,
@@ -164,6 +296,7 @@ fn run_button(label: &str, tool: &str, variant: ButtonVariant) -> Element {
         label: label.into(),
         action: format!("run:{tool}"),
         variant,
+        ..Default::default()
     })
 }
 
@@ -361,6 +494,7 @@ pub fn described(
     entry: &Entry,
     place: Place,
     entity: Option<&MapEntity>,
+    facts: &Facts,
 ) -> Vec<Element> {
     let Some(script) = &entry.ui else {
         return match place {
@@ -375,7 +509,7 @@ pub fn described(
         (Place::Inspector, None) => return Vec::new(),
         _ => Where::World,
     };
-    let ctx = context(view, entry, selected.as_ref());
+    let ctx = context(view, entry, selected.as_ref(), facts);
     match script.place(at, &ctx, &settings(view, entry)) {
         Ok(mut made) => {
             made.iter_mut().for_each(|e| own_icons(&entry.plugin, e));
@@ -401,17 +535,85 @@ fn own_icons(plugin: &str, element: &mut Element) {
         .for_each(|c| own_icons(plugin, c));
 }
 
-/// Draw what every plugin puts in a place, each tree under its own root.
+/// Where a drawn tree came from: its place, and which of the trees its
+/// owner put there.
+#[derive(Component)]
+pub struct RootPlace(Place, usize);
+
+/// Draw what the editor and every plugin put in a place, each tree under its
+/// own root.
 pub fn spawn(
     parent: &mut ChildSpawnerCommands,
     view: &View,
+    project: &mapper::Project,
     place: Place,
     entity: Option<&MapEntity>,
 ) {
-    for entry in &view.plugin_tools {
-        for element in described(view, entry, place, entity) {
-            parent.spawn((PluginRoot(entry.plugin.clone()), ElementRoot(element)));
+    let facts = Facts::of(project, view);
+    let mut drawn = false;
+    for entry in entries(view) {
+        let trees = described(view, entry, place, entity, &facts);
+        // In a panel, a rule sets each owner's sections apart.
+        if drawn && !trees.is_empty() && matches!(place, Place::World | Place::Inspector) {
+            parent.spawn(ds::divider(false));
         }
+        drawn |= !trees.is_empty();
+        for (index, element) in trees.into_iter().enumerate() {
+            parent.spawn((
+                PluginRoot(entry.plugin.clone()),
+                RootPlace(place, index),
+                ElementRoot(element),
+            ));
+        }
+    }
+}
+
+/// Describe drawn trees again where they are, so a drag goes on and only
+/// what changed is touched. Trees that come and go need the whole panel
+/// rebuilt.
+pub fn redescribe(
+    mut view: ResMut<View>,
+    session: Res<Session>,
+    mut roots: Query<(&PluginRoot, &RootPlace, &mut ElementRoot)>,
+) {
+    if !view.redescribe {
+        return;
+    }
+    view.redescribe = false;
+    let Ok(workspace) = session.0.lock() else {
+        return;
+    };
+    let project = &workspace.editor.project;
+    let facts = Facts::of(project, &view);
+    let selected = view
+        .selected
+        .as_ref()
+        .and_then(|id| project.entities.get(id));
+    let mut made: BTreeMap<(String, Place), Vec<Element>> = BTreeMap::new();
+    for (PluginRoot(owner), RootPlace(place, index), mut root) in &mut roots {
+        let Some(entry) = entries(&view).find(|e| &e.plugin == owner) else {
+            continue;
+        };
+        let trees = made
+            .entry((owner.clone(), *place))
+            .or_insert_with(|| described(&view, entry, *place, selected, &facts));
+        match trees.get(*index) {
+            Some(tree) => {
+                if root.0 != *tree {
+                    root.0 = tree.clone();
+                }
+            }
+            None => view.ui_generation = None,
+        }
+    }
+    if made.iter().any(|((owner, place), trees)| {
+        let drawn = roots
+            .iter()
+            .filter(|(o, p, _)| &o.0 == owner && p.0 == *place)
+            .count();
+        drawn != trees.len()
+    }) {
+        view.ui_generation = None;
     }
 }
 
@@ -474,19 +676,27 @@ pub fn events(
                 view.ui_generation = None;
                 done
             }
+            ElementEvent::Preview { bind, value, .. } => match bind.strip_prefix("world.") {
+                Some(path) => preview_world(&session, &mut view, path, value),
+                None => Ok(()),
+            },
             ElementEvent::Change { root, bind, value } => {
                 let Ok(PluginRoot(plugin)) = roots.get(*root) else {
                     continue;
                 };
-                match bind.strip_prefix("entity.") {
-                    Some(path) => match view.selected.clone() {
-                        Some(id) => {
-                            let bind = Action::PluginBind(id, path.to_owned(), value.clone());
-                            run_action(&bind, &session, network.as_deref(), &mut view)
-                        }
-                        None => Ok(()),
-                    },
-                    None => change_setting(&mut view, plugin, bind, value),
+                if let Some(path) = bind.strip_prefix("world.") {
+                    keep_world(&session, &mut view, path, value)
+                } else {
+                    match bind.strip_prefix("entity.") {
+                        Some(path) => match view.selected.clone() {
+                            Some(id) => {
+                                let bind = Action::PluginBind(id, path.to_owned(), value.clone());
+                                run_action(&bind, &session, network.as_deref(), &mut view)
+                            }
+                            None => Ok(()),
+                        },
+                        None => change_setting(&mut view, plugin, bind, value),
+                    }
                 }
             }
         };
@@ -494,6 +704,52 @@ pub fn events(
             view.status = error;
         }
     }
+}
+
+/// A dragged world value: shown at once, kept when let go.
+fn preview_world(
+    session: &Session,
+    view: &mut View,
+    path: &str,
+    value: &serde_json::Value,
+) -> Result<(), String> {
+    let base = match &view.world_preview {
+        Some(world) => world.clone(),
+        None => session
+            .0
+            .lock()
+            .map_err(|_| "the map is busy")?
+            .editor
+            .project
+            .world
+            .clone(),
+    };
+    view.world_preview = Some(set_world(&base, path, value.clone())?);
+    view.redescribe = true;
+    Ok(())
+}
+
+/// A world value set as one undoable edit. The panels are described again
+/// in place rather than rebuilt, so a colour's open sliders stay open.
+fn keep_world(
+    session: &Session,
+    view: &mut View,
+    path: &str,
+    value: &serde_json::Value,
+) -> Result<(), String> {
+    view.world_preview = None;
+    view.redescribe = true;
+    let mut workspace = session.0.lock().map_err(|_| "the map is busy")?;
+    let world = set_world(&workspace.editor.project.world, path, value.clone())?;
+    if world == workspace.editor.project.world {
+        return Ok(());
+    }
+    let current = view.ui_generation == Some(workspace.generation);
+    workspace.set_world("You".into(), world)?;
+    if current {
+        view.ui_generation = Some(workspace.generation);
+    }
+    Ok(())
 }
 
 /// A kit piece's name shows on hover like any tool button's.

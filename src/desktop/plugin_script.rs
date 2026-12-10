@@ -70,9 +70,18 @@ pub const SHAPES: &[Shape] = &[
 pub fn sandbox(widgets: &slopkit::element::Widgets) -> Sandbox {
     let leak = |s: String| -> &'static str { Box::leak(s.into_boxed_str()) };
     let mut items = Vec::new();
-    let mut schemas = vec![mapper::api::schema::<mapper::Entity>("Entity")];
+    let mut schemas = vec![
+        mapper::api::schema::<mapper::Entity>("Entity"),
+        mapper::api::schema::<mapper::World>("World"),
+    ];
     for (kind, schema) in widgets.schemas() {
-        let schema = serde_json::to_value(schema).unwrap_or_default();
+        let mut schema = serde_json::to_value(schema).unwrap_or_default();
+        // A kind with no fields takes only children.
+        if let Some(object) = schema.as_object_mut() {
+            object
+                .entry("properties")
+                .or_insert_with(|| serde_json::json!({}));
+        }
         let name = format!("{}{}Props", kind[..1].to_uppercase(), &kind[1..]);
         let doc = mapper::api::luau_type::doc_of(&schema);
         items.push(luau(

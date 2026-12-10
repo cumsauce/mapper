@@ -121,10 +121,18 @@ the houses example does.
 | `mode:<id>`, `mode:` | Chooses one of the plugin's modes, or none. |
 | `<tool>.<param>` | A bind to a tool setting, kept for the tool's next run. `ctx.setting("<tool>.<param>")` is that setting's usual control. |
 | `entity.<path>` | A bind to a value in the selected entity's `kind`, set as one undoable edit. Give number and text fields `commit = "enter"` so each is one edit. |
+| `world.<path>` | A bind to a world setting (`atmosphere.sun.orbit_deg`). A `slider` or `color` previews while dragged and is kept, as one undoable edit, when let go. Editing one value of a planet's preset keeps the rest. |
+| `toggle:<flag>` | Flips one of the UI's own flags (`ctx.flags`): a group that is open. |
+| `world:atmosphere:<planet>`, `world:no_atmosphere`, `world:sun` | Add or remove the sky, or add a sun. |
 
 `ctx` holds `plugin`, `params` (every setting's value, by tool),
 `icons` (each tool's icon, by tool), `open`, `active`, `mode` (this plugin's
-only) and `selected`. In a mode, `toolbar` draws the column alone.
+only), `selected`, `world` (the world settings, presets filled in),
+`sunlit` and `flags`. In a mode, `toolbar` draws the column alone.
+
+The editor's own World tab is a script of this kind,
+[`src/desktop/ui/world.luau`](../src/desktop/ui/world.luau): a good example
+of sliders, colours, dropdowns and a group that opens.
 
 The editor calls these functions when it redraws, never per frame, each in
 a fresh sandbox with `require` (the plugin's `lib`) and a limit of 250 ms;

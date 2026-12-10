@@ -203,6 +203,9 @@ fn object(map: &Map<String, Value>, indent: usize) -> String {
     let Some(props) = props.filter(|p| !p.is_empty()) else {
         return match extra {
             Some(value) => format!("{{[string]: {value}}}"),
+            // Declared with no fields: an empty table (an element kind that
+            // takes only children).
+            None if props.is_some() => "{}".into(),
             None => "{[string]: any}".into(),
         };
     };

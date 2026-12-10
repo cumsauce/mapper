@@ -14,14 +14,17 @@ Definitions for editors: [`types/ui.d.luau`](../../types/ui.d.luau).
 
 | Name | Type | |
 | --- | --- | --- |
-| `ui.button` | `(props: ButtonProps & Children) -> Element` | A button that sends its `action`. |
-| `ui.choice` | `(props: ChoiceProps & Children) -> Element` | A labelled choice among `options`; a click moves to the next one. |
+| `ui.button` | `(props: ButtonProps & Children) -> Element` | A button that sends its `action`. With `menu`, it opens its children |
+| `ui.choice` | `(props: ChoiceProps & Children) -> Element` | A labelled choice among `options`, picked from a list under it. |
+| `ui.color` | `(props: ColorProps & Children) -> Element` | A labelled colour: a swatch that opens red, green and blue sliders. |
+| `ui.divider` | `(props: DividerProps & Children) -> Element` | A horizontal rule between groups. |
 | `ui.hint` | `(props: HintProps & Children) -> Element` | A short instruction in a bubble, as a mode's tools show. |
 | `ui.note` | `(props: NoteProps & Children) -> Element` | A muted line of explanation. |
 | `ui.number` | `(props: NumberProps & Children) -> Element` | A labelled number box; edits send numbers to `bind`. |
 | `ui.popover` | `(props: PopoverProps & Children) -> Element` | A floating card: a tool's settings, a flyout of subtools. The host |
 | `ui.row` | `(props: RowProps & Children) -> Element` | Children side by side. |
 | `ui.section` | `(props: SectionProps & Children) -> Element` | A titled group in a panel (Inspector, World). |
+| `ui.slider` | `(props: SliderProps & Children) -> Element` | A labelled slider. Dragging sends each value as a preview, and the last |
 | `ui.strip` | `(props: StripProps & Children) -> Element` | A named column of tools. |
 | `ui.text` | `(props: TextProps & Children) -> Element` | A labelled text box; edits send text to `bind`. |
 | `ui.toggle` | `(props: ToggleProps & Children) -> Element` | A labelled on / off switch. |
@@ -45,6 +48,9 @@ Definitions for editors: [`types/ui.d.luau`](../../types/ui.d.luau).
 | `UiCtx.active` | `string?` | The mode tool picked. |
 | `UiCtx.mode` | `string?` | The plugin's mode, while one is chosen. |
 | `UiCtx.selected` | `Entity?` | The selected entity. |
+| `UiCtx.world` | `World` | The map's world settings, with any preset the map has not changed filled in (the air and sun of its planet). `world.<path>` binds set them. |
+| `UiCtx.sunlit` | `boolean` | Whether the map has a sun (a directional light). |
+| `UiCtx.flags` | `{[string]: boolean}` | The UI's own flags that are on (`toggle:<flag>` flips one): a group that is open. |
 | `UiCtx.setting` | `(bind: string) -> Element` | The usual control of a tool setting, by bind (`<tool>.<param>`). |
 
 ### Types
@@ -59,14 +65,18 @@ Definitions for editors: [`types/ui.d.luau`](../../types/ui.d.luau).
 | `Made` | `Element \| {Element} \| nil` | What a place's function returns. |
 | `UiScript` | `{ toolbar: ((ctx: UiCtx) -> Made)?, inspector: ((entity: Entity, ctx: UiCtx) -> Made)?, world: ((ctx: UiCtx) -> Made)?, menus: { file: ((ctx: UiCtx) -> Made)?, view: ((ctx: UiCtx) -> Made)? }?, modes: {{ id: string, name: string }}? }` | What a `ui` script returns: a function per place. Annotate it (`local places: UiScript = {...}`) to have it checked. |
 | `Entity` | from the JSON schema |  See `describe_op`. |
-| `ButtonProps` | from the JSON schema | A button that sends its `action`. See `describe_op`. |
-| `ChoiceProps` | from the JSON schema | A labelled choice among `options`; a click moves to the next one. See `describe_op`. |
+| `World` | from the JSON schema | Map-wide settings. Colors are sRGB in 0..=1. See `describe_op`. |
+| `ButtonProps` | from the JSON schema | A button that sends its `action`. With `menu`, it opens its children See `describe_op`. |
+| `ChoiceProps` | from the JSON schema | A labelled choice among `options`, picked from a list under it. See `describe_op`. |
+| `ColorProps` | from the JSON schema | A labelled colour: a swatch that opens red, green and blue sliders. See `describe_op`. |
+| `DividerProps` | from the JSON schema | A horizontal rule between groups. See `describe_op`. |
 | `HintProps` | from the JSON schema | A short instruction in a bubble, as a mode's tools show. See `describe_op`. |
 | `NoteProps` | from the JSON schema | A muted line of explanation. See `describe_op`. |
 | `NumberProps` | from the JSON schema | A labelled number box; edits send numbers to `bind`. See `describe_op`. |
 | `PopoverProps` | from the JSON schema | A floating card: a tool's settings, a flyout of subtools. The host See `describe_op`. |
 | `RowProps` | from the JSON schema | Children side by side. See `describe_op`. |
 | `SectionProps` | from the JSON schema | A titled group in a panel (Inspector, World). See `describe_op`. |
+| `SliderProps` | from the JSON schema | A labelled slider. Dragging sends each value as a preview, and the last See `describe_op`. |
 | `StripProps` | from the JSON schema | A named column of tools. See `describe_op`. |
 | `TextProps` | from the JSON schema | A labelled text box; edits send text to `bind`. See `describe_op`. |
 | `ToggleProps` | from the JSON schema | A labelled on / off switch. See `describe_op`. |
@@ -78,24 +88,44 @@ Each `ui.<kind>{...}` takes these fields; its list part is its children.
 
 ### `button`
 
-A button that sends its `action`.
+A button that sends its `action`. With `menu`, it opens its children (menu buttons, usually) below it instead, and a choice among them closes the menu.
 
 | Field | Type | |
 | --- | --- | --- |
-| `action` | `string` |  |
-| `label` | `string` |  |
+| `action`? | `string` |  |
+| `icon`? | `string?` | A kit icon name ([`crate::Icon::named`]); with no label, an icon button. |
+| `label`? | `string` |  |
+| `menu`? | `boolean` |  |
+| `on`? | `boolean` | Drawn pressed: a mode or a panel that is open. |
 | `variant`? | `ButtonVariant` |  |
 
 ### `choice`
 
-A labelled choice among `options`; a click moves to the next one.
+A labelled choice among `options`, picked from a list under it.
 
 | Field | Type | |
 | --- | --- | --- |
 | `bind` | `string` |  |
 | `label` | `string` |  |
+| `labels`? | `{string}?` | What each option shows, in the same order; the options themselves where missing. |
 | `options` | `{string}` |  |
 | `value` | `string` |  |
+
+### `color`
+
+A labelled colour: a swatch that opens red, green and blue sliders. Values are sRGB, 0 to 1. Dragging previews; letting go changes.
+
+| Field | Type | |
+| --- | --- | --- |
+| `bind` | `string` |  |
+| `label` | `string` |  |
+| `value` | `{number}` |  |
+
+### `divider`
+
+A horizontal rule between groups.
+
+`{[string]: any}`
 
 ### `hint`
 
@@ -150,6 +180,20 @@ A titled group in a panel (Inspector, World).
 | --- | --- | --- |
 | `meta`? | `string?` | Short text at the heading's right: a count, a unit. |
 | `title` | `string` |  |
+
+### `slider`
+
+A labelled slider. Dragging sends each value as a preview, and the last one, when let go, as the change.
+
+| Field | Type | |
+| --- | --- | --- |
+| `bind` | `string` |  |
+| `label` | `string` |  |
+| `max` | `number` |  |
+| `min` | `number` |  |
+| `readout`? | `string?` | What the value reads as ("Noon", "45°"); the number if missing. |
+| `step`? | `number?` | The step values snap to; 1 if missing. |
+| `value` | `number` |  |
 
 ### `strip`
 

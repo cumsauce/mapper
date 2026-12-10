@@ -793,7 +793,13 @@ fn contributes_and_scripts_draw_the_same_way() {
         plugin_flyout: Some(("city".into(), "town".into())),
         ..default()
     };
-    let from_data = plugin_view::described(&view, &entry, mapper::plugin::Place::Toolbar, None);
+    let from_data = plugin_view::described(
+        &view,
+        &entry,
+        mapper::plugin::Place::Toolbar,
+        None,
+        &plugin_view::Facts::default(),
+    );
     let script = scripted(
         r#"return { toolbar = function(ctx)
              local open = ctx.open == "town"
@@ -805,7 +811,13 @@ fn contributes_and_scripts_draw_the_same_way() {
                    ui.button{ label = "Run", action = "run:town" } } } }
            end }"#,
     );
-    let from_script = plugin_view::described(&view, &script, mapper::plugin::Place::Toolbar, None);
+    let from_script = plugin_view::described(
+        &view,
+        &script,
+        mapper::plugin::Place::Toolbar,
+        None,
+        &plugin_view::Facts::default(),
+    );
     let shape = |all: &[slopkit::element::Element]| -> Vec<String> {
         fn walk(e: &slopkit::element::Element, out: &mut Vec<String>) {
             let at = |k: &str| e.props.get(k).map(|v| v.to_string()).unwrap_or_default();
@@ -829,12 +841,24 @@ fn contributes_and_scripts_draw_the_same_way() {
 #[test]
 fn a_failing_script_shows_its_error_in_place() {
     let entry = scripted("return { world = function(ctx) error('no roads', 0) end }");
-    let made = plugin_view::described(&View::default(), &entry, mapper::plugin::Place::World, None);
+    let made = plugin_view::described(
+        &View::default(),
+        &entry,
+        mapper::plugin::Place::World,
+        None,
+        &plugin_view::Facts::default(),
+    );
     assert_eq!(made.len(), 1);
     assert_eq!(made[0].kind, "note");
     assert_eq!(made[0].props["text"], "city: no roads");
     let slow = scripted("return { world = function(ctx) while true do end end }");
-    let made = plugin_view::described(&View::default(), &slow, mapper::plugin::Place::World, None);
+    let made = plugin_view::described(
+        &View::default(),
+        &slow,
+        mapper::plugin::Place::World,
+        None,
+        &plugin_view::Facts::default(),
+    );
     assert!(
         made[0].props["text"]
             .as_str()
@@ -846,6 +870,7 @@ fn a_failing_script_shows_its_error_in_place() {
         &unknown,
         mapper::plugin::Place::World,
         None,
+        &plugin_view::Facts::default(),
     );
     assert_eq!(made[0].kind, "note", "a function is not an element");
 }
@@ -890,6 +915,7 @@ fn a_script_names_menus_modes_and_inspector_sections() {
         &entry,
         mapper::plugin::Place::Inspector,
         Some(&marker),
+        &plugin_view::Facts::default(),
     );
     assert_eq!(made[0].kind, "section");
     assert_eq!(made[0].children[0].props["commit"], "enter");
@@ -978,7 +1004,13 @@ fn the_houses_example_describes_every_place() {
         icons: Vec::new(),
     };
     let toolbar = |view: &View| {
-        let made = plugin_view::described(view, &entry, mapper::plugin::Place::Toolbar, None);
+        let made = plugin_view::described(
+            view,
+            &entry,
+            mapper::plugin::Place::Toolbar,
+            None,
+            &plugin_view::Facts::default(),
+        );
         assert!(made.iter().all(|e| e.kind != "note"), "{made:?}");
         made
     };
@@ -1018,6 +1050,7 @@ fn the_houses_example_describes_every_place() {
         &entry,
         mapper::plugin::Place::Inspector,
         Some(&marker),
+        &plugin_view::Facts::default(),
     );
     assert!(inspector.is_empty(), "only buildings: {inspector:?}");
     assert_eq!(plugins::menu(&view, "file")[0].0, "Add a terrace…");
@@ -1104,6 +1137,10 @@ end }}"#,
         &entry,
         mapper::plugin::Place::Inspector,
         Some(&marker),
+        &plugin_view::Facts {
+            world: plugin_view::effective(&mapper::World::default()),
+            sunlit: true,
+        },
     );
     let text = made[0].props["text"].as_str().unwrap_or_default();
     let found: std::collections::BTreeSet<String> = text
@@ -1120,4 +1157,168 @@ end }}"#,
         .map(|i| i.name.to_owned())
         .collect();
     assert_eq!(found, declared, "{text}");
+}
+
+fn world_view(
+    world: mapper::World,
+    sunlit: bool,
+    flags: &[&str],
+) -> Vec<slopkit::element::Element> {
+    let view = View {
+        ui_flags: flags
+            .iter()
+            .map(|f| ("editor".to_owned(), (*f).to_owned()))
+            .collect(),
+        ..default()
+    };
+    let facts = plugin_view::Facts {
+        world: plugin_view::effective(&world),
+        sunlit,
+    };
+    plugin_view::described(
+        &view,
+        plugin_view::editor(),
+        mapper::plugin::Place::World,
+        None,
+        &facts,
+    )
+}
+
+fn binds(elements: &[slopkit::element::Element], out: &mut Vec<String>) {
+    for e in elements {
+        if e.kind == "note"
+            && e.props["text"]
+                .as_str()
+                .is_some_and(|t| t.starts_with("editor:"))
+        {
+            panic!("{}", e.props["text"]);
+        }
+        for key in ["bind", "action"] {
+            if let Some(v) = e.props.get(key).and_then(|v| v.as_str()) {
+                out.push(v.to_owned());
+            }
+        }
+        binds(&e.children, out);
+    }
+}
+
+#[test]
+fn the_world_tab_is_described_by_its_script() {
+    let mut found = Vec::new();
+    binds(
+        &world_view(mapper::World::default(), false, &[]),
+        &mut found,
+    );
+    assert!(found.contains(&"world.clear_color".to_owned()), "{found:?}");
+    assert!(
+        found.contains(&"world:atmosphere:mars".to_owned()),
+        "{found:?}"
+    );
+    let mut world = mapper::World::default();
+    world.atmosphere = Some(mapper::Atmosphere::preset(Planet::Mars));
+    let mut found = Vec::new();
+    binds(&world_view(world.clone(), false, &[]), &mut found);
+    assert!(
+        found.contains(&"world:sun".to_owned()),
+        "no sun yet: {found:?}"
+    );
+    assert!(found.contains(&"world.atmosphere.air.dust_color".to_owned()));
+    let mut found = Vec::new();
+    binds(&world_view(world.clone(), true, &[]), &mut found);
+    assert!(found.contains(&"world.atmosphere.sun.orbit_deg".to_owned()));
+    assert!(!found.contains(&"world.atmosphere.sun.latitude_deg".to_owned()));
+    let mut found = Vec::new();
+    binds(&world_view(world, true, &["locating"]), &mut found);
+    assert!(
+        found.contains(&"world.atmosphere.sun.latitude_deg".to_owned()),
+        "open: {found:?}"
+    );
+    // Every bind names a world setting.
+    let mut atmosphere = mapper::World::default();
+    atmosphere.atmosphere = Some(mapper::Atmosphere::preset(Planet::Earth));
+    for bind in found.iter().filter_map(|b| b.strip_prefix("world.")) {
+        let at = plugin_view::effective(&atmosphere);
+        let current = bind.split('.').fold(&at, |v, k| &v[k]).clone();
+        plugin_view::set_world(&atmosphere, bind, current).unwrap_or_else(|e| panic!("{e}"));
+    }
+}
+
+#[test]
+fn a_world_bind_fills_in_the_preset_it_changes() {
+    let mut world = mapper::World::default();
+    world.atmosphere = Some(mapper::Atmosphere::preset(Planet::Mars));
+    let set = plugin_view::set_world(
+        &world,
+        "atmosphere.air.dust_thickness",
+        serde_json::json!(0.9),
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    let air = set.atmosphere.as_ref().and_then(|a| a.air.clone());
+    let preset = mapper::Air::preset(Planet::Mars);
+    assert_eq!(
+        air,
+        Some(mapper::Air {
+            dust_thickness: 0.9,
+            ..preset
+        })
+    );
+    assert_eq!(
+        set.atmosphere.and_then(|a| a.sun),
+        None,
+        "the sun stays a preset"
+    );
+    for bad in ["atmosphere.air.nope", "nope", "atmosphere"] {
+        assert!(
+            plugin_view::set_world(&mapper::World::default(), bad, serde_json::json!(1)).is_err(),
+            "{bad}"
+        );
+    }
+    assert!(
+        plugin_view::set_world(&world, "atmosphere.sky_samples", serde_json::json!("x")).is_err()
+    );
+}
+
+#[test]
+fn a_dragged_world_value_previews_then_is_kept_once() {
+    use slopkit::element::ElementEvent;
+    let Ok(workspace) = mapper::workspace::Workspace::new(None) else {
+        panic!("failed to create test workspace");
+    };
+    let shared = std::sync::Arc::new(Mutex::new(workspace));
+    let mut app = App::new();
+    app.add_message::<ElementEvent>()
+        .insert_resource(Session(shared.clone()))
+        .insert_resource(View::default())
+        .add_systems(Update, plugin_view::events);
+    let root = app
+        .world_mut()
+        .spawn(plugin_view::PluginRoot("editor".into()))
+        .id();
+    let bind = "world.clear_color".to_owned();
+    app.world_mut().write_message(ElementEvent::Preview {
+        root,
+        bind: bind.clone(),
+        value: serde_json::json!([1.0, 0.0, 0.0]),
+    });
+    app.update();
+    let view = app.world().resource::<View>();
+    assert_eq!(
+        view.world_preview.as_ref().map(|w| w.clear_color),
+        Some([1., 0., 0.])
+    );
+    let kept = || {
+        shared
+            .lock()
+            .map(|w| w.editor.project.world.clear_color)
+            .ok()
+    };
+    assert_ne!(kept(), Some([1., 0., 0.]), "not kept while dragged");
+    app.world_mut().write_message(ElementEvent::Change {
+        root,
+        bind,
+        value: serde_json::json!([1.0, 0.0, 0.0]),
+    });
+    app.update();
+    assert_eq!(app.world().resource::<View>().world_preview, None);
+    assert_eq!(kept(), Some([1., 0., 0.]));
 }

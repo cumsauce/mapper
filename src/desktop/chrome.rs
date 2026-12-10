@@ -298,15 +298,6 @@ pub(super) fn button(
         Action::Tab(_) => (ds::Kind::Tab, None),
         Action::RemoveAtmosphere => (ds::Kind::IconButton, Some(ds::Icon::X)),
         Action::AddSun => (ds::Kind::Button, Some(ds::Icon::Sun)),
-        Action::ToggleLocation => (
-            ds::Kind::Button,
-            Some(if active {
-                ds::Icon::Chevron
-            } else {
-                ds::Icon::ChevronRight
-            }),
-        ),
-        Action::Menu(DesktopMenu::Atmosphere) => (ds::Kind::Button, Some(ds::Icon::Plus)),
         Action::Menu(DesktopMenu::Face | DesktopMenu::Material) | Action::ResetFace => {
             (ds::Kind::Button, None)
         }
@@ -336,10 +327,7 @@ pub(super) fn button(
     };
     let label = label.into();
     let tool = matches!(&action, Action::ObjectTool(_));
-    let choice = matches!(
-        &action,
-        Action::SetBrushOperation(_) | Action::SetSkyRendering(_)
-    );
+    let choice = matches!(&action, Action::SetBrushOperation(_));
     let icon_only = matches!(
         &action,
         Action::ObjectTool(_)
@@ -550,8 +538,6 @@ pub(super) fn title_menu(
             DesktopMenu::BrushShape
             | DesktopMenu::EntityType
             | DesktopMenu::LightType
-            | DesktopMenu::Atmosphere
-            | DesktopMenu::SkyRendering
             | DesktopMenu::Face
             | DesktopMenu::Material => return,
         };

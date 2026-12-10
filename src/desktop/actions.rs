@@ -422,7 +422,12 @@ pub(super) fn run_action(
             view.tab = *tab;
             view.sidebar_scroll = 0.;
         }
-        Action::ToggleLocation => view.locating = !view.locating,
+        Action::UiFlag(owner, flag) => {
+            let key = (owner.clone(), flag.clone());
+            if !view.ui_flags.remove(&key) {
+                view.ui_flags.insert(key);
+            }
+        }
         Action::ToggleOutline(key) => {
             if !view.collapsed.remove(key) {
                 view.collapsed.insert(key.clone());
@@ -462,13 +467,6 @@ pub(super) fn run_action(
                 })
                 .collect();
             workspace.change_world("You".into(), world, suns)?;
-        }
-        Action::SetSkyRendering(rendering) => {
-            let mut world = workspace.editor.project.world.clone();
-            if let Some(air) = &mut world.atmosphere {
-                air.rendering = *rendering;
-            }
-            workspace.set_world("You".into(), world)?;
         }
         Action::Select(id) => selection::pick(view, vec![id.clone()]),
         Action::SelectGroup(group) => {

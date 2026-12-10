@@ -53,7 +53,7 @@ pub(super) struct SidebarKey {
     pub(super) tab: SidebarTab,
     pub(super) collapsed: std::collections::BTreeSet<String>,
     pub(super) asset_search: String,
-    pub(super) locating: bool,
+    pub(super) flags: std::collections::BTreeSet<(String, String)>,
     pub(super) menu: Option<DesktopMenu>,
     pub(super) plugins: Vec<(String, usize)>,
     plugin_args:
@@ -68,7 +68,11 @@ impl SidebarKey {
             tab: view.tab,
             collapsed: view.collapsed.clone(),
             asset_search: view.asset_search.clone(),
-            locating: world && view.locating,
+            flags: if world {
+                view.ui_flags.clone()
+            } else {
+                Default::default()
+            },
             menu: view.menu.filter(|_| world),
             plugins: view
                 .plugin_tools
@@ -133,9 +137,7 @@ pub(super) fn spawn_sidebar(
                     }
                 });
             if view.tab == SidebarTab::World {
-                let sunlit = has_sun(project);
-                world_panel(outline, &theme, &view, &project.world, sunlit);
-                plugins::sections(outline, &view, mapper::plugin::Place::World, None);
+                plugins::sections(outline, &view, project, mapper::plugin::Place::World, None);
             }
             if view.tab == SidebarTab::Assets {
                 text(outline, "Search project assets · Enter", 12., theme.dim);

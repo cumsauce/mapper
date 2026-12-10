@@ -25,7 +25,7 @@ use bevy::{
         atmosphere::{Falloff, PhaseFunction, ScatteringMedium, ScatteringTerm},
     },
     pbr::{AtmosphereMode, AtmosphereSettings},
-    ui_widgets::{SliderValue, ValueChange, popover::Popover},
+    ui_widgets::popover::Popover,
 };
 use brush::*;
 use camera::*;
@@ -116,8 +116,13 @@ struct View {
     sidebar_scroll: f32,
     /// How far the Inspector is scrolled, kept across panel rebuilds.
     inspector_scroll: f32,
-    /// The World tab's Location group is open.
-    locating: bool,
+    /// Flags described UI keeps, by owner (`editor` or a plugin) and name:
+    /// a group that is open. `toggle:<name>` flips one.
+    ui_flags: std::collections::BTreeSet<(String, String)>,
+    /// The world while a slider or colour is dragged, shown but not kept.
+    world_preview: Option<mapper::World>,
+    /// Described UI should be described again in place, keeping its entities.
+    redescribe: bool,
     selected: Option<String>,
     /// The rest of a multi-selection, and the primary it belongs to.
     also: (Option<String>, std::collections::BTreeSet<String>),
@@ -185,8 +190,6 @@ enum DesktopMenu {
     BrushShape,
     EntityType,
     LightType,
-    Atmosphere,
-    SkyRendering,
 }
 
 /// What the entity tool places.
@@ -375,10 +378,10 @@ enum Action {
     AddAtmosphere(Planet),
     RemoveAtmosphere,
     AddSun,
-    ToggleLocation,
+    /// Flip a flag of described UI: its owner and name.
+    UiFlag(String, String),
     ToggleOutline(String),
     SelectGroup(String),
-    SetSkyRendering(SkyRendering),
     Add,
     Select(String),
     Review(u64, bool),
@@ -492,6 +495,7 @@ pub fn run(workspace: SharedWorkspace, network: Option<crate::network::Collabora
             settings::escape,
             plugin_icon::load,
             plugin_view::events,
+            plugin_view::redescribe.after(plugin_view::events),
             plugin_view::tips,
             plugin_view::icons,
             runs::commit_field,
@@ -503,8 +507,8 @@ pub fn run(workspace: SharedWorkspace, network: Option<crate::network::Collabora
             commit_entity_field,
             commit_numeric_field,
             asset_search_input,
-            commit_world_field,
             sync_world,
+            preview_sun,
             tooltips,
             history_shortcuts,
             drag_titlebar,

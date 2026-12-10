@@ -40,7 +40,23 @@ equivalent script giving the same tree) and, in the installed app on a
 scratch courtyard project, the toolbar strips with tool icons and the
 built-in Town flyout. Not yet checked by hand: the houses flyout, Inspector
 section and mode in the window. A choice still steps on click (no
-dropdown). Next: step 3, the World tab in Luau.
+dropdown).
+
+Step 3 (December 9): the World tab is a built-in Luau `ui` script
+(`src/desktop/ui/world.luau`) over the same element path, with no Rust
+panel code left for it. slopkit gained `slider` and `color` kinds (a drag
+sends `Preview`, letting go `Change`), real dropdowns for `choice` and for
+a `button` with `menu = true` (closed by Escape or a press outside), and
+buttons with an icon and an `on` state, and a `divider` kind; roots stack
+their tree at the panel's width, and numbers show six significant digits. Mapper gained `world.<path>` binds
+(a preset group is filled in when one of its values is edited), the
+`world:` and `toggle:` actions, `ctx.world`/`sunlit`/`flags`, and redrawing
+described UI in place, so a drag goes on while readouts and the sun follow
+it. Checked by unit tests (the script's binds per state, preset filling,
+preview then keep, dropdowns, slider and colour events), `luau-lsp` on the
+script, and by hand in a dev build: colour sliders, the Add atmosphere and
+Rendering dropdowns, closing popups by clicking outside. Next: step 4, the
+other panels.
 
 ## Cities and buildings (December 8, 2026)
 

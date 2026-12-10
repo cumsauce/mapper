@@ -113,7 +113,7 @@ pub fn menu(view: &View, which: &str) -> Vec<(String, Action)> {
             }));
             continue;
         };
-        let ctx = plugin_view::context(view, entry, None);
+        let ctx = plugin_view::context(view, entry, None, &plugin_view::Facts::default());
         let made = script.place(
             Where::Menu(which),
             &ctx,
