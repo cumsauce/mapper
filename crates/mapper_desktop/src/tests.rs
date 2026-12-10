@@ -119,7 +119,9 @@ fn selecting_an_object_keeps_the_workbench_and_outline_entities() {
         "the kept sidebar is placed again"
     );
 
-    // An edit redraws the outline in place: the same root, the new name.
+    // An edit redraws in place: the same window, the same outline, the new
+    // name.
+    let root = roots.single(world).ok();
     if let Ok(mut workspace) = app.world().resource::<Session>().0.lock() {
         let mut renamed = workspace.editor.project.entities["marker"].clone();
         renamed.name = "Renamed".into();
@@ -137,6 +139,7 @@ fn selecting_an_object_keeps_the_workbench_and_outline_entities() {
     app.update();
     app.update();
     let world = app.world_mut();
+    assert_eq!(roots.single(world).ok(), root, "the window is kept");
     assert_eq!(rows(world).ok(), Some(row));
     assert!(scene_item(world, row, "e:marker").is_some_and(|i| i.props["label"] == "Renamed"));
 }

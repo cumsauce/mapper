@@ -7,6 +7,7 @@ pub(super) fn rebuild_ui(
     existing: Query<Entity, With<EditorUi>>,
     sidebars: Query<Entity, With<Sidebar>>,
     mut sidebar_key: Local<Option<SidebarKey>>,
+    mut frame_key: Local<Option<FrameKey>>,
     session: Res<Session>,
     theme: Res<Theme>,
     icon: Option<Res<MapperIcon>>,
@@ -27,6 +28,15 @@ pub(super) fn rebuild_ui(
         view.plugin_active = None;
         view.tool = ObjectTool::Transform;
     }
+    let proposals = workspace.proposals();
+    // Nothing the Rust-built parts show changed: keep the window, and let
+    // its described trees (header, footer, panels, dialog) redraw in place.
+    let frame = FrameKey::of(&view, &workspace, &proposals, network.as_deref());
+    if !existing.is_empty() && frame_key.as_ref() == Some(&frame) {
+        view.redescribe = true;
+        return;
+    }
+    *frame_key = Some(frame);
     // Keep the sidebar when nothing it shows changed; it is the costly part.
     let key = SidebarKey::of(&view);
     let kept_sidebar = sidebars
@@ -43,7 +53,6 @@ pub(super) fn rebuild_ui(
     for entity in &existing {
         commands.entity(entity).despawn();
     }
-    let proposals = workspace.proposals();
     commands
         .spawn((
             EditorUi,
@@ -80,6 +89,69 @@ pub(super) fn rebuild_ui(
                 described::spawn_editor(root, at, &data);
             }
         });
+}
+
+/// What the window's Rust-built parts read: the tool strip and its menus,
+/// the Inspector's people and suggestions, whether Settings is open, and the
+/// sidebar. While it stays the same a rebuild redraws in place instead.
+#[derive(PartialEq)]
+pub(super) struct FrameKey {
+    sidebar: SidebarKey,
+    menu: Option<DesktopMenu>,
+    snap: bool,
+    mode: Option<String>,
+    plugin_active: Option<(String, String)>,
+    tool: ObjectTool,
+    entity_choice: EntityChoice,
+    light_type: mapper::LightType,
+    definitions: Option<String>,
+    presence: bool,
+    people: Vec<(String, String, bool, bool)>,
+    follow: Option<String>,
+    host: bool,
+    proposals: Vec<(u64, String, String)>,
+    proposal: Option<u64>,
+    settings: bool,
+}
+
+impl FrameKey {
+    fn of(
+        view: &View,
+        workspace: &mapper::workspace::Workspace,
+        proposals: &[mapper::workspace::ProposedEdit],
+        network: Option<&Network>,
+    ) -> Self {
+        Self {
+            sidebar: SidebarKey::of(view),
+            menu: view.menu,
+            snap: view.snap,
+            mode: plugins::mode_name(view),
+            plugin_active: view.plugin_active.clone(),
+            tool: view.tool,
+            entity_choice: view.entity_choice.clone(),
+            light_type: view.light_type,
+            definitions: workspace
+                .editor
+                .project
+                .definitions
+                .as_ref()
+                .and_then(|d| serde_json::to_string(d).ok()),
+            presence: view.show_presence,
+            people: view
+                .participants
+                .iter()
+                .map(|p| (p.id.clone(), p.name.clone(), p.agent, p.suggest))
+                .collect(),
+            follow: view.follow.clone(),
+            host: network.is_some_and(|n| n.0.is_host()),
+            proposals: proposals
+                .iter()
+                .map(|p| (p.id, p.author.clone(), p.description.clone()))
+                .collect(),
+            proposal: view.proposal,
+            settings: view.settings.is_some(),
+        }
+    }
 }
 
 /// The title bar: the app icon, then the editor script's bar (`ui/header.luau`:
