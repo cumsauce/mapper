@@ -357,7 +357,7 @@ fn table(lua: &Lua, line: Curve) -> mlua::Result<Table> {
 
 fn handle(axis: &Table) -> mlua::Result<AnyUserData> {
     axis.get::<AnyUserData>("handle")
-        .map_err(|_| mlua::Error::runtime("not an axis from road.axis_new"))
+        .map_err(|_| mlua::Error::runtime("not an axis from curve.new"))
 }
 
 pub(super) fn install(lua: &Lua) -> mlua::Result<()> {
