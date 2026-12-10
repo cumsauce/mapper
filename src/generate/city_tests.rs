@@ -9,23 +9,23 @@ use serde_json::{Value, json};
 
 /// Runs `body` (the inside of a Luau function) over the city plugin's modules
 /// and the project, and returns what it returns.
-fn luau(project: &Project, body: &str) -> Value {
+pub(super) fn luau(project: &Project, body: &str) -> Value {
     let report = &builtin_reports()[0];
     let source = format!("return function() {body} end");
     crate::script::run_report(project, &source, &report.modules, &json!({})).unwrap()
 }
 
 #[derive(Deserialize)]
-struct Station {
-    p: [f32; 2],
-    y: f32,
-    d: [f32; 2],
-    tilt: f32,
-    lift: f32,
+pub(super) struct Station {
+    pub(super) p: [f32; 2],
+    pub(super) y: f32,
+    pub(super) d: [f32; 2],
+    pub(super) tilt: f32,
+    pub(super) lift: f32,
 }
 
 impl Station {
-    fn point(&self, offset: f32, up: f32) -> [f32; 3] {
+    pub(super) fn point(&self, offset: f32, up: f32) -> [f32; 3] {
         [
             self.p[0] - self.d[1] * offset,
             self.y + self.lift - offset * self.tilt + up,
@@ -47,19 +47,19 @@ struct Slip {
 }
 
 #[derive(Deserialize)]
-struct Way {
-    id: String,
-    setback: [f32; 2],
-    length: f32,
-    max_grade: f32,
-    min_radius: Option<f32>,
-    stations: Vec<Station>,
-    slip: Option<Slip>,
-    branch: Option<Slip>,
+pub(super) struct Way {
+    pub(super) id: String,
+    pub(super) setback: [f32; 2],
+    pub(super) length: f32,
+    pub(super) max_grade: f32,
+    pub(super) min_radius: Option<f32>,
+    pub(super) stations: Vec<Station>,
+    pub(super) slip: Option<Slip>,
+    pub(super) branch: Option<Slip>,
 }
 
 /// The station `s` meters along the `index`th (one-based) road's axis.
-fn sample(project: &Project, index: usize, s: f32) -> Station {
+pub(super) fn sample(project: &Project, index: usize, s: f32) -> Station {
     let body = format!(
         r#"
         local network = require("road/network")
@@ -73,15 +73,15 @@ fn sample(project: &Project, index: usize, s: f32) -> Station {
 }
 
 #[derive(Deserialize)]
-struct Net {
-    roads: Vec<Way>,
+pub(super) struct Net {
+    pub(super) roads: Vec<Way>,
     /// The degree of each intersection.
-    nodes: Vec<usize>,
-    warnings: Vec<String>,
+    pub(super) nodes: Vec<usize>,
+    pub(super) warnings: Vec<String>,
 }
 
 /// The road network as the Luau generators see it.
-fn network(project: &Project) -> Net {
+pub(super) fn network(project: &Project) -> Net {
     serde_json::from_value(luau(
         project,
         r#"
@@ -110,13 +110,13 @@ fn network(project: &Project) -> Net {
     .unwrap()
 }
 
-fn shape(editor: &mut Editor, ops: Value) {
+pub(super) fn shape(editor: &mut Editor, ops: Value) {
     let ops: Vec<shaping::ShapeOp> = serde_json::from_value(ops).unwrap();
     let commands = shaping::apply(&editor.project, &ops).unwrap();
     editor.apply(commands).unwrap();
 }
 
-fn roads(ops: Value) -> Editor {
+pub(super) fn roads(ops: Value) -> Editor {
     let mut editor = Editor::new(Project::new("city")).unwrap();
     shape(&mut editor, ops);
     editor
@@ -124,21 +124,21 @@ fn roads(ops: Value) -> Editor {
 
 /// A lane from the `lanes` the road generator publishes.
 #[derive(serde::Deserialize)]
-struct Lane {
-    on: String,
-    points: Vec<[f32; 3]>,
-    next: Vec<usize>,
-    turn: Option<String>,
-    beside: Option<usize>,
-    leaves: Option<usize>,
+pub(super) struct Lane {
+    pub(super) on: String,
+    pub(super) points: Vec<[f32; 3]>,
+    pub(super) next: Vec<usize>,
+    pub(super) turn: Option<String>,
+    pub(super) beside: Option<usize>,
+    pub(super) leaves: Option<usize>,
 }
 
-fn lanes(project: &Project) -> Vec<Lane> {
+pub(super) fn lanes(project: &Project) -> Vec<Lane> {
     let data = lower_data(project);
     serde_json::from_value(data.get("lanes").cloned().unwrap_or(json!([]))).unwrap()
 }
 
-fn road(id: &str, points: Value) -> Value {
+pub(super) fn road(id: &str, points: Value) -> Value {
     json!({"op": "road", "id": id, "points": points})
 }
 
@@ -388,7 +388,7 @@ fn a_diamond_interchange_has_four_ramps() {
 }
 
 /// What each exit ramp's signs read, by ramp ID.
-fn destinations(project: &Project) -> std::collections::BTreeMap<String, String> {
+pub(super) fn destinations(project: &Project) -> std::collections::BTreeMap<String, String> {
     serde_json::from_value(luau(
         project,
         r#"
@@ -585,7 +585,7 @@ fn a_cloverleaf_joins_two_highways() {
 }
 
 /// Whether segments `a`-`b` and `c`-`d` cross in plan.
-fn crosses(a: [f32; 3], b: [f32; 3], c: [f32; 3], d: [f32; 3]) -> bool {
+pub(super) fn crosses(a: [f32; 3], b: [f32; 3], c: [f32; 3], d: [f32; 3]) -> bool {
     let side = |p: [f32; 3], q: [f32; 3], r: [f32; 3]| {
         (q[0] - p[0]) * (r[2] - p[2]) - (q[2] - p[2]) * (r[0] - p[0])
     };
@@ -1123,7 +1123,7 @@ fn plugin_kinds_are_checked_and_filled_in() {
 }
 
 /// A 240 m hilly terrain and four sloping roads round one block.
-fn hill_block() -> Editor {
+pub(super) fn hill_block() -> Editor {
     let y = |x: f64, z: f64| 0.04 * x + 0.02 * z;
     let line = |id: &str, from: [f64; 2], to: [f64; 2]| {
         json!({"op": "road", "id": id, "points": [
@@ -1203,7 +1203,7 @@ fn city_fill_sinks_the_terrain_and_seats_buildings_on_the_lowest_ground() {
 }
 
 /// The `roads` report the way `plugin_report` runs it.
-fn roads_report(project: &Project) -> Value {
+pub(super) fn roads_report(project: &Project) -> Value {
     let report = builtin_reports()
         .iter()
         .find(|r| r.decl.id == "roads")
@@ -1211,7 +1211,7 @@ fn roads_report(project: &Project) -> Value {
     crate::script::run_report(project, &report.source, &report.modules, &json!({})).unwrap()
 }
 
-fn warnings_of(report: &Value) -> Vec<String> {
+pub(super) fn warnings_of(report: &Value) -> Vec<String> {
     report["warnings"]
         .as_array()
         .unwrap()
