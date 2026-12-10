@@ -163,10 +163,128 @@ fn key(f: &Face) -> Key {
     )
 }
 
+/// The coinciding faces of one plane bucket `group` (its first `home` faces
+/// from the bucket itself, the rest from neighbouring ones), per mesh pair.
+fn pairs(
+    faces: &[Face],
+    meshes: &[EvaluatedMesh],
+    group: &[usize],
+    home: usize,
+) -> HashMap<(usize, usize), Found> {
+    let drawn_together = |a: &EvaluatedMesh, b: &EvaluatedMesh| {
+        !matches!(
+            (a.detail, b.detail),
+            (Detail::Near, Detail::Far) | (Detail::Far, Detail::Near)
+        )
+    };
+    let mut found: HashMap<(usize, usize), Found> = HashMap::new();
+    // Pair them on a grid in the bucket's plane.
+    let (u, v) = basis(faces[group[0]].n);
+    let mut grid: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
+    let mut boxes = Vec::with_capacity(group.len());
+    let mut spans = Vec::with_capacity(group.len());
+    for (slot, &i) in group.iter().enumerate() {
+        let f = &faces[i];
+        let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
+        for p in f.p {
+            let q = [dot(p, u), dot(p, v)];
+            for a in 0..2 {
+                lo[a] = lo[a].min(q[a]);
+                hi[a] = hi[a].max(q[a]);
+            }
+        }
+        spans.push((lo, hi));
+        let c = |x: f64| (x / CELL_M).floor() as i64;
+        let (x0, x1, y0, y1) = (c(lo[0]), c(hi[0]), c(lo[1]), c(hi[1]));
+        boxes.push((x0, y0, x1, y1));
+        if (x1 - x0 + 1) * (y1 - y0 + 1) > MAX_CELLS {
+            continue;
+        }
+        for x in x0..=x1 {
+            for y in y0..=y1 {
+                grid.entry((x, y)).or_default().push(slot);
+            }
+        }
+    }
+    // Boxes must overlap by more than a sliver to hold MIN_AREA_M2.
+    let apart = |a: usize, b: usize| {
+        let ((alo, ahi), (blo, bhi)) = (spans[a], spans[b]);
+        (0..2).any(|k| ahi[k].min(bhi[k]) - alo[k].max(blo[k]) < 1e-3)
+    };
+    for (&(x, y), cell) in &grid {
+        for (ai, &sa) in cell.iter().enumerate() {
+            for &sb in &cell[ai + 1..] {
+                // One of them from this bucket, so each pair of buckets is
+                // looked at once.
+                if sa >= home && sb >= home {
+                    continue;
+                }
+                // Only in the first cell the two boxes share.
+                let (a, b) = (boxes[sa], boxes[sb]);
+                if (x, y) != (a.0.max(b.0), a.1.max(b.1)) || apart(sa, sb) {
+                    continue;
+                }
+                let (fa, fb) = (&faces[group[sa]], &faces[group[sb]]);
+                if !drawn_together(&meshes[fa.mesh], &meshes[fb.mesh]) {
+                    continue;
+                }
+                if let Some((size, at)) = overlap(fa, fb) {
+                    let pair = (fa.mesh.min(fb.mesh), fa.mesh.max(fb.mesh));
+                    let e = found.entry(pair).or_insert((0., 0, 0., at, fa.n));
+                    e.0 += size;
+                    e.1 += 1;
+                    if size > e.2 {
+                        e.2 = size;
+                        e.3 = at;
+                        e.4 = fa.n;
+                    }
+                }
+            }
+        }
+    }
+    found
+}
+
+/// The last scene checked and what was found, so an audit of an unchanged
+/// map does not look again.
+static LAST: std::sync::Mutex<Option<(u64, Vec<Coincidence>)>> = std::sync::Mutex::new(None);
+
+/// A fingerprint of everything the check reads.
+fn fingerprint(meshes: &[EvaluatedMesh]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    for m in meshes {
+        m.entity_id.hash(&mut h);
+        m.material.hash(&mut h);
+        (m.detail as u8).hash(&mut h);
+        m.indices.hash(&mut h);
+        for p in &m.positions {
+            p.map(f32::to_bits).hash(&mut h);
+        }
+    }
+    h.finish()
+}
+
+/// Coincident faces among `meshes`, the pairs with the most overlap first.
+/// An unchanged scene gives the last answer without looking again.
+pub fn coincident(meshes: &[EvaluatedMesh]) -> Vec<Coincidence> {
+    let print = fingerprint(meshes);
+    if let Some((last, found)) = LAST.lock().ok().and_then(|l| l.clone())
+        && last == print
+    {
+        return found;
+    }
+    let found = look(meshes);
+    if let Ok(mut l) = LAST.lock() {
+        *l = Some((print, found.clone()));
+    }
+    found
+}
+
 /// Coincident faces among `meshes`, the pairs with the most overlap first.
 /// Patches of the near and the far level are never drawn together and are
 /// not compared.
-pub fn coincident(meshes: &[EvaluatedMesh]) -> Vec<Coincidence> {
+fn look(meshes: &[EvaluatedMesh]) -> Vec<Coincidence> {
     let mut faces = Vec::new();
     for (m, mesh) in meshes.iter().enumerate() {
         for t in mesh.indices.as_chunks::<3>().0 {
@@ -188,91 +306,44 @@ pub fn coincident(meshes: &[EvaluatedMesh]) -> Vec<Coincidence> {
     for (i, f) in faces.iter().enumerate() {
         buckets.entry(key(f)).or_default().push(i);
     }
-    let drawn_together = |a: &EvaluatedMesh, b: &EvaluatedMesh| {
-        !matches!(
-            (a.detail, b.detail),
-            (Detail::Near, Detail::Far) | (Detail::Far, Detail::Near)
-        )
-    };
-    let mut found: HashMap<(usize, usize), Found> = HashMap::new();
     let mut keys: Vec<&Key> = buckets.keys().collect();
     keys.sort();
-    for &k in &keys {
-        // This bucket and its neighbours that sort after it.
-        let mut group: Vec<usize> = buckets[k].clone();
-        let home = group.len();
-        for dx in -1..=1 {
-            for dy in -1..=1 {
-                for dz in -1..=1 {
-                    for dd in -1..=1 {
-                        let o = (k.0 + dx, k.1 + dy, k.2 + dz, k.3 + dd);
-                        if o > *k
-                            && let Some(more) = buckets.get(&o)
-                        {
-                            group.extend(more);
+    // Each bucket with its neighbours that sort after it, the largest first
+    // so the cores share the work evenly.
+    let mut groups: Vec<(Vec<usize>, usize)> = keys
+        .iter()
+        .filter_map(|&k| {
+            let mut group: Vec<usize> = buckets[k].clone();
+            let home = group.len();
+            for dx in -1..=1 {
+                for dy in -1..=1 {
+                    for dz in -1..=1 {
+                        for dd in -1..=1 {
+                            let o = (k.0 + dx, k.1 + dy, k.2 + dz, k.3 + dd);
+                            if o > *k
+                                && let Some(more) = buckets.get(&o)
+                            {
+                                group.extend(more);
+                            }
                         }
                     }
                 }
             }
-        }
-        if group.len() < 2 {
-            continue;
-        }
-        // Pair them on a grid in the bucket's plane.
-        let (u, v) = basis(faces[group[0]].n);
-        let mut grid: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
-        let mut boxes = Vec::with_capacity(group.len());
-        for (slot, &i) in group.iter().enumerate() {
-            let f = &faces[i];
-            let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
-            for p in f.p {
-                let q = [dot(p, u), dot(p, v)];
-                for a in 0..2 {
-                    lo[a] = lo[a].min(q[a]);
-                    hi[a] = hi[a].max(q[a]);
-                }
-            }
-            let c = |x: f64| (x / CELL_M).floor() as i64;
-            let (x0, x1, y0, y1) = (c(lo[0]), c(hi[0]), c(lo[1]), c(hi[1]));
-            boxes.push((x0, y0, x1, y1));
-            if (x1 - x0 + 1) * (y1 - y0 + 1) > MAX_CELLS {
-                continue;
-            }
-            for x in x0..=x1 {
-                for y in y0..=y1 {
-                    grid.entry((x, y)).or_default().push(slot);
-                }
-            }
-        }
-        for (&(x, y), cell) in &grid {
-            for (ai, &sa) in cell.iter().enumerate() {
-                for &sb in &cell[ai + 1..] {
-                    // One of them from this bucket, so each pair of buckets
-                    // is looked at once.
-                    if sa >= home && sb >= home {
-                        continue;
-                    }
-                    // Only in the first cell the two boxes share.
-                    let (a, b) = (boxes[sa], boxes[sb]);
-                    if (x, y) != (a.0.max(b.0), a.1.max(b.1)) {
-                        continue;
-                    }
-                    let (fa, fb) = (&faces[group[sa]], &faces[group[sb]]);
-                    if !drawn_together(&meshes[fa.mesh], &meshes[fb.mesh]) {
-                        continue;
-                    }
-                    if let Some((size, at)) = overlap(fa, fb) {
-                        let pair = (fa.mesh.min(fb.mesh), fa.mesh.max(fb.mesh));
-                        let e = found.entry(pair).or_insert((0., 0, 0., at, fa.n));
-                        e.0 += size;
-                        e.1 += 1;
-                        if size > e.2 {
-                            e.2 = size;
-                            e.3 = at;
-                            e.4 = fa.n;
-                        }
-                    }
-                }
+            (group.len() >= 2).then_some((group, home))
+        })
+        .collect();
+    groups.sort_by_key(|(g, _)| std::cmp::Reverse(g.len()));
+    let parts = crate::parallel::map(&groups, |(group, home)| pairs(&faces, meshes, group, *home));
+    let mut found: HashMap<(usize, usize), Found> = HashMap::new();
+    for part in parts {
+        for (pair, f) in part {
+            let e = found.entry(pair).or_insert((0., 0, 0., f.3, f.4));
+            e.0 += f.0;
+            e.1 += f.1;
+            if f.2 > e.2 {
+                e.2 = f.2;
+                e.3 = f.3;
+                e.4 = f.4;
             }
         }
     }

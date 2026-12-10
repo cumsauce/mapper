@@ -443,12 +443,14 @@ pub(super) fn install<'scope, 'env>(
         "near",
         scope.create_function(move |lua, (kind, area): (String, [f64; 4])| {
             noted.borrow_mut().near(&kind, area);
+            let links = super::bounds::links_of(&kind);
             let found: Vec<&Entity> = project
                 .entities
                 .values()
                 .filter(|e| tag(&e.kind) == kind)
                 .filter(|e| {
-                    super::bounds::plan_bounds(e).is_some_and(|b| super::bounds::meet(b, area))
+                    super::bounds::plan_bounds(e, project, &links)
+                        .is_some_and(|b| super::bounds::meet(b, area))
                 })
                 .collect();
             give(lua, &found)

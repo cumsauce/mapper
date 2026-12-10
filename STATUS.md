@@ -6,6 +6,13 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
 
 ## Current checkpoint
 
+- Audit speed, street spacing, road links (Dec 10, 2026): the coincident
+  check is about 18 times faster (see Speed below). Street furniture keeps
+  apart across a road network (`lib/spacing`, shared with lots; test
+  `spacing/street_furniture_keeps_apart`, which fails without it). Kinds may
+  declare `links` (fields naming other entities): a road's `from`/`to`
+  nodes count in its bounds, so plantings find roads with `ctx.near` and
+  rebuild only for roads near them (`a_planting_reruns_for_a_road_near_it_not_one_far_off`).
 - Neighbours and spacing (Dec 10, 2026): building walls a neighbour stands
   against (within 0.3 m) are blind stretch by stretch, cornices run only on
   free spans, a front against a neighbour moves to a free wall, and of two
@@ -506,6 +513,32 @@ climbing, lamp brightness and large-map frame rate in play.
 - Route failures now name the obstacle that cuts the route first (`blocks the
   route: ...`), then the rest (`also stopped: ...`). The change is in the
   sibling Modeler's `scene_queries::walk::leg` and is uncommitted there.
+
+## Speed: where Rust would help (Dec 10, 2026)
+
+Measured on a 36-block city with 381 buildings (release build):
+
+- Audit: the coincident-face check took 5–6 s of every audit. It now
+  rejects pairs by box before clipping, spreads plane buckets over every
+  core (`src/parallel.rs`) and remembers the last scene: 0.3 s, 30 ms
+  unchanged. A whole audit is 0.3–0.6 s (was 6–22 s).
+- Generation, cold: buildings about 3.5 s, roads about 1.7 s, the rest
+  negligible. Cached rebuilds are under a second.
+- Next win: per-entity generators run one after another in one Luau VM
+  (`generate::run_each`). Splitting the stale jobs over cores, a VM each
+  (generators read the map and write only their own output), would take
+  buildings from about 3.5 s toward 0.5 s with no script change. The
+  `RUNS` test counter is per thread and must be summed.
+- Roads are one job (the network). Splitting it needs the network solved
+  first (crossings, setbacks), then each road dressed on its own: a
+  plugin change, as two generator phases.
+- Luau-spawned tasks are not needed: a VM is single-threaded, a task would
+  copy its inputs into another VM, and results would arrive in any order.
+  Parallelism belongs where jobs are already independent (per-entity runs,
+  export levels, checks). Heavy geometry is already Rust natives
+  (`geo.boolean`, `geo.fill`, `geo.skeleton`, `curve`); where a script calls
+  one many times in a loop, a native taking the whole list is the cheaper
+  fix.
 
 ## Boundaries for follow-up work
 

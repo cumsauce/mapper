@@ -106,6 +106,7 @@ What a plugin says about one of its entity kinds.
 | `about`? | `string` | What it is and how to use it, for `describe_op`. |
 | `example`? | `any` | The fields of an example entity, for `describe_op`. |
 | `far`? | `Far?` | A simpler level export draws from this far away (see [`Far`]). |
+| `links`? | `{string}` | Fields that name other entities by ID (a string or a list of them) whose positions are part of where this one lies, such as a road's end nodes: `ctx.near` counts them in its bounds, and a cached read of it is stale when one of them changes. |
 | `schema`? | `any` | A JSON Schema object for the entity's fields (all but `type`). Every entity written is checked against it, and the `default` of each field left out is filled in when an entity is read. |
 | `solid`? | `boolean` | Solid in a game without colliders of its own: export adds what it builds to the collision mesh. |
 

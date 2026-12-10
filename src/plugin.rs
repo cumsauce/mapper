@@ -178,6 +178,12 @@ pub struct KindDoc {
     /// A simpler level export draws from this far away (see [`Far`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub far: Option<Far>,
+    /// Fields that name other entities by ID (a string or a list of them)
+    /// whose positions are part of where this one lies, such as a road's end
+    /// nodes: `ctx.near` counts them in its bounds, and a cached read of it
+    /// is stale when one of them changes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<String>,
 }
 
 /// The distant level of detail of what a kind builds. Export draws it past

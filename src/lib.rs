@@ -12,6 +12,7 @@ pub mod geom;
 pub mod geometry;
 pub mod instance;
 pub mod material;
+pub mod parallel;
 pub mod patch;
 pub mod plugin;
 pub mod procedural;

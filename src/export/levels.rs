@@ -181,18 +181,7 @@ fn empty_like(mesh: &EvaluatedMesh) -> EvaluatedMesh {
 
 /// Runs `f` over `items` on every core, keeping their order.
 pub(super) fn parallel<T: Sync, U: Send>(items: &[T], f: impl Fn(&T) -> U + Sync) -> Vec<U> {
-    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
-    let size = items.len().div_ceil(threads).max(1);
-    std::thread::scope(|scope| {
-        let handles: Vec<_> = items
-            .chunks(size)
-            .map(|chunk| scope.spawn(|| chunk.iter().map(&f).collect::<Vec<_>>()))
-            .collect();
-        handles
-            .into_iter()
-            .flat_map(|h| h.join().expect("a simplifying thread panicked"))
-            .collect()
-    })
+    crate::parallel::map(items, f)
 }
 
 /// Joins `mesh`, moved by `-at`, into the mesh of its material in `into`.

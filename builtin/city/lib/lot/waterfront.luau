@@ -30,7 +30,7 @@
 --          along it where the land ends, and whether the water reaches in
 local v = require("vec")
 local plan = require("lot/plan")
-local spacing = require("lot/spacing")
+local spacing = require("spacing")
 local shore = require("lot/shore")
 local net = require("ops/net")
 local landing = require("lot/landing")

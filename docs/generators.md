@@ -14,7 +14,7 @@ they call for heavy loops is generic and lives in `src/geom/`.
   `generators: [{script, kinds, per_entity, kind_docs, validate, exports}]`. Its
   entities are stored as `{"type": "<id>", ...fields}`, the JSON the typed
   city kinds used, so old maps keep loading.
-- `kind_docs.<kind>` is `{about, schema, example, solid, far}`. `about`, `schema`
+- `kind_docs.<kind>` is `{about, schema, example, solid, far, links}`. `about`, `schema`
   and `example` are what `describe_op` says about the kind (its
   `entity_kinds` list includes the kinds of the plugins in use). `schema` is a
   JSON Schema object for the fields, in the subset `src/plugin/schema.rs`
@@ -30,6 +30,10 @@ they call for heavy loops is generic and lives in `src/geom/`.
   and the rest but `near` patches, simplified within `error_m` and without
   pieces smaller than `smallest_m` (see [the MCP
   reference](mcp.md#levels-of-detail-collision-and-heights-in-a-game)).
+  `links` names fields that hold other entities' IDs (a string or a list),
+  such as a road's `from` and `to` nodes: their positions count in where the
+  entity lies for `ctx.near`, and a cached `ctx.near` read goes stale when one
+  of them changes.
 - Results with the same `ctx.out.data` name from several entities or
   generators are joined: lists concatenated, objects merged (lists inside
   them joined), anything else the later value. So a per-entity generator

@@ -150,3 +150,58 @@ fn speed() {
         );
     }
 }
+
+#[test]
+fn a_planting_reruns_for_a_road_near_it_not_one_far_off() {
+    use crate::{Editor, shaping};
+    let ops = serde_json::json!([
+        {"op": "road", "id": "near_r", "points": [[0, 0, -10], [200, 0, -10]]},
+        {"op": "road", "id": "far_r", "points": [[3000, 0, 0], [3200, 0, 0]]},
+    ]);
+    let ops: Vec<shaping::ShapeOp> = serde_json::from_value(ops).unwrap();
+    let mut editor = Editor::new(Project::new("near")).unwrap();
+    let commands = shaping::apply(&editor.project, &ops).unwrap();
+    editor.apply(commands).unwrap();
+    let mut project = editor.project;
+    let kind = EntityKind::from_value(serde_json::json!({"type": "planting",
+        "outline": [[20, 0, 0], [60, 0, 0], [60, 0, 30], [20, 0, 30]],
+        "species": [{"style": "round", "weight": 1, "spacing": 6}]}))
+    .unwrap();
+    project
+        .entities
+        .insert("near_p".into(), Entity::new("near_p", "p", kind));
+    let _ = lowered(&project);
+    // The road's nodes, by the road's `from`.
+    let node_of = |project: &Project, road: &str| {
+        project
+            .entities
+            .values()
+            .find(|e| {
+                matches!(&e.kind, EntityKind::Custom { data, .. }
+                    if e.id.starts_with(road) && data.get("from").is_some())
+            })
+            .and_then(|e| match &e.kind {
+                EntityKind::Custom { data, .. } => data["from"].as_str().map(str::to_owned),
+                _ => None,
+            })
+            .unwrap()
+    };
+    let far = node_of(&project, "far_r");
+    project
+        .entities
+        .get_mut(&far)
+        .unwrap()
+        .transform
+        .translation[0] += 5.;
+    let (far_runs, _) = lowered(&project);
+    let near = node_of(&project, "near_r");
+    project
+        .entities
+        .get_mut(&near)
+        .unwrap()
+        .transform
+        .translation[2] += 5.;
+    let (near_runs, _) = lowered(&project);
+    // Both re-run the roads; only the near node re-runs the planting.
+    assert_eq!(near_runs, far_runs + 1, "far {far_runs}, near {near_runs}");
+}

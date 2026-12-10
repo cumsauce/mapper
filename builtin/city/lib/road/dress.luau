@@ -26,6 +26,8 @@ local DEPTH, PIER_FROM = network.DEPTH, network.PIER_FROM
 local TUNNEL = 6
 local BORE = 5
 
+local spacing = require("spacing")
+
 local M = {}
 
 local place = require("road/place")
@@ -334,6 +336,12 @@ function M.dress(net, ctx, index, openings, placer)
 				end
 				-- Trees and benches would stand in the air on a bare deck.
 				if raised and profile.sidewalk == 0 and (kind == "tree" or kind == "bench") then
+					continue
+				end
+				-- Clear of what already stands, this road's or another's at a
+				-- corner; a bus stop always stands.
+				net.room = net.room or spacing.new()
+				if not net.room.keep(kind, { base[1], base[3] }, nil, kind == "bus_stop") then
 					continue
 				end
 				local facing

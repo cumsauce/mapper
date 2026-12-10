@@ -2501,6 +2501,10 @@
             ]
           },
           "solid": true,
+          "links": [
+            "from",
+            "to"
+          ],
           "far": {
             "from_m": 250,
             "error_m": 0.6,

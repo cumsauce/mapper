@@ -97,8 +97,9 @@ function M.new(ctx, bounds, avoid, reach)
 
 	if avoid.roads then
 		local nodes = {}
-		-- A road holds only its nodes' IDs and bends, so roads are all read
-		-- and their nodes looked up one by one.
+		-- A road's bounds take in its end nodes (its kind's `links`), so
+		-- ctx.near finds the roads round the planting; a curve stays near
+		-- its control points' box, and a road is at most 80 m wide.
 		local function node(id)
 			if nodes[id] == nil then
 				local n = ctx.get(id)
@@ -108,7 +109,7 @@ function M.new(ctx, bounds, avoid, reach)
 			end
 			return nodes[id] or nil
 		end
-		for _, e in ctx.entities("road") do
+		for _, e in near("road", reach + 80) do
 			local k = e.kind
 			if e.hidden then
 				continue

@@ -101,13 +101,17 @@ pub(super) fn script(g: &Generator) -> u64 {
     h.finish()
 }
 
+/// A kind's entities with their plan bounds and the entities they link to.
+type Placed<'a> = Vec<(&'a Entity, Option<[f64; 4]>, Vec<&'a Entity>)>;
+
 /// The project, with each entity's `type` looked up once.
 pub(super) struct Inputs<'a> {
     project: &'a Project,
     tagged: Vec<(&'a str, &'a Entity)>,
     terrain: u64,
-    /// Each tagged entity's plan bounds, worked out when first asked for.
-    bounds: std::cell::OnceCell<Vec<Option<[f64; 4]>>>,
+    /// Each kind's entities with their plan bounds and the entities they
+    /// link to, worked out when first asked for.
+    bounds: std::cell::RefCell<std::collections::BTreeMap<String, std::rc::Rc<Placed<'a>>>>,
 }
 
 impl<'a> Inputs<'a> {
@@ -125,8 +129,38 @@ impl<'a> Inputs<'a> {
             project,
             tagged,
             terrain: h.finish(),
-            bounds: std::cell::OnceCell::new(),
+            bounds: Default::default(),
         }
+    }
+
+    /// The entities of `kind` with their plan bounds and linked entities.
+    fn placed(&self, kind: &str) -> std::rc::Rc<Placed<'a>> {
+        if let Some(found) = self.bounds.borrow().get(kind) {
+            return found.clone();
+        }
+        let links = super::bounds::links_of(kind);
+        let found: std::rc::Rc<Placed<'a>> = std::rc::Rc::new(
+            self.tagged
+                .iter()
+                .filter(|(t, _)| *t == kind)
+                .map(|(_, e)| {
+                    let linked = serde_json::to_value(e)
+                        .ok()
+                        .and_then(|v| v.get("kind").cloned())
+                        .map(|k| super::bounds::linked(&k, self.project, &links))
+                        .unwrap_or_default();
+                    (
+                        *e,
+                        super::bounds::plan_bounds(e, self.project, &links),
+                        linked,
+                    )
+                })
+                .collect(),
+        );
+        self.bounds
+            .borrow_mut()
+            .insert(kind.to_owned(), found.clone());
+        found
     }
 
     /// A hash of what `reads` names, as the project has it now.
@@ -142,19 +176,14 @@ impl<'a> Inputs<'a> {
                 entity(&mut h, e);
             }
         }
-        if !reads.near.is_empty() {
-            let bounds = self.bounds.get_or_init(|| {
-                self.tagged
-                    .iter()
-                    .map(|(_, e)| super::bounds::plan_bounds(e))
-                    .collect()
-            });
-            for (kind, bits) in &reads.near {
-                (kind, bits).hash(&mut h);
-                let area = bits.map(f64::from_bits);
-                for ((t, e), b) in self.tagged.iter().zip(bounds) {
-                    if *t == kind && b.is_some_and(|b| super::bounds::meet(b, area)) {
-                        entity(&mut h, e);
+        for (kind, bits) in &reads.near {
+            (kind, bits).hash(&mut h);
+            let area = bits.map(f64::from_bits);
+            for (e, b, linked) in self.placed(kind).iter() {
+                if b.is_some_and(|b| super::bounds::meet(b, area)) {
+                    entity(&mut h, e);
+                    for other in linked {
+                        entity(&mut h, other);
                     }
                 }
             }

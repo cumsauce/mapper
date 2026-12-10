@@ -9,7 +9,7 @@
 --   require("lot/plaza").layout(F, ring)    F: the helpers lib/ops/fill passes
 local v = require("vec")
 local plan = require("lot/plan")
-local spacing = require("lot/spacing")
+local spacing = require("spacing")
 
 local M = {}
 
