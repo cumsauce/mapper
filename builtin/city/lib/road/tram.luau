@@ -7,8 +7,15 @@
 --       the middle of each track across the road, one in the innermost lane
 --       each way that has lanes.
 --   tram.marks(tracks, {from, to}) -> {Mark}      the grooved rails as paint
---   tram.dress(road, placer)                      `tram_pole`s both sides,
---       a span wire between each pair and a contact wire over each track.
+--   tram.rails_along(points: {V3}) -> {Mark}
+--       the same rails along a track's middle line, as triangles in world
+--       {x, z} (for surfaces whose UVs are world meters, such as floors).
+--   tram.wire(d, a: V3, b: V3)                    a contact wire
+--   tram.dress(net, road, placer)                 `tram_pole`s both sides,
+--       a span wire between each pair and a contact wire over each track,
+--       run on to the road's ends where trams go on across the junction
+--       (node.tram_legs of 2 or more, see road/tram_junction).
+--   tram.CONTACT                                  contact wire height
 local ax = require("road/axis")
 local marks = require("road/marks")
 local pgeo = require("road/profile_geo")
@@ -24,6 +31,7 @@ local WIRE = "#1b1b1b"
 -- Contact wire height over the rails, and the span wires a little above.
 local CONTACT = 5.8
 local SPAN = 6.3
+M.CONTACT = CONTACT
 
 function M.on(profile)
 	return profile.tram == true and profile.traffic ~= false
@@ -44,6 +52,31 @@ function M.tracks(profile, divide, median)
 	return out
 end
 
+-- A rail's head, or the groove on its inside.
+local function rail(groove, x, s)
+	local m
+	if groove then
+		m = marks.paint(GROOVE, x, s)
+		m.height = -0.015
+		m.roughness = 0.9
+	else
+		m = marks.paint(STEEL, x, s)
+		m.metallic = 0.85
+		m.roughness = 0.3
+		m.height = 0.002
+	end
+	m.wears = false
+	return m
+end
+
+-- Each rail of a track: {offset from the track's middle, half width, groove}.
+local PARTS = {}
+for _, side in { -1, 1 } do
+	local x = side * M.GAUGE / 2
+	table.insert(PARTS, { x, 0.035, false })
+	table.insert(PARTS, { x - side * 0.05, 0.015, true })
+end
+
 function M.marks(tracks, range)
 	local out = {}
 	local from, to = range[1], range[2]
@@ -51,21 +84,44 @@ function M.marks(tracks, range)
 		return out
 	end
 	for _, track in tracks do
-		for _, side in { -1, 1 } do
-			local x = track[1] + side * M.GAUGE / 2
-			local head = marks.paint(STEEL, { x - 0.035, x + 0.035 }, { from, to })
-			head.metallic = 0.85
-			head.roughness = 0.3
-			head.height = 0.002
-			head.wears = false
-			table.insert(out, head)
-			-- The groove on the inside of the head.
-			local g = x - side * 0.05
-			local groove = marks.paint(GROOVE, { g - 0.015, g + 0.015 }, { from, to })
-			groove.height = -0.015
-			groove.roughness = 0.9
-			groove.wears = false
-			table.insert(out, groove)
+		for _, part in PARTS do
+			local x = track[1] + part[1]
+			table.insert(out, rail(part[3], { x - part[2], x + part[2] }, { from, to }))
+		end
+	end
+	return out
+end
+
+function M.rails_along(points)
+	local out = {}
+	local n = #points
+	if n < 2 then
+		return out
+	end
+	-- Each point's right, square to the line through its neighbours.
+	local normals = {}
+	for k = 1, n do
+		local a, b = points[math.max(k - 1, 1)], points[math.min(k + 1, n)]
+		local dx, dz = b[1] - a[1], b[3] - a[3]
+		local l = math.max(math.sqrt(dx * dx + dz * dz), 1e-6)
+		normals[k] = { -dz / l, dx / l }
+	end
+	local function corner(j, off)
+		local p, r = points[j], normals[j]
+		return { p[1] + r[1] * off, p[3] + r[2] * off }
+	end
+	for k = 1, n - 1 do
+		for _, part in PARTS do
+			local o, w = part[1], part[2]
+			local a, b = corner(k, o - w), corner(k + 1, o - w)
+			local c, d = corner(k + 1, o + w), corner(k, o + w)
+			for _, tri in { { a, b, c }, { a, c, d } } do
+				local m = rail(part[3], { 0, 0 }, { 0, 0 })
+				m.kind = marks.TRIANGLE
+				m.rect = { tri[1][1], tri[1][2], tri[2][1], tri[2][2] }
+				m["repeat"] = { tri[3][1], tri[3][2], 0, 0 }
+				table.insert(out, m)
+			end
 		end
 	end
 	return out
@@ -93,7 +149,11 @@ local function thin(d, a, b, up)
 	d:quad(WIRE, { a, b, e, s }, { n[1], 0, n[2] })
 end
 
-function M.dress(road, placer)
+function M.wire(d, a, b)
+	thin(d, a, b, 0.02)
+end
+
+function M.dress(net, road, placer)
 	local profile = road.profile
 	if not M.on(profile) then
 		return
@@ -114,7 +174,7 @@ function M.dress(road, placer)
 	local up = if profile.sidewalk > 0 then profile.curb_height else 0
 	local out = if profile.sidewalk > 0 then 0.45 else 0.6
 	local d = placer.drawing
-	local last = nil
+	local last, first = nil, nil
 	local s = from + math.min(every / 2, (to - from) / 2)
 	local n = 0
 	while s < to and n < 2000 do
@@ -141,8 +201,21 @@ function M.dress(road, placer)
 			end
 		end
 		last = wires
+		first = first or wires
 		s += math.max(every, 5)
 		n += 1
+	end
+	-- Where trams go on across a junction, the wires run on to it.
+	for e, id in { road.from, road.to } do
+		local node = net.nodes[id]
+		local held = if e == 1 then first else last
+		if not node or not held or (node.tram_legs or 0) < 2 then
+			continue
+		end
+		local x = ax.sample(axis, if e == 1 then from else to)
+		for k, track in tracks do
+			thin(d, held[k], ax.point(x, track[1], CONTACT), 0.02)
+		end
 	end
 end
 

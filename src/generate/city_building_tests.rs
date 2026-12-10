@@ -199,36 +199,73 @@ fn a_bedroom_gets_a_bed() {
     assert!(!triangles(&lowered, WOOD).is_empty());
 }
 
-#[test]
-fn a_garage_climbs_by_ramps_from_its_entry_to_its_roof() {
-    let editor = put(json!({"type": "building",
-        "footprint": [[0, 0], [40, 0], [40, 30], [0, 30]],
-        "garage": {}, "facade": {"floors": 3}}));
+/// A three-level garage on `footprint` with ramps laid out as `ramps`:
+/// no warnings, decks at `decks`, and a route in at the entry, at `from`,
+/// up the ramps and out onto the roof at `to`.
+fn garage_climbs(footprint: Value, ramps: &str, decks: &[f32], from: [f32; 3], to: [f32; 3]) {
+    let editor = put(json!({"type": "building", "footprint": footprint,
+        "garage": {"ramps": ramps}, "facade": {"floors": 3}}));
     let (lowered, warnings) = lower(&editor.project);
-    assert!(warnings.is_empty(), "{warnings:?}");
+    assert!(warnings.is_empty(), "{ramps}: {warnings:?}");
     let scene = evaluate(&lowered).unwrap();
-    // A deck at the ground, every 3 m and on the roof.
-    for y in [0.02, 3., 6., 9.] {
+    for &y in decks {
         assert!(
             scene
                 .meshes
                 .iter()
                 .any(|m| m.positions.iter().any(|p| (p[1] - y).abs() < 1e-3)),
-            "no deck at {y}"
+            "{ramps}: no deck at {y}"
         );
     }
-    // In at the entry in the middle of a long side (z = 30, the last of the
-    // longest), up the ramps and out onto the middle of the roof.
     let route = scene_queries::walk::WalkSpec {
-        from: [20., 0.1, 28.],
-        to: [20., 9.1, 15.],
+        from,
+        to,
         via: Vec::new(),
         agent: None,
         cell: Some(0.25),
         max_snap_m: Some(0.5),
     };
     let check = crate::diagnostics::routes::check_route(&editor.project, route).unwrap();
-    assert!(check.computed_reachable, "{}", check.message);
+    assert!(check.computed_reachable, "{ramps}: {}", check.message);
+}
+
+#[test]
+fn a_garage_climbs_by_ramps_from_its_entry_to_its_roof() {
+    // In at the entry in the middle of a long side (z = 30, the last of the
+    // longest), up the ramps and out onto the middle of the roof.
+    for ramps in ["straight", "switchback", "helix", "auto"] {
+        garage_climbs(
+            json!([[0, 0], [40, 0], [40, 30], [0, 30]]),
+            ramps,
+            &[0.02, 3., 6., 9.],
+            [20., 0.1, 28.],
+            [20., 9.1, 15.],
+        );
+    }
+}
+
+#[test]
+fn a_split_level_garage_climbs_half_a_storey_at_a_time() {
+    // The front half (z near 40) at 0, 3, 6 and 9; the back half between.
+    garage_climbs(
+        json!([[0, 0], [60, 0], [60, 40], [0, 40]]),
+        "split",
+        &[0.02, 1.5, 3., 4.5, 6., 7.5, 9.],
+        [30., 0.1, 38.],
+        [30., 9.1, 33.],
+    );
+}
+
+#[test]
+fn a_helix_outside_a_narrow_garage_still_climbs() {
+    // 40 by 16: no corner holds the tower, so it stands against an end.
+    garage_climbs(
+        json!([[0, 0], [40, 0], [40, 16], [0, 16]]),
+        "helix",
+        &[0.02, 3., 6., 9.],
+        [20., 0.1, 14.],
+        [20., 9.1, 8.],
+    );
 }
 
 #[test]
@@ -241,4 +278,33 @@ fn a_garage_too_small_for_a_ramp_is_warned_about() {
         warnings.iter().any(|w| w.contains("no room for a")),
         "{warnings:?}"
     );
+}
+
+#[test]
+fn a_ramp_layout_that_does_not_fit_is_warned_about() {
+    for (footprint, ramps, says) in [
+        (
+            json!([[0, 0], [40, 0], [40, 30], [0, 30]]),
+            "split",
+            "split level",
+        ),
+        (
+            json!([[0, 0], [12, 0], [12, 10], [0, 10]]),
+            "switchback",
+            "switchback",
+        ),
+        (
+            json!([[0, 0], [12, 0], [12, 10], [0, 10]]),
+            "auto",
+            "any ramp layout",
+        ),
+    ] {
+        let editor = put(json!({"type": "building", "footprint": footprint,
+            "garage": {"ramps": ramps}, "facade": {"floors": 3}}));
+        let (_, warnings) = lower(&editor.project);
+        assert!(
+            warnings.iter().any(|w| w.contains(says)),
+            "{ramps}: {warnings:?}"
+        );
+    }
 }

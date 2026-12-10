@@ -88,6 +88,13 @@ cuts stay inside the copy.
   in the road's surface, in the innermost lane each way, with `tram_pole`s both
   sides every 30 m carrying a span wire and a contact wire over each track.
   `lanes.json` marks those lanes `"tram": true` (cars share them).
+  At a road_node where two or more legs carry trams, the rails run on across
+  the junction along the tram lanes' ways through it: straight on, and the turns
+  lanes.json allows between tram legs, curved. They are painted into the
+  junction's pavement like the road's own rails, and the contact wire runs on
+  over the straight ways. Where only one leg has trams, the rails end at the
+  junction. Rails are not laid round roundabouts: a roundabout with a tram leg
+  is warned about.
 - `profile.speed_bumps` (meters apart, 0 for none, at least 10) puts solid humps
   across the carriageway, 0.08 m high and 3.5 m long with white chevrons, kept
   15 m clear of the road's ends. They are geometry, solid in a game.
@@ -308,6 +315,35 @@ footprint instead of a facade with windows:
 A footprint with no room for the ramp plus 3 m of level deck at each end is
 warned about and gets one level. A garage cannot have an interior, and its
 `roof_shape` stays flat. 30 by 40 m takes the defaults comfortably.
+
+`garage.ramps` picks how the decks are joined. Every ramp climbs 1:7, is
+`garage.ramp_width` (6 m) wide, and starts and ends on level deck.
+
+- `straight` (the default, unchanged): one strip along a side. Every ramp in
+  the strip climbs the same way, so a driver goes round the deck between
+  ramps.
+- `switchback`: two scissor strips side by side with a wall between them.
+  The ramps climb turn about, so a driver comes off one ramp at a deck's
+  end and makes a U-turn onto the next. The end of each deck that no ramp
+  meets is walled. This needs a strip about 12 m wide.
+- `split`: a split-level park. The front and back halves of the plan sit
+  half a storey apart, with a gap between them. Short ramps cross the gap
+  at both ends, one climbing from the front to the back and the other from
+  the back to the front. Each half needs 11 m of depth (a stall and an
+  aisle) beside 10.5 m of ramp, so the footprint needs about 33 m across
+  the longest wall. Its bays run along each half's outer wall, and an aisle
+  stays free along the gap.
+- `helix`: a square tower round a circular ramp, one turn per storey. The
+  ramp winds round a solid core and is level for 30° either side of a door
+  in the tower's side at every deck. The tower goes in a back corner when
+  one holds it, about 16 m square plus 6 m of approach. If none does, it
+  stands outside the footprint against a flat end, and that end's walls are
+  left open at the door on every deck. An outside tower can overlap the
+  neighbours, so check with `audit_map`.
+- `auto`: tries each layout and keeps the one with the most painted bays.
+
+If the footprint has no room for the chosen layout, a warning names it and
+the garage gets one level.
 
 ## Districts
 

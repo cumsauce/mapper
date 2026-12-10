@@ -9,6 +9,8 @@
 --                          `traffic: false` have none.
 --   lanes.signals(net)  -> array of {node, phases = {{ids}, {ids}}}
 --   lanes.turn(from, to) -> "through" | "u_turn" | "right" | "left"
+--   lanes.hermite(p, dp, q, dq, n) -> {V3}  a cubic from p heading dp to q
+--                          heading dq, n points without the first
 local vec = require("vec")
 local util = require("road/util")
 local presets = require("road/presets")
@@ -442,5 +444,7 @@ function M.signals(net)
 	end
 	return util.array(found)
 end
+
+M.hermite = hermite
 
 return M

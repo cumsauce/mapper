@@ -28,9 +28,12 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
   Evidence: the full workspace suite (see the commit), Luau unit tests,
   `tests/stdio_smoke.py`. Not checked: renders of the new features, the
   hilly-city export measured with instancing, the editor window.
-  Open: tram rails stop at intersections; level-crossing barriers are drawn
-  raised; water is opaque; quays are straight; garage ramps are one straight
-  strip; the automatic join after remove/edit needs every road field equal;
+  Since: tram rails cross junctions between tram roads (not roundabouts:
+  warned), and `garage.ramps` adds switchback, split, helix and auto layouts
+  (straight stays the default, unchanged), each route-checked to the roof.
+  Open: level-crossing barriers are drawn raised; water is opaque; quays are
+  straight; no tram poles at junction corners; an outside helix is not checked
+  against neighbours; the automatic join after remove/edit needs every road field equal;
   a suburb refill leaves the junction node where a cul-de-sac met its road.
 
 - Scripts reach what MCP agents do (Dec 10, 2026): `map.find`, `map.patch`

@@ -272,3 +272,67 @@ fn kerbs_have_a_plain_far_level() {
     let meshes = evaluate(&editor.project).unwrap().meshes;
     assert!(meshes.iter().all(|m| m.detail != crate::Detail::Far));
 }
+
+/// The triangle marks painted into a node's pavement (entities named
+/// `…-node…`), each its three corners in world `[x, z]`.
+fn junction_marks(project: &Project) -> Vec<[[f64; 2]; 3]> {
+    let mut out = Vec::new();
+    for mesh in evaluate(project).unwrap().meshes {
+        let Some(material) = mesh.material.as_deref() else {
+            continue;
+        };
+        let Some(json) = material.strip_prefix("surface:") else {
+            continue;
+        };
+        if !mesh.entity_id.contains("node") {
+            continue;
+        }
+        let sheet: Value = serde_json::from_str(json).unwrap();
+        for mark in sheet["recipe"]["marks"].as_array().into_iter().flatten() {
+            if mark["kind"] != 2 {
+                continue;
+            }
+            let n = |v: &Value| v.as_f64().unwrap();
+            let (r, q) = (&mark["rect"], &mark["repeat"]);
+            out.push([
+                [n(&r[0]), n(&r[1])],
+                [n(&r[2]), n(&r[3])],
+                [n(&q[0]), n(&q[1])],
+            ]);
+        }
+    }
+    out
+}
+
+#[test]
+fn tram_rails_run_on_across_a_junction_of_tram_roads() {
+    let editor = roads(json!([
+        {"op": "road", "id": "a", "preset": "tram", "points": [[-80, 0, 0], [80, 0, 0]]},
+        {"op": "road", "id": "b", "preset": "tram", "points": [[0, 0, -80], [0, 0, 80]]},
+    ]));
+    let marks = junction_marks(&editor.project);
+    // Tracks 1.75 m either side of each road's middle, so rails from 1.03
+    // to 2.47 m out, straight through the middle of the junction both ways.
+    let rail = |v: f64| (0.95..2.55).contains(&v.abs());
+    // A mark reaching across the middle along axis `k`, at a rail's offset.
+    let across = |k: usize| {
+        marks.iter().any(|t| {
+            let lo = t.iter().map(|p| p[k]).fold(f64::MAX, f64::min);
+            let hi = t.iter().map(|p| p[k]).fold(f64::MIN, f64::max);
+            lo < -1. && hi > 1. && t.iter().all(|p| rail(p[1 - k]))
+        })
+    };
+    assert!(across(0), "{marks:?}");
+    assert!(across(1));
+    // The contact wire runs on over the junction too, drawn with it.
+    let meshes = evaluate(&editor.project).unwrap().meshes;
+    assert!(meshes.iter().any(|m| {
+        m.entity_id.contains("node") && m.positions.iter().any(|p| (5.7..5.9).contains(&p[1]))
+    }));
+    // A tram street ending at a street without trams keeps its rails out.
+    let tee = roads(json!([
+        {"op": "road", "id": "t", "preset": "tram", "points": [[-80, 0, 0], [0, 0, 0]]},
+        road("s", json!([[0, 0, -80], [0, 0, 80]])),
+    ]));
+    assert!(junction_marks(&tee.project).is_empty());
+}

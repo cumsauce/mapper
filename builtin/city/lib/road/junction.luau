@@ -11,6 +11,7 @@ local kb = require("road/kerb")
 local marks = require("road/marks")
 local network = require("road/network")
 local bulb = require("road/bulb")
+local tram_junction = require("road/tram_junction")
 
 local add, sub, scale, unit, right, dot, cross, length = vec.add, vec.sub, vec.scale, vec.unit, vec.right, vec.dot, vec.cross, vec.length
 local PI, TAU = util.PI, util.TAU
@@ -249,7 +250,7 @@ function M.junction(net, node, drawing)
 	local road = net.roads[widest.road]
 	if node.circles > 1 and node.ring > 0 and marks.accepts(road.profile.asphalt) then
 		M.circulating(node, road, pavement, drawing)
-	else
+	elseif not tram_junction.floor(node, road.profile, pavement, drawing) then
 		drawing:floor(road.profile.asphalt, pavement, y)
 	end
 end
