@@ -68,14 +68,18 @@ the plugin. Nothing in it runs Luau until someone uses a button.
 
 | Key | Result |
 | --- | --- |
-| `toolbar[]` | One button in the tool column per entry. With `subtools` (one level) or `fields` (setting ids of the tool), the button opens a flyout with the tool, its subtools and a control for each field. |
-| `strips[]` | A named strip of buttons of its own in the tool column. A button runs its tool; in a strip with `"pick": true` it picks its tool as the active tool instead, beside the editor's own (move, brush, add entity). There are no modes: the active tool decides what the view does. A click on the ground runs a picked tool with its first `point` setting there, and a drag runs it with the first at the press and the second `point` setting (if any) at the release; a tool with no `point` setting just runs on a click. Other settings come from the controls. Picking it again, picking another tool, or disabling the plugin puts it down. |
-| `inspector[]`, `world[]` | A titled section in the Inspector or World tab: controls for `fields`, then a button per tool in `tools`. `applies_to` lists entity kinds (Inspector; empty means any selection). |
+| `toolbar[]` | One button in the tool row (at the viewport's top left, after the editor's own tools) per entry. With `subtools` (one level) or `fields` (setting ids of the tool), the button opens a flyout with the tool, its subtools and a control for each field. |
+| `strips[]` | A named strip of buttons of its own in the tool row. A button runs its tool; in a strip with `"pick": true` it picks its tool as the active tool instead, beside the editor's own (move, brush, add entity). There are no modes: the active tool decides what the view does. A click on the ground runs a picked tool with its first `point` setting there, and a drag runs it with the first at the press and the second `point` setting (if any) at the release; a tool with no `point` setting just runs on a click. Other settings come from the controls. Picking it again, picking another tool, or disabling the plugin puts it down. |
+| `inspector[]`, `world[]` | A titled section in the Inspector, or in the plugin's own sidebar tab (an icon after the Scene, Assets and World tabs, named on hover): controls for `fields`, then a button per tool in `tools`. `applies_to` lists entity kinds (Inspector; empty means any selection). |
 | `bound[]` | Inspector only: a control that edits the selected entity itself: `path` (dotted, inside the entity's `kind`, such as `facade.floors`), `label`, `type`, and `min`/`max`/`options`. A text value is kept on Enter or when you leave the field; each change is one undoable edit, checked like any entity write. |
 | `fields[]` | `{ "tool", "param" }`: a control for that setting of the tool (all of its settings if `param` is left out). A boolean toggles, a choice steps through its options, anything else is a text field kept as you type, whenever it is valid (a point is `x, z`). Values last until the editor closes, and every run of the tool, from any button or menu, uses them; settings never set use their defaults. |
 | `menus[]` | An entry in the `file` or `view` menu. |
 
 A tool whose settings no section or flyout shows runs with its defaults.
+
+A `toolbar` place's strips join the tool row; anything else it returns (a
+hint, a strip of options) goes in the row under it, beside the editor's own
+tool options.
 
 ## ui scripts
 

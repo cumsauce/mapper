@@ -24,10 +24,14 @@ pub enum EditorPlace {
     Settings,
     Header,
     Footer,
-    /// The bar over the viewport: mode, snapping and shading.
+    /// The bar at the viewport's top right: snapping and shading.
     Viewbar,
-    /// The tool strips at the viewport's left edge.
+    /// The row of tools at the viewport's top left: the editor's own, then
+    /// each plugin's strips.
     Tools,
+    /// The row under the tools: the active tool's options, the editor's and
+    /// the plugins' (whatever a plugin's toolbar gives that is not a strip).
+    Options,
     /// The people editing and their suggestions, under the Inspector.
     People,
     /// The sidebar's tab row.
@@ -44,6 +48,7 @@ impl EditorPlace {
             EditorPlace::Footer => "footer",
             EditorPlace::Viewbar => "viewbar",
             EditorPlace::Tools => "tools",
+            EditorPlace::Options => "options",
             EditorPlace::People => "people",
             EditorPlace::Tabs => "tabs",
         }
@@ -87,7 +92,7 @@ pub fn editor_data(
         EditorPlace::Header => super::header_ui::model(view, workspace, network),
         EditorPlace::Footer => super::footer_ui::model(view, workspace),
         EditorPlace::Viewbar => super::tools_ui::viewbar(view),
-        EditorPlace::Tools => super::tools_ui::tools(view, workspace),
+        EditorPlace::Tools | EditorPlace::Options => super::tools_ui::tools(view, workspace),
         EditorPlace::People => super::people_ui::model(view, workspace, network),
         EditorPlace::Tabs => super::outline::tabs(view),
     }
@@ -215,11 +220,38 @@ pub fn redescribe(
                     let host = network.is_none_or(|n| n.0.is_host());
                     Facts::of(project, workspace.root().ok(), &view, host)
                 });
-                made(&view, facts, *place, selected)
+                let mut all = made(&view, facts, *place, selected);
+                // The World tab is the editor's; each plugin's world
+                // sections are a tab of their own.
+                match tab {
+                    Some(TabBody(SidebarTab::World)) => all.retain(|(p, _)| p == "editor"),
+                    Some(TabBody(SidebarTab::Plugin)) => {
+                        all.retain(|(p, _)| view.plugin_tab.as_ref() == Some(p))
+                    }
+                    _ => {}
+                }
+                all
             }
             Spot::Editor(at) => {
                 let data = editor_data(*at, &workspace, &view, network);
-                vec![("editor".to_owned(), described_editor(*at, &data))]
+                let mut all = vec![("editor".to_owned(), described_editor(*at, &data))];
+                // Plugins' toolbars join the rows: strips with the tools,
+                // the rest (hints, options) under them.
+                if matches!(at, EditorPlace::Tools | EditorPlace::Options) {
+                    let facts = facts.get_or_insert_with(|| {
+                        let host = network.is_none_or(|n| n.0.is_host());
+                        Facts::of(project, workspace.root().ok(), &view, host)
+                    });
+                    let tools = *at == EditorPlace::Tools;
+                    for (plugin, trees) in made(&view, facts, Place::Toolbar, None) {
+                        let trees = trees
+                            .into_iter()
+                            .filter(|t| (t.kind == "strip") == tools)
+                            .collect();
+                        all.push((plugin, trees));
+                    }
+                }
+                all
             }
         };
         // The drawn roots in order; the same owners, counts and rules swap

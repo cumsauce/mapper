@@ -241,6 +241,13 @@ impl UiScript {
         Ok((lua, places))
     }
 
+    /// Whether the script has a function for the place named `name`.
+    pub fn has(&self, name: &str) -> bool {
+        self.load()
+            .and_then(|(_, places)| places.get::<Option<Function>>(name))
+            .is_ok_and(|f| f.is_some())
+    }
+
     /// What the script puts in a place; nothing if it has no function there.
     /// `ctx` is plain data; `settings` are the controls `ctx.setting(bind)`
     /// hands out.

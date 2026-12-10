@@ -31,7 +31,7 @@ Definitions for editors: [`types/ui.d.luau`](../../types/ui.d.luau).
 | `ui.section` | `(props: SectionProps & Children) -> Element` | A titled group in a panel (Inspector, World). |
 | `ui.slider` | `(props: SliderProps & Children) -> Element` | A labelled slider. Dragging sends each value as a preview, and the last |
 | `ui.spacer` | `(props: SpacerProps & Children) -> Element` | Empty space that grows to fill a row, pushing what follows to its end. |
-| `ui.strip` | `(props: StripProps & Children) -> Element` | A named column of tools. |
+| `ui.strip` | `(props: StripProps & Children) -> Element` | A named row of tools on a floating panel, the label leading it; or a |
 | `ui.text` | `(props: TextProps & Children) -> Element` | A labelled text box; edits send text to `bind`. |
 | `ui.toggle` | `(props: ToggleProps & Children) -> Element` | A labelled on / off switch. |
 | `ui.tool` | `(props: ToolProps & Children) -> Element` | A tool button: an icon, named on hover, lit when `on`, or with no icon |
@@ -62,10 +62,11 @@ Definitions for editors: [`types/ui.d.luau`](../../types/ui.d.luau).
 | `UiCtx.settings` | `any` | The Settings dialog while it is open (the editor's own): its page, the project's name and folder, and the installed plugins. |
 | `UiCtx.header` | `any` | The title bar (the editor's own): the project title, its menus and the people editing. |
 | `UiCtx.footer` | `{ hint: string, brush: string, status: string }` | The status bar (the editor's own): the camera hint, the brush being drawn and the latest status. |
-| `UiCtx.viewbar` | `any` | The bar over the viewport (the editor's own): the mode and its choices, snapping and shading. |
-| `UiCtx.tools` | `any` | The tool strips (the editor's own): the object tools and the chosen tool's options. |
+| `UiCtx.viewbar` | `any` | The bar at the viewport's top right (the editor's own): snapping and shading. |
+| `UiCtx.tools` | `any` | The tool row (the editor's own): the object tools; also the chosen tool's options. |
+| `UiCtx.options` | `any` | The row under the tools (the editor's own): as `tools`, for the chosen tool's options. |
 | `UiCtx.people` | `any` | Under the Inspector (the editor's own): the people editing and their suggested edits. |
-| `UiCtx.tabs` | `{ tab: string }` | The sidebar's tab row (the editor's own): the open tab. |
+| `UiCtx.tabs` | `{ tab: string, plugins: {{ id: string, name: string, icon: string }} }` | The sidebar's tab row (the editor's own): the open tab, and a tab per plugin with world sections. |
 | `UiCtx.flags` | `{[string]: boolean}` | The UI's own flags that are on (`toggle:<flag>` flips one): a group that is open. |
 | `UiCtx.setting` | `(bind: string) -> Element` | The usual control of a tool setting, by bind (`<tool>.<param>`). |
 
@@ -99,7 +100,7 @@ Definitions for editors: [`types/ui.d.luau`](../../types/ui.d.luau).
 | `SectionProps` | from the JSON schema | A titled group in a panel (Inspector, World). See `describe_op`. |
 | `SliderProps` | from the JSON schema | A labelled slider. Dragging sends each value as a preview, and the last See `describe_op`. |
 | `SpacerProps` | from the JSON schema | Empty space that grows to fill a row, pushing what follows to its end. See `describe_op`. |
-| `StripProps` | from the JSON schema | A named column of tools. See `describe_op`. |
+| `StripProps` | from the JSON schema | A named row of tools on a floating panel, the label leading it; or a See `describe_op`. |
 | `TextProps` | from the JSON schema | A labelled text box; edits send text to `bind`. See `describe_op`. |
 | `ToggleProps` | from the JSON schema | A labelled on / off switch. See `describe_op`. |
 | `ToolProps` | from the JSON schema | A tool button: an icon, named on hover, lit when `on`, or with no icon See `describe_op`. |
@@ -307,11 +308,12 @@ Empty space that grows to fill a row, pushing what follows to its end.
 
 ### `strip`
 
-A named column of tools.
+A named row of tools on a floating panel, the label leading it; or a column, with `vertical`, the label over it.
 
 | Field | Type | |
 | --- | --- | --- |
 | `label`? | `string?` |  |
+| `vertical`? | `boolean` | A column of tools rather than a row. |
 
 ### `text`
 
@@ -336,12 +338,12 @@ A labelled on / off switch.
 
 ### `tool`
 
-A tool button: an icon, named on hover, lit when `on`, or with no icon its label as text (a mode). Its children, if any, are its flyout, shown to its right (or under it, with `below`).
+A tool button: an icon, named on hover, lit when `on`, or with no icon its label as text. Its children, if any, are its flyout, shown under it, or to its right with `beside` (a tool in a column).
 
 | Field | Type | |
 | --- | --- | --- |
 | `action` | `string` |  |
-| `below`? | `boolean` | Its flyout opens under it rather than to its right: a tool in a row. |
+| `beside`? | `boolean` | Its flyout opens to its right rather than under it. |
 | `icon`? | `string` | A kit icon name ([`crate::Icon::named`]) or an image the host named in [`crate::element::ImageIcons`]; empty shows the label instead. |
 | `label` | `string` |  |
 | `menu`? | `boolean` | Marks a tool that opens a flyout (a small corner triangle). |

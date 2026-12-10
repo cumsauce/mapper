@@ -186,15 +186,17 @@ fn workbench(root: &mut ChildSpawnerCommands, theme: &Theme, view: &View) {
                         Pickable::IGNORE,
                     ))
                     .with_children(|stack| {
+                        // The tools in a row (the editor's, then each
+                        // plugin's strips), and their options in a row under.
                         for spot in [
                             Spot::Editor(EditorPlace::Tools),
-                            Spot::Shared(Place::Toolbar),
+                            Spot::Editor(EditorPlace::Options),
                         ] {
                             stack.spawn((
                                 Node {
-                                    row_gap: px(ds::GAP),
+                                    column_gap: px(ds::GAP),
                                     align_items: AlignItems::Start,
-                                    ..column()
+                                    ..default()
                                 },
                                 Pickable::IGNORE,
                                 Slot(spot),

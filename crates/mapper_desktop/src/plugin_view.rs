@@ -59,6 +59,7 @@ pub const EDITOR_ONLY: &[&str] = &[
     "UiCtx.tools",
     "UiCtx.people",
     "UiCtx.tabs",
+    "UiCtx.options",
 ];
 
 #[cfg_attr(not(test), allow(dead_code))] // Read by the reference tests.
@@ -125,12 +126,17 @@ pub const CTX: &[mapper::api::Luau] = &[
     mapper::api::luau(
         "UiCtx.viewbar",
         "any",
-        "The bar over the viewport (the editor's own): the mode and its choices, snapping and shading.",
+        "The bar at the viewport's top right (the editor's own): snapping and shading.",
     ),
     mapper::api::luau(
         "UiCtx.tools",
         "any",
-        "The tool strips (the editor's own): the object tools and the chosen tool's options.",
+        "The tool row (the editor's own): the object tools; also the chosen tool's options.",
+    ),
+    mapper::api::luau(
+        "UiCtx.options",
+        "any",
+        "The row under the tools (the editor's own): as `tools`, for the chosen tool's options.",
     ),
     mapper::api::luau(
         "UiCtx.people",
@@ -139,8 +145,8 @@ pub const CTX: &[mapper::api::Luau] = &[
     ),
     mapper::api::luau(
         "UiCtx.tabs",
-        "{ tab: string }",
-        "The sidebar's tab row (the editor's own): the open tab.",
+        "{ tab: string, plugins: {{ id: string, name: string, icon: string }} }",
+        "The sidebar's tab row (the editor's own): the open tab, and a tab per plugin with world sections.",
     ),
     mapper::api::luau(
         "UiCtx.flags",
@@ -297,6 +303,8 @@ pub fn set_world(
 pub fn editor() -> &'static Entry {
     static EDITOR: std::sync::LazyLock<Entry> = std::sync::LazyLock::new(|| Entry {
         plugin: "editor".into(),
+        name: "Mapper".into(),
+        tab_icon: "sun".into(),
         tools: Vec::new(),
         at: Default::default(),
         ui: Some(UiScript {
@@ -458,7 +466,13 @@ fn toolbar_of(view: &View, entry: &Entry) -> Vec<Element> {
         })
         .collect();
     if !buttons.is_empty() {
-        all.push(Element::of(props::Strip { label: None }).children(buttons));
+        all.push(
+            Element::of(props::Strip {
+                label: None,
+                ..default()
+            })
+            .children(buttons),
+        );
     }
     for strip in &entry.at.strips {
         // A pick strip's buttons make their tool the active one.
@@ -480,6 +494,7 @@ fn toolbar_of(view: &View, entry: &Entry) -> Vec<Element> {
             all.push(
                 Element::of(props::Strip {
                     label: Some(strip.name.clone()),
+                    ..default()
                 })
                 .children(tools),
             );

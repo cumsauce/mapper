@@ -91,6 +91,7 @@ fn nested(project: &mapper::Project, entity: &MapEntity) -> bool {
 pub fn action(name: &str) -> Option<Action> {
     let (verb, arg) = name.split_once(':')?;
     Some(match verb {
+        "tab" if arg.starts_with("plugin:") => Action::PluginTab(arg["plugin:".len()..].into()),
         "tab" => Action::Tab(match arg {
             "scene" => SidebarTab::Scene,
             "assets" => SidebarTab::Assets,

@@ -135,6 +135,8 @@ struct View {
     snap: bool,
     shading: Shading,
     tab: SidebarTab,
+    /// The plugin whose tab is open, while `tab` is [`SidebarTab::Plugin`].
+    plugin_tab: Option<String>,
     proposal: Option<u64>,
     drag: Option<Drag>,
     bridge: Option<(PathBuf, Mutex<Bridge>)>,
@@ -259,12 +261,14 @@ struct EditorUi;
 #[derive(Component)]
 struct TitlebarDragRegion;
 
-#[derive(Clone, Copy, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 enum SidebarTab {
     #[default]
     Scene,
     Assets,
     World,
+    /// A plugin's own tab: its world sections (`View::plugin_tab`).
+    Plugin,
 }
 
 #[derive(Component)]
@@ -313,6 +317,8 @@ enum Action {
     EnableGridSnap,
     SetShading(Shading),
     Tab(SidebarTab),
+    /// Open a plugin's own sidebar tab.
+    PluginTab(String),
     AddAtmosphere(Planet),
     RemoveAtmosphere,
     AddSun,

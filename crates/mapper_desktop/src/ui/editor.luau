@@ -9,7 +9,8 @@ local places: UiScript = {
   header = require("header"),
   footer = require("footer"),
   viewbar = require("viewbar"),
-  tools = require("tools"),
+  tools = require("tools").tools,
+  options = require("tools").options,
   people = require("people"),
   tabs = require("tabs"),
 }

@@ -117,14 +117,14 @@ fn selecting_an_object_keeps_the_workbench_and_outline_entities() {
         .filter(|(_, parent)| {
             world.get::<described::Slot>(parent.parent())
                 == Some(&described::Slot(described::Spot::Editor(
-                    described::EditorPlace::Tools,
+                    described::EditorPlace::Options,
                 )))
         })
         .map(|(root, _)| format!("{:?}", root.0))
         .collect();
     assert!(
         strips.iter().any(|s| s.contains("Shape")),
-        "the brush's options are drawn"
+        "the brush's options are drawn in the row under the tools"
     );
 
     // An edit redraws in place: the same window, the same outline, the new
@@ -682,6 +682,8 @@ fn town_entry() -> plugin_ui::Entry {
     .expect("tools");
     plugin_ui::Entry {
         plugin: "city".into(),
+        name: "Plugin".into(),
+        tab_icon: "part".into(),
         tools,
         at: Default::default(),
         ui: None,
@@ -931,6 +933,8 @@ fn the_houses_example_describes_every_place() {
         .expect("a ui script");
     let entry = plugin_ui::Entry {
         plugin: "houses".into(),
+        name: "Plugin".into(),
+        tab_icon: "part".into(),
         tools: manifest.tools.clone(),
         at: Default::default(),
         ui: Some(plugin_ui::UiScript { source, modules }),
@@ -1565,4 +1569,31 @@ fn settings_open_from_a_button_and_describe() {
         let read = serde_json::from_value::<slopkit::element::props::Dialog>(props);
         assert!(read.is_ok(), "{page}: {read:?}");
     }
+}
+
+#[test]
+fn a_plugin_with_world_sections_gets_its_own_tab() {
+    let mut entry = town_entry();
+    entry.at.world = vec![mapper::plugin::Section {
+        id: "city".into(),
+        title: "City".into(),
+        applies_to: Vec::new(),
+        tools: vec!["town".into()],
+        fields: Vec::new(),
+        bound: Vec::new(),
+    }];
+    let mut view = View {
+        plugin_tools: vec![entry],
+        ..default()
+    };
+    let tabs = outline::tabs(&view);
+    assert_eq!(tabs["tab"], "scene");
+    assert_eq!(tabs["plugins"][0]["id"], "city");
+    assert!(matches!(
+        scene_ui::action("tab:plugin:city"),
+        Some(Action::PluginTab(p)) if p == "city"
+    ));
+    view.tab = SidebarTab::Plugin;
+    view.plugin_tab = Some("city".into());
+    assert_eq!(outline::tabs(&view)["tab"], "plugin:city");
 }

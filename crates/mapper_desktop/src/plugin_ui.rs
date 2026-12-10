@@ -12,6 +12,10 @@ pub use super::plugin_script::{UiScript, Where};
 #[derive(Clone)]
 pub struct Entry {
     pub(super) plugin: String,
+    /// Its name, on its sidebar tab's tooltip.
+    pub(super) name: String,
+    /// Its sidebar tab's icon: the plugin's icon, else the generic part.
+    pub(super) tab_icon: String,
     pub(super) tools: Vec<plugin::Tool>,
     pub(super) at: plugin::Contributes,
     pub(super) ui: Option<UiScript>,
@@ -21,6 +25,14 @@ pub struct Entry {
 }
 
 impl Entry {
+    /// Whether it has world sections, shown in a sidebar tab of its own.
+    pub(super) fn has_world(&self) -> bool {
+        match &self.ui {
+            Some(script) => script.has("world"),
+            None => !self.at.world.is_empty(),
+        }
+    }
+
     pub(super) fn tool(&self, id: &str) -> Option<&plugin::Tool> {
         self.tools.iter().find(|t| t.id == id)
     }

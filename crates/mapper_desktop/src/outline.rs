@@ -36,6 +36,7 @@ pub(super) fn spawn_sidebar(parent: &mut ChildSpawnerCommands, theme: &Theme, vi
                 (SidebarTab::Scene, Spot::Editor(EditorPlace::Scene)),
                 (SidebarTab::Assets, Spot::Shared(Place::Assets)),
                 (SidebarTab::World, Spot::Shared(Place::World)),
+                (SidebarTab::Plugin, Spot::Shared(Place::World)),
             ] {
                 outline.spawn((
                     Node {
@@ -54,14 +55,23 @@ pub(super) fn spawn_sidebar(parent: &mut ChildSpawnerCommands, theme: &Theme, vi
         });
 }
 
-/// The tab row's data: `{ tab }`, the open tab's name.
+/// The tab row's data: `{ tab, plugins }`: the open tab's name (`scene`,
+/// `assets`, `world`, or `plugin:<id>`), and a tab for each plugin with
+/// world sections, `{ id, name, icon }`.
 pub(super) fn tabs(view: &View) -> serde_json::Value {
-    let tab = match view.tab {
-        SidebarTab::Scene => "scene",
-        SidebarTab::Assets => "assets",
-        SidebarTab::World => "world",
+    let tab = match (view.tab, &view.plugin_tab) {
+        (SidebarTab::Scene, _) => "scene".to_owned(),
+        (SidebarTab::Assets, _) => "assets".to_owned(),
+        (SidebarTab::Plugin, Some(plugin)) => format!("plugin:{plugin}"),
+        _ => "world".to_owned(),
     };
-    serde_json::json!({ "tab": tab })
+    let plugins: Vec<_> = view
+        .plugin_tools
+        .iter()
+        .filter(|e| e.has_world())
+        .map(|e| serde_json::json!({ "id": e.plugin, "name": e.name, "icon": e.tab_icon }))
+        .collect();
+    serde_json::json!({ "tab": tab, "plugins": plugins })
 }
 
 /// The sidebar panel, which scrolls under the mouse wheel.

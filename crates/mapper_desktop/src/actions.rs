@@ -338,6 +338,10 @@ pub(super) fn run_action(
         Action::Tab(tab) => {
             view.tab = *tab;
         }
+        Action::PluginTab(plugin) => {
+            view.tab = SidebarTab::Plugin;
+            view.plugin_tab = Some(plugin.clone());
+        }
         Action::UiFlag(owner, flag) => {
             let key = (owner.clone(), flag.clone());
             if !view.ui_flags.remove(&key) {

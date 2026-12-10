@@ -57,11 +57,20 @@ fn entry(
     let icons = manifest
         .tools
         .iter()
-        .filter_map(|t| t.icon.as_deref().filter(|i| is_image(i)))
+        .filter_map(|t| t.icon.as_deref())
+        .chain(manifest.icon.as_deref())
+        .filter(|i| is_image(i))
         .filter_map(|file| Some((format!("{}/{file}", manifest.id), image(file)?)))
         .collect();
+    let tab_icon = match &manifest.icon {
+        Some(icon) if is_image(icon) => format!("{}/{icon}", manifest.id),
+        Some(icon) => icon.clone(),
+        None => "part".into(),
+    };
     Entry {
         plugin: manifest.id.clone(),
+        name: manifest.name.clone(),
+        tab_icon,
         tools: manifest.tools.clone(),
         at,
         ui,

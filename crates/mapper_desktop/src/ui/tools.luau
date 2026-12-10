@@ -1,8 +1,9 @@
--- The tool strips at the viewport's left edge: the object tools, then the
--- chosen tool's options (brush shapes; what the entity tool places).
--- Values come from `ctx.tools` (crates/mapper_desktop/src/tools_ui.rs).
+-- The tool row at the viewport's top left (`tools`: the object tools) and
+-- the row under it (`options`: the chosen tool's options, brush shapes or
+-- what the entity tool places). Plugins' strips join these rows. Values
+-- come from `ctx.tools` / `ctx.options` (crates/mapper_desktop/src/tools_ui.rs).
 
--- A tool that opens its choices in a flyout to its right while `name` is
+-- A tool that opens its choices in a flyout under it while `name` is
 -- the open flyout; lit while one of them is the one in use.
 local function choices(t, name: string, icon: string, label: string, on: boolean, list): Element
   local flyout = {}
@@ -24,16 +25,19 @@ local function choices(t, name: string, icon: string, label: string, on: boolean
   }
 end
 
-return function(ctx: UiCtx): Made
+local function tools(ctx: UiCtx): Made
   local t = ctx.tools
-  local out: { Element } = {}
-  local tools = {}
+  local out = {}
   for _, tool in t.tools do
-    table.insert(tools, ui.tool { icon = tool.icon, label = tool.label, action = tool.action, on = tool.on })
+    table.insert(out, ui.tool { icon = tool.icon, label = tool.label, action = tool.action, on = tool.on })
   end
-  table.insert(out, ui.strip(tools))
+  return { ui.strip(out) }
+end
+
+local function options(ctx: UiCtx): Made
+  local t = ctx.options
   if t.tool == "brush" then
-    table.insert(out, ui.strip { label = "Shape", choices(t, "shape", "cube", "Shape", true, t.shapes) })
+    return { ui.strip { label = "Shape", choices(t, "shape", "cube", "Shape", true, t.shapes) } }
   elseif t.tool == "entity" then
     local strip = {
       ui.tool { icon = "diamond", label = "Entity", action = "editor:entity_choice:entity", on = t.entity },
@@ -42,7 +46,9 @@ return function(ctx: UiCtx): Made
     if #t.templates > 0 then
       table.insert(strip, choices(t, "type", "part", "Type", t.template, t.templates))
     end
-    table.insert(out, ui.strip(strip))
+    return { ui.strip(strip) }
   end
-  return out
+  return {}
 end
+
+return { tools = tools, options = options }

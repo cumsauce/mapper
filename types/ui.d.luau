@@ -423,9 +423,12 @@ export type SliderProps = {
 }
 --- Empty space that grows to fill a row, pushing what follows to its end.
 export type SpacerProps = {}
---- A named column of tools.
+--- A named row of tools on a floating panel, the label leading it; or a
+--- column, with `vertical`, the label over it.
 export type StripProps = {
 	label: string?,
+	--- A column of tools rather than a row.
+	vertical: boolean?,
 }
 --- The sun's place in the sky, in angles so any body reads the same. North
 --- is -Z and east is +X until `north_deg` turns them.
@@ -463,12 +466,12 @@ export type ToggleProps = {
 	value: boolean?,
 }
 --- A tool button: an icon, named on hover, lit when `on`, or with no icon
---- its label as text (a mode). Its children, if any, are its flyout, shown
---- to its right (or under it, with `below`).
+--- its label as text. Its children, if any, are its flyout, shown under it,
+--- or to its right with `beside` (a tool in a column).
 export type ToolProps = {
 	action: string,
-	--- Its flyout opens under it rather than to its right: a tool in a row.
-	below: boolean?,
+	--- Its flyout opens to its right rather than under it.
+	beside: boolean?,
 	--- A kit icon name ([`crate::Icon::named`]) or an image the host named
 	--- in [`crate::element::ImageIcons`]; empty shows the label instead.
 	icon: string?,
@@ -540,7 +543,7 @@ declare ui: {
 	slider: (props: SliderProps & Children) -> Element,
 	--- Empty space that grows to fill a row, pushing what follows to its end.
 	spacer: (props: SpacerProps & Children) -> Element,
-	--- A named column of tools.
+	--- A named row of tools on a floating panel, the label leading it; or a
 	strip: (props: StripProps & Children) -> Element,
 	--- A labelled text box; edits send text to `bind`.
 	text: (props: TextProps & Children) -> Element,
@@ -584,14 +587,16 @@ export type UiCtx = {
 	header: any,
 	--- The status bar (the editor's own): the camera hint, the brush being drawn and the latest status.
 	footer: { hint: string, brush: string, status: string },
-	--- The bar over the viewport (the editor's own): the mode and its choices, snapping and shading.
+	--- The bar at the viewport's top right (the editor's own): snapping and shading.
 	viewbar: any,
-	--- The tool strips (the editor's own): the object tools and the chosen tool's options.
+	--- The tool row (the editor's own): the object tools; also the chosen tool's options.
 	tools: any,
+	--- The row under the tools (the editor's own): as `tools`, for the chosen tool's options.
+	options: any,
 	--- Under the Inspector (the editor's own): the people editing and their suggested edits.
 	people: any,
-	--- The sidebar's tab row (the editor's own): the open tab.
-	tabs: { tab: string },
+	--- The sidebar's tab row (the editor's own): the open tab, and a tab per plugin with world sections.
+	tabs: { tab: string, plugins: {{ id: string, name: string, icon: string }} },
 	--- The UI's own flags that are on (`toggle:<flag>` flips one): a group that is open.
 	flags: {[string]: boolean},
 	--- The usual control of a tool setting, by bind (`<tool>.<param>`).

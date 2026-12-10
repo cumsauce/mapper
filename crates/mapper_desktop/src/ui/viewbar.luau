@@ -22,7 +22,7 @@ local function tool(v, name: string, icon: string, label: string, on: boolean, t
     flyout = { ui.popover { title = title, choices } }
   end
   return ui.tool {
-    icon = icon, label = label, action = "editor:flyout:" .. name, on = on, menu = true, below = true,
+    icon = icon, label = label, action = "editor:flyout:" .. name, on = on, menu = true,
     flyout,
   }
 end
