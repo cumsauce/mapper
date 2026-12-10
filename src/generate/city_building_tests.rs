@@ -710,7 +710,10 @@ fn interior_floors_wear_along_their_walks() {
     for sheet in &sheets {
         let paths = sheet["recipe"]["paths"].as_array().unwrap();
         assert!(paths.len() >= 3 && paths.len() <= 32, "{}", paths.len());
-        assert!(sheet["recipe"]["age"].as_f64().unwrap() > 0.);
+        // The floor stays plain; its paths are as worn as the weather.
+        assert_eq!(sheet["recipe"]["age"].as_f64().unwrap_or(0.), 0.);
+        let grime = paths[0]["grime"].as_f64().unwrap();
+        assert!((grime - 2. * 0.5 * 0.3).abs() < 1e-6, "{grime}");
     }
     // New, the floor is its plain colour.
     let (sheets, plain) = floor_sheets(0.);
@@ -747,4 +750,82 @@ fn a_helix_tower_over_a_road_or_off_its_ground_is_warned_about() {
     };
     assert!(says("overlaps road"), "{warnings:?}");
     assert!(says("partly off its ground lot"), "{warnings:?}");
+}
+
+#[test]
+fn a_split_level_stair_reaches_the_back_half_decks() {
+    let editor = put(json!({"type": "building",
+        "footprint": [[0, 0], [60, 0], [60, 40], [0, 40]],
+        "garage": {"ramps": "split"}, "facade": {"floors": 3}}));
+    let (_, warnings) = lower(&editor.project);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let (_, walks, _) = game_data(&editor.project);
+    // Without the ramps, only stairs lead from the ground to the back half's
+    // decks (levels 1, 3 and 5, half a storey up).
+    let on_foot: Vec<Value> = walks
+        .iter()
+        .filter(|w| w["kind"] != "ramp")
+        .cloned()
+        .collect();
+    let start = outside(&on_foot);
+    for level in [1, 3, 5] {
+        assert!(
+            reaches(&on_foot, start, |w| w["kind"] == "deck"
+                && w["level"] == level),
+            "the back half-deck {level} cannot be climbed to"
+        );
+    }
+    assert!(reaches(&on_foot, start, |w| w["kind"] == "deck" && w["level"] == 6));
+}
+
+#[test]
+fn a_garage_with_no_room_for_a_stair_core_is_warned_about() {
+    // Five meters deep: no 6 m core fits anywhere.
+    let editor = put(json!({"type": "building",
+        "footprint": [[0, 0], [40, 0], [40, 5], [0, 5]],
+        "garage": {}, "facade": {"floors": 2}}));
+    let (_, warnings) = lower(&editor.project);
+    assert!(
+        warnings
+            .iter()
+            .any(|w| w.contains("no room for a stair core: people walk the ramps")),
+        "{warnings:?}"
+    );
+}
+
+#[test]
+fn a_helix_tower_under_the_bulge_of_a_curved_road_is_warned_about() {
+    let garage = json!({"type": "building", "footprint": [[0, 0], [40, 0], [40, 16], [0, 16]],
+        "garage": {"ramps": "helix"}, "facade": {"floors": 3}});
+    // Where the tower stands, from the garage alone.
+    let (buildings, _, _) = game_data(&put(garage.clone()).project);
+    let tower: Vec<[f64; 2]> = buildings[0]["garage"]["tower"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| [p[0].as_f64().unwrap(), p[1].as_f64().unwrap()])
+        .collect();
+    let (x0, x1) = tower.iter().fold((f64::MAX, f64::MIN), |(lo, hi), p| {
+        (lo.min(p[0]), hi.max(p[0]))
+    });
+    let z1 = tower.iter().map(|p| p[1]).fold(f64::MIN, f64::max);
+    // A road turning a right angle 8 m clear of the tower's outer top
+    // corner each way: its straights miss the tower, the 40 m curve
+    // between them cuts across it.
+    let east = x0 > 20.;
+    let (cx, sx) = if east { (x1 + 8., 1.) } else { (x0 - 8., -1.) };
+    let cz = z1 + 8.;
+    let mut editor = roads(
+        json!([{"op": "road", "id": "bend", "radius": 40, "points": [
+        [cx, 0, cz - 90.], [cx, 0, cz], [cx - sx * 90., 0, cz]]}]),
+    );
+    let entity = Entity::new("b", "b", EntityKind::from_value(garage).unwrap());
+    editor.apply(vec![Command::Put { entity }]).unwrap();
+    let (_, warnings) = lower(&editor.project);
+    assert!(
+        warnings
+            .iter()
+            .any(|w| w.starts_with("b:") && w.contains("overlaps road")),
+        "{warnings:?}"
+    );
 }

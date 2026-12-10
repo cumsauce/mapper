@@ -312,9 +312,10 @@ fn fragment(
         path_rut = max(path_rut, look.x * (1.0 - r * r));
         path_dip = max(path_dip, look.x * pow(1.0 - r * r, 2.0));
     }
-    shade *= (1.0 - age * path_grime) * (1.0 - path_rut * 0.35);
-    rough -= age * path_polish;
-    height -= path_sink * age + path_dip * 0.05;
+    // Unlike tracks, paths do not grow with age: their owner scales them.
+    shade *= (1.0 - path_grime) * (1.0 - path_rut * 0.35);
+    rough -= path_polish;
+    height -= path_sink + path_dip * 0.05;
     // Worked out once, and only where something needs it.
     var rough_p = p;
     if aa < 0.08 && max(road.state.x, age) > 0.0 {

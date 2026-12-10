@@ -19,7 +19,16 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
   segment; the garage stair core does not serve a split level's back half
   and is silently left out where it does not fit; road overlap uses the
   polyline, not the curve; floors age slightly overall with weather; very
-  sharp quay bends (>120°) don't keep the promenade's width. Evidence: 216
+  sharp quay bends (>120°) don't keep the promenade's width.
+  Round 4 closed those: ramp sidewalk joins keep off carriageway paving;
+  split-level garages get a gap stair core serving both halves, cores try
+  every corner and mid-side and warn when none fits; helix overlap follows
+  roads' curved centre lines; wear paths no longer scale with the recipe's
+  age (floors stay their plain colour, plazas unchanged); promenades keep
+  their width round any bend (`shore.offset`: round outer joins, inner
+  crossings cut). Open: the host sidewalk still steps straight across a
+  ramp's end; cores off the outline have no street door; a quay that
+  doubles back across a block cannot be followed. Evidence: 216
   lib tests, workspace, Luau suite, export of a 3x3 town (walks one graph with
   garages and stair cores; dead-end avenue one piece), GPU plaza render, smoke
   on the release and installed app.

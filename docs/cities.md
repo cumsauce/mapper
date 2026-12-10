@@ -328,8 +328,7 @@ combine.
 
 Interior floors are drawn as a surface sheet in the floor colour
 (`#8a7a66`) with worn `paths` along the floor's corridor and room walks and
-through its doorways (the 32 longest), the recipe's age being 0.3 x
-facade.weather; at weather 0 the floor is the plain colour, as before.
+through its doorways (the 32 longest), deepening with facade.weather; the floor is otherwise its plain colour (only the walks show wear).
 
 ### Garages
 
@@ -456,8 +455,7 @@ straight one. Where the water reaches in, each straight piece of it is a
 one quay whose ends meet (within 1 cm) are drawn as one closed wall: the face
 runs piece to piece at the ground's height at each point, and the coping and
 railing are mitred at the bends. The promenade keeps its width round bends
-and slants: its back is the quay line moved square to each piece, mitred and
-carried on to the block's side streets; its walk runs down the middle the
+and slants: its back is the quay line moved square to each piece by the promenade's width (`shore.offset`): round where the quay turns toward the water, and cut off where the moved pieces cross at an inner bend, so every point of it lies the promenade's width from the quay, however sharp the bend; it is carried on to the block's side streets; its walk runs down the middle the
 same way, and benches, lamps and trees stand in rows square to the quay.
 
 Filling a suburb again (or `city_grid` again) removes the junctions its
@@ -492,8 +490,7 @@ one ground meet exactly where their points coincide; an outer end lies on
 the ground's outline, within a sidewalk's width of the sidewalk's own walk,
 so the consumer's 3 m snap joins them. The 32 longest segments are also worn
 into the surface as trodden lines (the recipe's `paths` area wear: darker,
-smoother, a little sunk, the setts' joints scuffed), scaled by the recipe's
-age: a ground's optional `weather` (0 to 1) sets that age (default 0.3).
+smoother, a little sunk, the setts' joints scuffed), deepening with the ground's optional `weather` (0 to 1, default 0.3), which also sets the paving's age.
 
 A `parking` ground publishes its bays as `parking` game data: `{at, heading,
 size: [2.6, 5], kind: "lot", owner, access}`, `heading` the way a parked car
@@ -641,10 +638,12 @@ The `roads` report adds `walk_count` (the roads' walk segments),
 
 - Walks: a dead end (one road, no turnaround bulb) joins its two sidewalks
   with a `crossing` segment across the road's end, owned by the node, so a
-  dead-end street walks as one piece. A ramp with sidewalks runs each of
-  them on, as a `sidewalk` segment owned by the ramp, to the nearest point
-  (within 30 m) of the host road's sidewalk on the ramp's side, usually the
-  end of the gap the ramp cuts. Beside a slip lane the host's sidewalk walk
+  dead-end street walks as one piece. A ramp with sidewalks meets its host (`walks.mouths`): its outer sidewalk
+  runs to the ramp's end beside the slip lane's pushed kerb; its inner one
+  stops at the first point clear of the host's paving. Each then joins, by
+  one `sidewalk` segment owned by the ramp, the nearest point of the host's
+  sidewalk on that side (within 30 m) reachable without crossing the ramp's,
+  the host's or the slip lane's carriageway (checked at 21 points). Beside a slip lane the host's sidewalk walk
   is pushed out with its kerb (the same push as road/cross), sampled every
   3 m along the slip lane.
 - Stops: bus stops from `bus_stop` props are exactly where road/dress stood
@@ -723,19 +722,28 @@ one on any building, `false` leaves it out. It is drawn as a plain door
 (facade.door; an open doorway in a hollow building), published in `doors`
 with a `door` walk joined to the floor's walks.
 
-Garages: a stair core (an enclosed switchback stair, 3 m wide and about 6 m
-deep, from the ground to the roof deck, with a small head house) stands in a
-front corner where no ramp, ramp approach, entry or split-level gap needs the
-room, with a street door in the front wall (published as a `service` door
-1.2 m wide with its `door` walk) and a door onto every full-storey deck in
-its side facing the garage. Its flights are `stair` walks (level = the deck
-they climb from) joined by `deck` links through those doors to each deck's
-walk. In a split-level garage it serves the front half's decks. A footprint
-with no room for it gets none (no warning).
+Garages get stair cores (enclosed switchback stairs from the ground to the
+roof deck). The corner core (3 m wide, about 6 m deep) stands where no ramp,
+ramp approach or entry needs the room: a front corner first, then a back
+corner, then the middle of a side. Its deck doors are in its side facing the
+garage, at its landing; where its front or outer side lies on the outline, a
+door there opens to the street at ground level (published as a `service`
+door 1.2 m wide, with its `door` walk). In a split-level garage the corner
+core keeps to the front half, and a second core stands in the gap between
+the halves, between the ramps: each storey's landing opens onto the front
+half's deck through its front wall and its long half landing, half a storey
+up, onto the back half's deck through its back wall, so `stair` walks join
+every deck, front and back. A garage with no room for any core is warned
+about: "no room for a stair core: people walk the ramps".
+
+Helix tower checks against roads follow the road's real centre line: the
+same `curve.new` alignment the road generator lays through its nodes and
+`via` points (radius and spiral from the road), sampled every 2 m, with half
+the profile's width plus its sidewalk each side.
 
 Helix towers standing outside the footprint are also checked against roads
-(their axis from node to node through `via`, with half the profile's width
-plus its sidewalk each side) and grounds: a warning when the tower overlaps
+(their real centre line, the `curve.new` alignment the road generator lays,
+sampled every 2 m, with half the profile's width plus its sidewalk each side) and grounds: a warning when the tower overlaps
 another ground, or leaves the ground the garage stands on.
 
 ## Check and export

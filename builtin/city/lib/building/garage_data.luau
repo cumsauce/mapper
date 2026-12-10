@@ -157,9 +157,9 @@ local function under_road(ring, points, half)
 	return false
 end
 
--- A road's axis in plan, from its from node through its via points to its
--- to node, and half its width with sidewalks; nil when its ends are not
--- nodes (a merge).
+-- A road's centre line in plan, from its from node through its via points
+-- to its to node, curved as the road generator curves it, and half its
+-- width with sidewalks; nil when its ends are not nodes (a merge).
 local function road_axis(ctx, k)
 	local points = {}
 	local first = type(k.from) == "string" and ctx.get(k.from)
@@ -175,7 +175,20 @@ local function road_axis(ctx, k)
 	local b = last.transform.translation
 	points[#points + 1] = { b[1], b[3] }
 	local profile = presets.profile(k.profile)
-	return points, presets.width(profile) / 2 + (profile.sidewalk or 0)
+	local half = presets.width(profile) / 2 + (profile.sidewalk or 0)
+	-- The centre line as the road generator lays it (curve.new through the
+	-- same points), every 2 m; the plain polyline if it cannot be laid.
+	local ok, axis = pcall(curve.new, points, k.radius or 30, k.spiral or 0)
+	if not ok or type(axis) ~= "table" or not axis.length then
+		return points, half
+	end
+	local line = {}
+	local n = math.max(1, math.ceil(axis.length / 2))
+	for i = 0, n do
+		local st = curve.sample(axis, axis.length * i / n)
+		line[#line + 1] = { st.p[1], st.p[2] }
+	end
+	return line, half
 end
 
 -- The helix tower outside the plan, in the world; warns when it overlaps
@@ -403,8 +416,9 @@ function M.publish(ctx, e, G, lay, stalls, ring, col)
 	local core = lay.core
 	if core then
 		local at = frame.at(core.door[1], core.door[2], G.base)
-		data.door(entry, at, { outward[1], outward[3] }, "service", core.width)
-		data.walk(col, world(core.inside), frame.at(core.door[1], -1.5, G.base), core.width, "door", 0)
+		local facing = frame.toward(core.out[1], core.out[2], 0)
+		data.door(entry, at, { facing[1], facing[3] }, "service", core.width)
+		data.walk(col, world(core.inside), world(core.outside), core.width, "door", 0)
 	end
 	if lay.tower then
 		entry.garage.tower = tower(ctx, e, G, lay.tower, ring)

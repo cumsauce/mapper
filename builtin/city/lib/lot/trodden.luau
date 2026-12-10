@@ -1,9 +1,9 @@
 -- What people walking leave on a ground: its `walks` (local plan polylines
 -- with a width and a kind) as segments of the walk graph, and as `paths`
--- wear in its surface recipe (trodden lines, scaled by the recipe's age).
+-- wear in its surface recipe (trodden lines, as worn as `age`, 0 to 1).
 --
 --   local trodden = require("lot/trodden")
---   trodden.wear(walks, plan, localp) -> {WearPath}?   at most 32, longest first
+--   trodden.wear(walks, plan, localp, age) -> {WearPath}?   at most 32, longest first
 --   trodden.segments(walks, plan, height, owner) -> {Walk}?
 --       plan(q) turns a local [x, z] into a world plan point, localp(p) a
 --       world plan point into surface coordinates, height(p) the ground's
@@ -13,7 +13,8 @@ local M = {}
 -- The engine reads this many wear paths of a recipe.
 local MOST = 32
 
-function M.wear(walks, plan, localp)
+function M.wear(walks, plan, localp, age)
+	age = age or 0.3
 	local found = {}
 	for _, w in walks or {} do
 		-- Aisles are driven, not trodden.
@@ -37,9 +38,9 @@ function M.wear(walks, plan, localp)
 			a = f.a,
 			b = f.b,
 			half = f.half,
-			grime = 0.3,
-			polish = 0.35,
-			sink = 0.004,
+			grime = 0.3 * age,
+			polish = 0.35 * age,
+			sink = 0.004 * age,
 			scuff = 0.6,
 			mottle = 0.4,
 		}

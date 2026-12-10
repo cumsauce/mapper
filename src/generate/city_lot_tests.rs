@@ -345,13 +345,23 @@ fn a_car_parks_entry_and_the_sidewalks_meet_the_lots_aisles() {
 /// A ±50 block with water beyond a bent edge: z = 12 at x = 0, rising to 30
 /// at x = ±90, filled as waterfront.
 fn bent_waterfront() -> Editor {
+    waterfront_beside(json!([
+        [-90, -1, 30],
+        [0, -1, 12],
+        [90, -1, 30],
+        [90, -1, 75],
+        [-90, -1, 75]
+    ]))
+}
+
+/// A ±50 block filled as waterfront beside water of this outline.
+fn waterfront_beside(outline: Value) -> Editor {
     let mut editor = block(50);
     put(
         &mut editor,
         json!({"id": "water", "name": "water", "revision": 0,
             "transform": {"translation": [0, 0, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1]},
-            "kind": {"type": "ground", "surface": "water",
-                "outline": [[-90, -1, 30], [0, -1, 12], [90, -1, 30], [90, -1, 75], [-90, -1, 75]]}}),
+            "kind": {"type": "ground", "surface": "water", "outline": outline}}),
     );
     fill(&mut editor, "waterfront");
     editor
@@ -397,7 +407,46 @@ fn quay_pieces_meet_mitred_at_a_bend() {
 
 #[test]
 fn a_promenade_keeps_its_width_along_a_bent_quay() {
-    let editor = bent_waterfront();
+    let widths = promenade_widths(&bent_waterfront());
+    let low = widths.iter().cloned().fold(f64::MAX, f64::min);
+    let high = widths.iter().cloned().fold(f64::MIN, f64::max);
+    assert!(low >= 7.5 && high <= low * 1.1, "{widths:?}");
+}
+
+#[test]
+fn a_promenade_keeps_its_width_round_a_hairpin() {
+    // The water's edge turns 150 degrees: a notch into the land, its sides
+    // 75 degrees off the block's side, and a spit of land the same shape.
+    for outline in [
+        json!([
+            [-90, -1, 30],
+            [-12, -1, 30],
+            [0, -1, -15],
+            [12, -1, 30],
+            [90, -1, 30],
+            [90, -1, 75],
+            [-90, -1, 75]
+        ]),
+        json!([
+            [-90, -1, -5],
+            [-12, -1, -5],
+            [0, -1, 40],
+            [12, -1, -5],
+            [90, -1, -5],
+            [90, -1, 75],
+            [-90, -1, 75]
+        ]),
+    ] {
+        let widths = promenade_widths(&waterfront_beside(outline.clone()));
+        let low = widths.iter().cloned().fold(f64::MAX, f64::min);
+        let high = widths.iter().cloned().fold(f64::MIN, f64::max);
+        assert!(low >= 7.5 && high <= low * 1.1, "{outline}: {widths:?}");
+    }
+}
+
+/// Meters from the promenade's back to the quay, every meter along it clear
+/// of the side streets.
+fn promenade_widths(editor: &Editor) -> Vec<f64> {
     let found = luau(
         &editor.project,
         r#"
@@ -439,9 +488,7 @@ fn a_promenade_keeps_its_width_along_a_bent_quay() {
     );
     let widths: Vec<f64> = found.as_array().unwrap().iter().map(f).collect();
     assert!(widths.len() >= 4, "{widths:?}");
-    let low = widths.iter().cloned().fold(f64::MAX, f64::min);
-    let high = widths.iter().cloned().fold(f64::MIN, f64::max);
-    assert!(low >= 7.5 && high <= low * 1.1, "{widths:?}");
+    widths
 }
 
 #[test]

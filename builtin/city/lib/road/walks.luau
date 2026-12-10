@@ -11,6 +11,8 @@
 --   walks.CROSS_AT                  crosswalk middle, meters into a road from its end
 --   walks.crosswalk(net, road) -> {head?: s, tail?: s}   where its crosswalks lie
 --   walks.line(road, side) -> offset, up    a sidewalk's centre line (side -1 or 1)
+--   walks.mouths(net) -> by road index, where a ramp with sidewalks meets its
+--                        host and where its inner sidewalk stops
 local vec = require("vec")
 local util = require("road/util")
 local ax = require("road/axis")
@@ -81,6 +83,97 @@ local function leg_end(net, leg, k)
 	return { ax.point(x, offset, up), p.sidewalk }
 end
 
+-- How far `q` (V3) lies out from the host's axis on the slip's side.
+-- Also the station along the host.
+local function across(host, slip, q)
+	local target = { q[1], q[3] }
+	local s = slip.s
+	for _ = 1, 6 do
+		local x = ax.sample(host.axis, s)
+		s = util.clamp(x.s + vec.dot(sub(target, x.p), x.d), 0, host.axis.length)
+	end
+	local x = ax.sample(host.axis, s)
+	return vec.dot(sub(target, x.p), right(x.d)) * slip.side, s
+end
+
+-- Whether the straight walk from a to b (V3) keeps off the ramp's
+-- carriageway and off the host's and its slip lane's.
+local function clear(net, road, slip, a, b)
+	local host = net.roads[slip.host]
+	local half = pgeo.width(host.profile) / 2
+	local opening = nil
+	for _, o in network.openings(net, slip.host) do
+		if o.slip == slip then
+			opening = o
+		end
+	end
+	local ramp_half = pgeo.width(road.profile) / 2 - 0.05
+	local st = road.axis.stations
+	for k = 0, 20 do
+		local t = k / 20
+		local q = { a[1] + (b[1] - a[1]) * t, a[3] + (b[3] - a[3]) * t }
+		local out, s = across(host, slip, { q[1], 0, q[2] })
+		local push = if opening then place.shift(opening, s) else 0
+		if out > -half and out < half + push - 0.05 then
+			return false
+		end
+		for j = 1, #st - 1 do
+			local p0, p1 = st[j].p, st[j + 1].p
+			local ab = sub(p1, p0)
+			local u = util.clamp(vec.dot(sub(q, p0), ab) / math.max(vec.dot(ab, ab), 1e-9), 0, 1)
+			if length(sub(q, add(p0, scale(ab, u)))) < ramp_half then
+				return false
+			end
+		end
+	end
+	return true
+end
+
+-- Where each ramp with sidewalks meets its host: by road index, a list of
+-- {slip, s (the ramp's end), at_end (the slip is at its `to` end), inner
+-- (the side whose sidewalk lies nearer the host), cut (where the inner
+-- sidewalk, going back from the end, first lies clear of the host's paving
+-- and sidewalk; nil if nowhere)}.
+function M.mouths(net)
+	local out = {}
+	for index, road in net.roads do
+		local p = road.profile
+		if p.sidewalk <= 0 or p.traffic == false then
+			continue
+		end
+		local from, to = road.setback[1], road.axis.length - road.setback[2]
+		if to - from < 0.05 then
+			continue
+		end
+		for _, item in { { road.slip or false, to, true }, { road.branch or false, from, false } } do
+			local slip, s, at_end = item[1], item[2], item[3]
+			if not slip then
+				continue
+			end
+			local host = net.roads[slip.host]
+			local reach = pgeo.width(host.profile) / 2 + host.profile.sidewalk
+			local function sidewalk_at(k, at)
+				local offset, up = M.line(road, k)
+				return ax.point(ax.sample(road.axis, at), offset, up)
+			end
+			local inner = if across(host, slip, sidewalk_at(-1, s)) < across(host, slip, sidewalk_at(1, s)) then -1 else 1
+			local back = if at_end then -1 else 1
+			local cut = nil
+			local t = s
+			while t >= from and t <= to do
+				if across(host, slip, sidewalk_at(inner, t)) >= reach + 0.05 then
+					cut = t
+					break
+				end
+				t += back * 0.5
+			end
+			out[index] = out[index] or {}
+			table.insert(out[index], { slip = slip, s = s, at_end = at_end, inner = inner, cut = cut })
+		end
+	end
+	return out
+end
+
 function M.walks(net)
 	local out = {}
 	local seen = {}
@@ -107,6 +200,7 @@ function M.walks(net)
 	end
 	-- Each road's sidewalk points by side, for ramps to join.
 	local verts = {}
+	local mouths = M.mouths(net)
 	-- Along each road.
 	for index, road in net.roads do
 		verts[index] = { [-1] = {}, [1] = {} }
@@ -140,14 +234,28 @@ function M.walks(net)
 			table.sort(gaps, function(a, b)
 				return a[1] < b[1]
 			end)
-			local cuts = { from }
+			-- A ramp's inner sidewalk stops where it enters the host's paving.
+			local lo, hi = from, to
+			for _, m in mouths[index] or {} do
+				if m.inner == side and m.cut then
+					if m.at_end then
+						hi = math.min(hi, m.cut)
+					else
+						lo = math.max(lo, m.cut)
+					end
+				end
+			end
+			if hi - lo < 0.05 then
+				continue
+			end
+			local cuts = { lo }
 			if cw.head and cw.head < to then
 				table.insert(cuts, cw.head)
 			end
 			if cw.tail and cw.tail > from and cw.tail > (cw.head or from) then
 				table.insert(cuts, cw.tail)
 			end
-			table.insert(cuts, to)
+			table.insert(cuts, hi)
 			-- Round a slip lane the sidewalk is pushed out as the kerb is
 			-- (road/cross): the station moved out by the push.
 			local joining = {}
@@ -232,31 +340,37 @@ function M.walks(net)
 			seg(ax.point(x, l, up), ax.point(x, r, up), M.CROSS_WIDE, "crossing", road.id, signal)
 		end
 	end
-	-- A ramp's sidewalks run on to the nearest point of the host road's
-	-- sidewalk on its side (a gap's end, where the ramp cuts it).
-	for _, road in net.roads do
+	-- A ramp's sidewalks run on to the host road's sidewalk: the outer one
+	-- from its end, beside the slip lane's pushed kerb; the inner one from
+	-- where it meets the host's paving, before the ramp's carriageway
+	-- reaches the host's sidewalk. Each joins the host's nearest sidewalk
+	-- point on that side (within 30 m), so no join crosses the ramp's or
+	-- the slip lane's paving.
+	for index, list in mouths do
+		local road = net.roads[index]
 		local p = road.profile
-		if p.sidewalk <= 0 or p.traffic == false then
-			continue
-		end
-		local from, to = road.setback[1], road.axis.length - road.setback[2]
-		if to - from < 0.05 then
-			continue
-		end
-		for _, item in { { road.slip, to }, { road.branch, from } } do
-			local slip, s = item[1], item[2]
-			if not slip then
-				continue
-			end
-			local x = ax.sample(road.axis, s)
+		for _, m in list do
 			for _, side in { -1, 1 } do
 				local offset, up = M.line(road, side)
-				local q = ax.point(x, offset, up)
-				local best, far = nil, 30
-				for _, v in verts[slip.host][slip.side] do
+				local s = if side == m.inner and m.cut then m.cut else m.s
+				local q = ax.point(ax.sample(road.axis, s), offset, up)
+				-- The nearest host sidewalk point reached without crossing
+				-- paving; else the nearest.
+				local near = {}
+				for _, v in verts[m.slip.host][m.slip.side] do
 					local d = d3(q, v)
-					if d < far then
-						best, far = v, d
+					if d < 30 then
+						table.insert(near, { v, d })
+					end
+				end
+				table.sort(near, function(x, y)
+					return x[2] < y[2]
+				end)
+				local best = near[1] and near[1][1]
+				for _, item in near do
+					if clear(net, road, m.slip, q, item[1]) then
+						best = item[1]
+						break
 					end
 				end
 				if best then

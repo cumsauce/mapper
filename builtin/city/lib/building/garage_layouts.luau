@@ -435,15 +435,31 @@ function M.split(G)
 		}) do
 			S.block(d, frame, concrete, { side[1], side[2], g0, g1 }, G.base, top + PARAPET)
 		end
-		-- A low wall along each half's edge over the gap, between the ramps.
+		-- A low wall along each half's edge over the gap, between the ramps,
+		-- open where a stair core in the gap has its doors (`lay.gap.doors`,
+		-- u ranges).
 		local u0, u1 = left[2] + WALL, right[1] - WALL
+		local function edge(v0, v1, y)
+			local from = u0
+			for _, door in ipairs(lay.gap.doors) do
+				if door[1] > from then
+					S.block(d, frame, concrete, { from, math.min(door[1], u1), v0, v1 }, y, y + PARAPET)
+				end
+				from = math.max(from, door[2])
+			end
+			if u1 > from then
+				S.block(d, frame, concrete, { from, u1, v0, v1 }, y, y + PARAPET)
+			end
+		end
 		for k = 0, levels do
-			S.block(d, frame, concrete, { u0, u1, g0 - WALL, g0 }, front(k), front(k) + PARAPET)
+			edge(g0 - WALL, g0, front(k))
 		end
 		for j = 0, levels - 1 do
-			S.block(d, frame, concrete, { u0, u1, g1, g1 + WALL }, back(j), back(j) + PARAPET)
+			edge(g1, g1 + WALL, back(j))
 		end
 	end
+	-- The gap between the halves, for a stair core that serves both.
+	lay.gap = { g0 = g0, g1 = g1, u0 = left[2] + WALL, u1 = right[1] - WALL, front = front, back = back, doors = {} }
 	return lay
 end
 

@@ -326,8 +326,13 @@ function M.build(ctx, e, facade, g, ring, col)
 		ctx.out.warn(string.format("%s: %s, so the garage has one level", e.id, why))
 		lay = layouts.none(G)
 	end
-	-- People climb a stair core in a front corner, where there is room.
-	garage_core.add(G, lay)
+	-- People climb a stair core in a corner or by a side, where there is
+	-- room, and in a split level also one in the gap serving both halves.
+	local cored = garage_core.add(G, lay)
+	local gapped = garage_core.add_gap(G, lay)
+	if not (cored or gapped) then
+		ctx.out.warn(string.format("%s: no room for a stair core: people walk the ramps", e.id))
+	end
 	local stalls = {}
 	local d = render(G, lay, facade, stalls)
 	d:emit(e.id, e.name, e.group, "all")

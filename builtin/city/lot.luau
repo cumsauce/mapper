@@ -78,7 +78,7 @@ local function build(ctx, e)
 			seed = geo.seed(e.id) % 4,
 		}
 		-- Feet wear trodden lines along the ground's walks.
-		recipe.paths = trodden.wear(k.walks, plan, localp)
+		recipe.paths = trodden.wear(k.walks, plan, localp, recipe.age)
 		if parking then
 			recipe.marks = { {
 				kind = 0,

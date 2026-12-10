@@ -126,7 +126,9 @@ fn rutted(d: f32, half: f32, patch: f32) -> f32 {
 /// surface coordinates `[x across, s along]`, such as a worn turning, a
 /// doorstep or a patch where people stand. Its strength falls off as
 /// `1 - (d / half)^2` with `d` the distance to the segment; the other fields
-/// mean what they mean on a [`Track`].
+/// mean what they mean on a [`Track`], except that `grime`, `polish` and
+/// `sink` apply in full whatever the recipe's age: whoever lays a path
+/// scales them by how worn it should look.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct WearPath {
@@ -401,7 +403,7 @@ impl Recipe {
             sink = sink.max(path.sink * path.profile(d).max(0.));
             rut = rut.max(path.rut * rutted(d, path.half, patch).powi(2));
         }
-        h -= sink * self.age + rut * 0.05;
+        h -= sink + rut * 0.05;
         h -= 0.008 * self.crack([x, s]);
         let rough = self.ragged(p);
         for mark in self.marks.iter().take(MARKS) {
@@ -484,8 +486,8 @@ impl Recipe {
             polish = polish.max(path.polish * w);
             rut = rut.max(path.rut * rutted(d, path.half, patch));
         }
-        shade *= (1. - age * grime) * (1. - rut * 0.35);
-        out.roughness -= age * polish;
+        shade *= (1. - grime) * (1. - rut * 0.35);
+        out.roughness -= polish;
         if self.width > 0. && age > 0. {
             // Repairs in newer asphalt, and dust in the gutters.
             let [rx, rs] = self.ragged(p);
@@ -661,6 +663,8 @@ mod tests {
     }
 
     #[test]
+    /// A path's grime, polish and sink are not scaled by age, so this one
+    /// gives them already scaled by `worn()`'s age of 0.8.
     fn a_path_along_wears_as_a_track_does() {
         let track = Track {
             at: 0.7,
@@ -681,9 +685,9 @@ mod tests {
                 a: [0.7, -20.],
                 b: [0.7, 20.],
                 half: 0.5,
-                grime: 0.3,
-                polish: 0.2,
-                sink: 0.01,
+                grime: 0.3 * 0.8,
+                polish: 0.2 * 0.8,
+                sink: 0.01 * 0.8,
                 rut: 0.5,
                 scuff: 1.,
                 mottle: 0.6,
@@ -781,6 +785,33 @@ mod tests {
             assert!((a.roughness - b.roughness).abs() < 1e-5, "{p:?}");
             assert!((one.height(p, 0.) - two.height(p, 0.)).abs() < 1e-6);
         }
+    }
+
+    #[test]
+    fn a_path_wears_a_new_surface() {
+        let path = WearPath {
+            a: [0., 0.],
+            b: [0., 5.],
+            half: 0.5,
+            grime: 0.3,
+            polish: 0.2,
+            sink: 0.01,
+            ..WearPath::default()
+        };
+        let new = Recipe {
+            paths: vec![path],
+            ..Recipe::default()
+        };
+        let p = [0.1, 2.];
+        let (a, b) = (
+            new.shade(p, &under(), 0.),
+            Recipe::default().shade(p, &under(), 0.),
+        );
+        let w = 1. - (0.1_f32 / 0.5).powi(2);
+        let want = b.color[0] * (1. - 0.3 * w).powf(2.2);
+        assert!((a.color[0] - want).abs() < 1e-5, "{} vs {want}", a.color[0]);
+        assert!((a.roughness - (b.roughness - 0.2 * w)).abs() < 1e-5);
+        assert!((new.height(p, 0.) - (Recipe::default().height(p, 0.) - 0.01 * w)).abs() < 1e-6);
     }
 
     #[test]

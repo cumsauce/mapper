@@ -317,8 +317,10 @@ fn bus_stops_are_where_their_props_stand_and_not_in_a_tunnel() {
     }
 }
 
-#[test]
-fn a_ramp_sidewalk_joins_its_host_and_the_host_sidewalk_bends_round_the_slip_lane() {
+/// A street `a` along x (5.4 m half width, 2.5 m sidewalks) with a one-lane
+/// on-ramp, 2 m sidewalks, from a side street joining it at x = 40 on +z.
+/// The editor and the host road's ID.
+fn ramp_city() -> (crate::Editor, String) {
     let mut editor = roads(json!([
         {"op": "road", "id": "a", "preset": "street", "points": [[-200, 0, 0], [200, 0, 0]]},
         road("c", json!([[0, 0, 60], [0, 0, 120]])),
@@ -353,6 +355,12 @@ fn a_ramp_sidewalk_joins_its_host_and_the_host_sidewalk_bends_round_the_slip_lan
             "merge": {"at": [40, 0, 7.6], "lane": 30, "taper": 20}}}}))
     .unwrap();
     editor.apply(vec![ramp]).unwrap();
+    (editor, host)
+}
+
+#[test]
+fn a_ramp_sidewalk_joins_its_host_and_the_host_sidewalk_bends_round_the_slip_lane() {
+    let (editor, host) = ramp_city();
     let walks = data(&editor.project, "walks");
     // The ramp's sidewalks run on into the host's: one piece in all.
     assert!(walks.iter().any(|w| w["owner"] == "ramp"));
@@ -369,4 +377,53 @@ fn a_ramp_sidewalk_joins_its_host_and_the_host_sidewalk_bends_round_the_slip_lan
             }),
         "{walks:?}"
     );
+}
+
+#[test]
+fn a_ramp_sidewalk_keeps_off_the_carriageways_where_it_joins() {
+    let (editor, _) = ramp_city();
+    let net = network(&editor.project);
+    let ramp: Vec<[f64; 2]> = net
+        .roads
+        .iter()
+        .find(|r| r.id == "ramp")
+        .unwrap()
+        .stations
+        .iter()
+        .map(|x| [x.p[0] as f64, x.p[1] as f64])
+        .collect();
+    // Within the ramp's 3.2 m carriageway.
+    let on_ramp = |q: [f64; 2]| {
+        ramp.windows(2).any(|w| {
+            let (a, b) = (w[0], w[1]);
+            let ab = [b[0] - a[0], b[1] - a[1]];
+            let l2 = (ab[0] * ab[0] + ab[1] * ab[1]).max(1e-9);
+            let t = (((q[0] - a[0]) * ab[0] + (q[1] - a[1]) * ab[1]) / l2).clamp(0., 1.);
+            let d = ((a[0] + ab[0] * t - q[0]).powi(2) + (a[1] + ab[1] * t - q[1]).powi(2)).sqrt();
+            d < 1.55
+        })
+    };
+    // The host's carriageway, and the slip lane beside it: full 3.2 m wide
+    // for 30 m from the merge at x = 40, then tapering over 20 m.
+    let on_host = |q: [f64; 2]| {
+        let slip = if (40.0..90.0).contains(&q[0]) {
+            3.2 * (1. - ((q[0] - 70.) / 20.).clamp(0., 1.))
+        } else {
+            0.
+        };
+        q[1].abs() < 5.35 || (q[1] > 5.45 && q[1] < 5.4 + slip - 0.05)
+    };
+    let walks = data(&editor.project, "walks");
+    let ramp_walks: Vec<&Value> = walks.iter().filter(|w| w["owner"] == "ramp").collect();
+    assert!(!ramp_walks.is_empty());
+    for w in ramp_walks {
+        let (a, b) = (point(&w["a"]), point(&w["b"]));
+        for k in 0..=20 {
+            let t = k as f64 / 20.;
+            let q = [a[0] + (b[0] - a[0]) * t, a[2] + (b[2] - a[2]) * t];
+            assert!(!on_ramp(q) && !on_host(q), "{q:?} on paving: {w}");
+        }
+    }
+    // And still one piece.
+    assert_eq!(pieces(&walks), 1, "{walks:?}");
 }

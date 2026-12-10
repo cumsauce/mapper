@@ -56,9 +56,9 @@ function M.reachable(frame, facade, interior, door, points)
 end
 
 -- Wear paths for a floor's surface from its walk edges and its `doors`
--- (plan segments from just inside a doorway to the wall), scaled by
--- `weather`: the 32 longest.
-local function wear(edges, doors)
+-- (plan segments from just inside a doorway to the wall), as worn as
+-- `worn` (0 to 1): the 32 longest.
+local function wear(edges, doors, worn)
 	local found = {}
 	for _, e in ipairs(edges) do
 		local half = e.kind == "room" and 0.35 or 0.45
@@ -75,7 +75,15 @@ local function wear(edges, doors)
 		local f = found[i]
 		-- Scuffed and polished down the middle, a little darker; floors do
 		-- not sink.
-		out[i] = { a = f.a, b = f.b, half = f.half, grime = 2, polish = 2.5, scuff = 0.3, mottle = 0.4 }
+		out[i] = {
+			a = f.a,
+			b = f.b,
+			half = f.half,
+			grime = 2 * worn,
+			polish = 2.5 * worn,
+			scuff = 0.3,
+			mottle = 0.4,
+		}
 	end
 	return out
 end
@@ -292,14 +300,15 @@ function M.build(ctx, e, frame, facade, interior, door, drawing, col, service)
 					doors[#doors + 1] = { sd.inside, sd.wall }
 				end
 			end
-			local paths = wear(edges, doors)
+			local paths = wear(edges, doors, math.clamp(facade.weather, 0, 1) * 0.3)
 			if #paths > 0 then
 				top = sheets[key]
 				if not top then
 					top = paint.material({
 						materials = { C.FLOOR },
 						recipe = {
-							age = math.clamp(facade.weather, 0, 1) * 0.3,
+							-- The floor itself stays plain: only its paths wear.
+							age = 0,
 							grain = 0,
 							seed = geo.seed(e.id) % 4,
 							paths = paths,

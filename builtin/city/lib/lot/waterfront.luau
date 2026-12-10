@@ -119,7 +119,8 @@ local function surface_near(waters, level, p)
 end
 
 -- A polyline moved `back` meters to its left (away from the water on its
--- right), mitred at the bends.
+-- right), mitred at the bends, a point for each of its points: for the
+-- railing just behind the quay. The promenade uses shore.offset.
 local function offset(points, back)
 	local out = {}
 	for i, p in points do
@@ -194,12 +195,13 @@ function M.layout(F, ring)
 	end
 	local land = shore.clip(ring, dir, edge, 0, false)
 	-- The land's edge on the plan, and the promenade's back: that line moved
-	-- square to each piece by the promenade's width, mitred at the bends.
+	-- square to each piece by the promenade's width: round at sharp outer
+	-- bends, trimmed where the offsets of an inner bend cross.
 	local line = {}
 	for i, e in edge do
 		line[i] = shore.plan(dir, { e[1], e[2] })
 	end
-	local back = shore.as_edge(dir, offset(line, promenade))
+	local back = shore.as_edge(dir, shore.offset(line, promenade))
 	local inner = shore.clip(land, dir, back, 0, false)
 	local walk = shore.clip(land, dir, back, 0, true)
 	if #edge < 2 or #back < 2 or #inner < 3 or #walk < 3 then
@@ -240,7 +242,7 @@ function M.layout(F, ring)
 	-- each row square to the quay.
 	local total = length(line)
 	local function at(s, back)
-		return along(offset(line, back), s)
+		return along(shore.offset(line, back), s)
 	end
 	local s = 6
 	while s < total - 2 do
@@ -264,7 +266,7 @@ function M.layout(F, ring)
 	end
 	-- People walk down the promenade's middle, from one side street to the
 	-- other: its ends lie on the block's edge.
-	local middle = shore.within(offset(line, promenade / 2), ring)
+	local middle = shore.within(shore.offset(line, promenade / 2), ring)
 	local walks = if middle then { { points = middle, width = math.max(promenade - 5, 3), kind = "promenade" } } else nil
 	F.base(inner, "paving", 0, 0)
 	F.add(F.ground(walk, 0.1, "plaza", 0, 0, 0, true, { items = if next(items) then items else nil, walks = walks }), "Promenade", 0)
