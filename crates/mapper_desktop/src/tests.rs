@@ -1593,7 +1593,17 @@ fn a_plugin_with_world_sections_gets_its_own_tab() {
         scene_ui::action("tab:plugin:city"),
         Some(Action::PluginTab(p)) if p == "city"
     ));
-    view.tab = SidebarTab::Plugin;
-    view.plugin_tab = Some("city".into());
-    assert_eq!(outline::tabs(&view)["tab"], "plugin:city");
+    // The tab buttons' actions open the tabs.
+    let session = Session(std::sync::Arc::new(Mutex::new(
+        mapper::workspace::Workspace::new(None).expect("workspace"),
+    )));
+    for (name, tab) in [("tab:world", "world"), ("tab:plugin:city", "plugin:city")] {
+        let action = editor_ui::action(name).expect("an action");
+        let mut world = World::new();
+        let mut queue = bevy::ecs::world::CommandQueue::default();
+        let mut commands = Commands::new(&mut queue, &mut world);
+        let done = actions::perform(&action, &session, None, &mut view, &mut commands);
+        assert!(done.is_ok(), "{done:?}");
+        assert_eq!(outline::tabs(&view)["tab"], tab);
+    }
 }
