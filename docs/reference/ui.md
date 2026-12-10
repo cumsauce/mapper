@@ -52,8 +52,7 @@ Definitions for editors: [`types/ui.d.luau`](../../types/ui.d.luau).
 | `UiCtx.params` | `{[string]: {[string]: any}}` | Every tool setting's value now, by tool and setting. |
 | `UiCtx.icons` | `{[string]: string}` | Each tool's icon name, by tool. |
 | `UiCtx.open` | `string?` | The tool whose flyout is open. |
-| `UiCtx.active` | `string?` | The mode tool picked. |
-| `UiCtx.mode` | `string?` | The plugin's mode, while one is chosen. |
+| `UiCtx.active` | `string?` | The plugin's tool picked as the active tool (`pick:<tool>`). |
 | `UiCtx.selected` | `Entity?` | The selected entity. |
 | `UiCtx.world` | `World` | The map's world settings, with any preset the map has not changed filled in (the air and sun of its planet). `world.<path>` binds set them. |
 | `UiCtx.sunlit` | `boolean` | Whether the map has a sun (a directional light). |
@@ -80,7 +79,7 @@ Definitions for editors: [`types/ui.d.luau`](../../types/ui.d.luau).
 | `Element` | `{ type: string, key: string?, children: {Element}?, [string]: any }` | Described UI: a kind, its props and its children. |
 | `Children` | `{ [number]: (Element \| {Element} \| false)? }` | An element's list part: its children. `nil` and `false` are skipped; a list counts as its items. |
 | `Made` | `Element \| {Element} \| nil` | What a place's function returns. |
-| `UiScript` | `{ toolbar: ((ctx: UiCtx) -> Made)?, inspector: ((entity: Entity, ctx: UiCtx) -> Made)?, world: ((ctx: UiCtx) -> Made)?, assets: ((ctx: UiCtx) -> Made)?, menus: { file: ((ctx: UiCtx) -> Made)?, view: ((ctx: UiCtx) -> Made)? }?, modes: {{ id: string, name: string }}? }` | What a `ui` script returns: a function per place. Annotate it (`local places: UiScript = {...}`) to have it checked. |
+| `UiScript` | `{ toolbar: ((ctx: UiCtx) -> Made)?, inspector: ((entity: Entity, ctx: UiCtx) -> Made)?, world: ((ctx: UiCtx) -> Made)?, assets: ((ctx: UiCtx) -> Made)?, menus: { file: ((ctx: UiCtx) -> Made)?, view: ((ctx: UiCtx) -> Made)? }? }` | What a `ui` script returns: a function per place. Annotate it (`local places: UiScript = {...}`) to have it checked. |
 | `Entity` | from the JSON schema |  See `describe_op`. |
 | `World` | from the JSON schema | Map-wide settings. Colors are sRGB in 0..=1. See `describe_op`. |
 | `AvatarProps` | from the JSON schema | A person's round badge: initials on a colour picked by `seed`, ringed See `describe_op`. |

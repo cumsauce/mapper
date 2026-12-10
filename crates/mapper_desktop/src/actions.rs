@@ -123,17 +123,17 @@ pub(super) fn run_action(
             view.ui_generation = None;
         }
         Action::PluginPick(plugin, tool) => {
-            view.plugin_active = Some((plugin.clone(), tool.clone()));
-        }
-        Action::PluginMode(mode) => {
-            view.plugin_mode = mode.clone();
-            view.plugin_active = None;
-            view.plugin_press = None;
-            view.tool = if mode.is_some() {
-                ObjectTool::Plugin
+            // The active tool decides what the view does; picking it again
+            // goes back to moving things.
+            let picked = (plugin.clone(), tool.clone());
+            if view.plugin_active.as_ref() == Some(&picked) {
+                view.plugin_active = None;
+                view.tool = ObjectTool::Transform;
             } else {
-                ObjectTool::Transform
-            };
+                view.plugin_active = Some(picked);
+                view.tool = ObjectTool::Plugin;
+            }
+            view.plugin_press = None;
             view.brush = None;
             view.pending_entity = None;
             view.drag = None;
@@ -311,6 +311,8 @@ pub(super) fn run_action(
         }
         Action::ObjectTool(tool) => {
             view.tool = *tool;
+            view.plugin_active = None;
+            view.plugin_press = None;
             view.brush = None;
             view.pending_entity = None;
             view.drag = None;

@@ -1,10 +1,9 @@
-//! The bar over the viewport (`ui/viewbar.luau`: mode, snapping, shading)
+//! The bar over the viewport (`ui/viewbar.luau`: snapping, shading)
 //! and the tool strips at its left edge (`ui/tools.luau`: the object tools
 //! and the chosen tool's options), as described UI. This module makes their
 //! data (`ctx.viewbar`, `ctx.tools`) and reads their `editor:` actions:
 //!
-//! - `mode:object`, `mode:<plugin>:<mode>`: the editing mode;
-//! - `flyout:<mode | snap | shading | shape | light | type>`: a tool's flyout, open or shut;
+//! - `flyout:<snap | shading | shape | light | type>`: a tool's flyout, open or shut;
 //! - `snap`, `grid_snap`: snapping on and off, and grid snapping on;
 //! - `shading:<shaded | lit | fullbright | wireframe>`;
 //! - `tool:<transform | brush | entity>`: an object tool;
@@ -34,31 +33,14 @@ fn entry(label: &str, action: &str, on: bool, icon: Option<&str>) -> Value {
     json!({ "label": label, "action": format!("editor:{action}"), "on": on, "icon": icon })
 }
 
-/// The viewport bar's data: the mode and its choices, snapping, shading.
+/// The viewport bar's data: snapping and shading.
 pub fn viewbar(view: &View) -> Value {
-    let modes: Vec<Value> = std::iter::once(entry(
-        "Object",
-        "mode:object",
-        view.plugin_mode.is_none(),
-        None,
-    ))
-    .chain(
-        plugins::modes(view)
-            .into_iter()
-            .map(|(name, plugin, mode)| {
-                let on = view.plugin_mode.as_ref() == Some(&(plugin.clone(), mode.clone()));
-                entry(&name, &format!("mode:{plugin}:{mode}"), on, None)
-            }),
-    )
-    .collect();
     let shading = SHADINGS
         .iter()
         .find(|s| s.0 == view.shading)
         .map_or("cube", |s| s.3);
     json!({
         "flyout": view.flyout,
-        "mode": plugins::mode_name(view).unwrap_or_else(|| "Object".into()),
-        "modes": modes,
         "snap": view.snap,
         "snaps": [entry("Grid · 0.5 m", "grid_snap", view.snap, Some("grid"))],
         "shading": shading,
@@ -71,20 +53,17 @@ pub fn viewbar(view: &View) -> Value {
     })
 }
 
-/// The tool strips' data: the object tools (outside a plugin mode), and the
-/// chosen tool's options: brush shapes, or what the entity tool places.
+/// The tool strips' data: the object tools, and the chosen tool's options:
+/// brush shapes, or what the entity tool places. A plugin's tools follow in
+/// their own strips; the active tool, whichever it is, decides what the view
+/// does.
 pub fn tools(view: &View, workspace: &mapper::workspace::Workspace) -> Value {
     let tool = |label: &str, icon: &str, name: &str, which: ObjectTool| json!({ "label": label, "icon": icon, "action": format!("editor:tool:{name}"), "on": view.tool == which });
-    let object = view.plugin_mode.is_none();
-    let tools = if object {
-        vec![
-            tool("Transform", "move", "transform", ObjectTool::Transform),
-            tool("Draw brush", "cube", "brush", ObjectTool::Brush),
-            tool("Add entity", "diamond", "entity", ObjectTool::Entity),
-        ]
-    } else {
-        Vec::new()
-    };
+    let tools = vec![
+        tool("Transform", "move", "transform", ObjectTool::Transform),
+        tool("Draw brush", "cube", "brush", ObjectTool::Brush),
+        tool("Add entity", "diamond", "entity", ObjectTool::Entity),
+    ];
     let chosen = match view.tool {
         ObjectTool::Brush => "brush",
         ObjectTool::Entity => "entity",
@@ -136,7 +115,6 @@ pub fn tools(view: &View, workspace: &mapper::workspace::Workspace) -> Value {
         .collect();
     json!({
         "flyout": view.flyout,
-        "object": object,
         "tools": tools,
         "tool": chosen,
         "shapes": shapes,
@@ -151,15 +129,6 @@ pub fn tools(view: &View, workspace: &mapper::workspace::Workspace) -> Value {
 
 /// What one of these places' actions does.
 pub fn action(name: &str) -> Option<Action> {
-    if let Some(mode) = name.strip_prefix("mode:") {
-        return Some(Action::PluginMode(match mode {
-            "object" => None,
-            _ => {
-                let (plugin, mode) = mode.split_once(':')?;
-                Some((plugin.into(), mode.into()))
-            }
-        }));
-    }
     if let Some(flyout) = name.strip_prefix("flyout:") {
         return Some(Action::Flyout(flyout.into()));
     }

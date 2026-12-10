@@ -57,25 +57,23 @@ the plugin. Nothing in it runs Luau until someone uses a button.
 ```json
 "contributes": {
   "toolbar":   [{ "tool": "terrace", "subtools": ["detached"], "fields": ["count", "width"] }],
-  "strips":    [{ "id": "houses", "name": "Houses", "tools": ["terrace", "detached"] }],
+  "strips":    [{ "id": "houses", "name": "Build houses", "tools": ["terrace", "detached"], "pick": true }],
   "inspector": [{ "id": "houses", "title": "Houses", "applies_to": ["building"],
                  "fields": [{ "tool": "detached" }], "tools": ["detached"],
                  "bound": [{ "path": "facade.floors", "label": "Floors", "type": "integer", "min": 1 }] }],
   "world":     [{ "id": "districts", "title": "Districts", "tools": ["fill"] }],
-  "menus":     [{ "menu": "file", "label": "Add a terrace…", "tool": "terrace" }],
-  "modes":     [{ "id": "build", "name": "Build houses", "tools": ["terrace", "detached"] }]
+  "menus":     [{ "menu": "file", "label": "Add a terrace…", "tool": "terrace" }]
 }
 ```
 
 | Key | Result |
 | --- | --- |
 | `toolbar[]` | One button in the tool column per entry. With `subtools` (one level) or `fields` (setting ids of the tool), the button opens a flyout with the tool, its subtools and a control for each field. |
-| `strips[]` | A named strip of buttons of its own in the tool column. |
+| `strips[]` | A named strip of buttons of its own in the tool column. A button runs its tool; in a strip with `"pick": true` it picks its tool as the active tool instead, beside the editor's own (move, brush, add entity). There are no modes: the active tool decides what the view does. A click on the ground runs a picked tool with its first `point` setting there, and a drag runs it with the first at the press and the second `point` setting (if any) at the release; a tool with no `point` setting just runs on a click. Other settings come from the controls. Picking it again, picking another tool, or disabling the plugin puts it down. |
 | `inspector[]`, `world[]` | A titled section in the Inspector or World tab: controls for `fields`, then a button per tool in `tools`. `applies_to` lists entity kinds (Inspector; empty means any selection). |
 | `bound[]` | Inspector only: a control that edits the selected entity itself: `path` (dotted, inside the entity's `kind`, such as `facade.floors`), `label`, `type`, and `min`/`max`/`options`. A text value is kept on Enter or when you leave the field; each change is one undoable edit, checked like any entity write. |
 | `fields[]` | `{ "tool", "param" }`: a control for that setting of the tool (all of its settings if `param` is left out). A boolean toggles, a choice steps through its options, anything else is a text field kept as you type, whenever it is valid (a point is `x, z`). Values last until the editor closes, and every run of the tool, from any button or menu, uses them; settings never set use their defaults. |
 | `menus[]` | An entry in the `file` or `view` menu. |
-| `modes[]` | An edit mode, chosen in the mode menu (beside Object). While it is chosen the core tools are off and the tool column holds the mode's `tools`; choosing Object, or disabling the plugin, ends it. A mode's button picks its tool; then a click on the ground runs it with its first `point` setting there, and a drag runs it with the first at the press and the second `point` setting (if any) at the release. A tool with no `point` setting just runs on a click. Other settings come from the controls. |
 
 A tool whose settings no section or flyout shows runs with its defaults.
 
@@ -102,7 +100,6 @@ return {
   world = function(ctx) ... end,
   assets = function(ctx) ... end,             -- the Assets tab
   menus = { file = function(ctx) return { ui.button{ label = "Add…", action = "run:terrace" } } end },
-  modes = { { id = "build", name = "Build houses" } },
 }
 ```
 
@@ -118,8 +115,7 @@ the houses example does.
 | --- | --- |
 | `run:<tool>` | An action that runs the tool with its settings. |
 | `open:<tool>` | Opens or closes the tool's flyout (`ctx.open`); a `tool`'s children are its flyout. |
-| `pick:<tool>` | Picks a mode's tool (`ctx.active`); a click on the ground then runs it, as for `contributes` modes. |
-| `mode:<id>`, `mode:` | Chooses one of the plugin's modes, or none. |
+| `pick:<tool>` | Picks the tool as the active tool (`ctx.active`); a click on the ground then runs it, as for a `pick` strip. Picking it again puts it down. |
 | `<tool>.<param>` | A bind to a tool setting, kept for the tool's next run. `ctx.setting("<tool>.<param>")` is that setting's usual control. |
 | `entity.<path>` | A bind to a value in the selected entity's `kind`, set as one undoable edit. Give number and text fields `commit = "enter"` so each is one edit. |
 | `world.<path>` | A bind to a world setting (`atmosphere.sun.orbit_deg`). A `slider` or `color` previews while dragged and is kept, as one undoable edit, when let go. Editing one value of a planet's preset keeps the rest. |
@@ -127,10 +123,9 @@ the houses example does.
 | `world:atmosphere:<planet>`, `world:no_atmosphere`, `world:sun` | Add or remove the sky, or add a sun. |
 
 `ctx` holds `plugin`, `params` (every setting's value, by tool),
-`icons` (each tool's icon, by tool), `open`, `active`, `mode` (this plugin's
+`icons` (each tool's icon, by tool), `open`, `active` (this plugin's
 only), `selected`, `world` (the world settings, presets filled in),
-`sunlit`, `flags`, `inspector` and `assets`. In a mode, `toolbar` draws the
-column alone. Tools placed with `place: "assets"` and `contributes.assets`
+`sunlit`, `flags`, `inspector` and `assets`. Tools placed with `place: "assets"` and `contributes.assets`
 sections appear in the Assets tab.
 
 The editor's own panels are scripts of this kind, in

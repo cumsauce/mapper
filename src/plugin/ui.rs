@@ -1,6 +1,6 @@
 //! What a plugin adds to an editor's UI, as data: tools (actions with typed
 //! settings) and where they go (toolbar entries and flyouts, strips,
-//! sections with setting and bound fields, menu entries, modes). Nothing
+//! sections with setting and bound fields, menu entries). Nothing
 //! here knows about maps; the editor draws it and runs the tools. This is the
 //! part meant to move to slopkit once a second editor uses it.
 use serde::{Deserialize, Serialize};
@@ -35,21 +35,6 @@ pub struct Contributes {
     /// Entries in the menus.
     #[serde(default)]
     pub menus: Vec<MenuItem>,
-    /// Edit modes: a choice in the mode menu that swaps the tool column for
-    /// the mode's own tools.
-    #[serde(default)]
-    pub modes: Vec<Mode>,
-}
-
-/// A mode of its own. While it is chosen the core tools (move, brush, add
-/// entity) are off and the tool column holds `tools`; the Inspector keeps
-/// its sections.
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct Mode {
-    pub id: String,
-    pub name: String,
-    pub tools: Vec<String>,
 }
 
 impl Contributes {
@@ -70,7 +55,6 @@ impl Contributes {
                 .chain(&self.assets)
                 .any(|s| s.tools.iter().any(is) || s.fields.iter().any(|f| is(&f.tool)))
             || self.menus.iter().any(|m| is(&m.tool))
-            || self.modes.iter().any(|m| m.tools.iter().any(is))
     }
 }
 
@@ -144,6 +128,10 @@ pub struct Strip {
     pub id: String,
     pub name: String,
     pub tools: Vec<String>,
+    /// Its buttons pick their tool as the active tool, instead of running
+    /// it: a click or drag in the view then runs it there.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pick: bool,
 }
 
 /// A titled group of tool buttons in the Inspector or the World tab.
@@ -467,14 +455,6 @@ pub fn check(all_tools: &[Tool], c: &Contributes) -> Result<(), String> {
             ));
         }
         known("a menu entry", &item.tool)?;
-    }
-    for mode in &c.modes {
-        if !plain_id(&mode.id) || !ids.insert(("mode", &mode.id)) {
-            return Err(format!("mode id `{}` is invalid or repeated", mode.id));
-        }
-        for tool in &mode.tools {
-            known("a mode", tool)?;
-        }
     }
     Ok(())
 }

@@ -14,7 +14,7 @@ export type Children = { [number]: (Element | {Element} | false)? }
 --- What a place's function returns.
 export type Made = Element | {Element} | nil
 --- What a `ui` script returns: a function per place. Annotate it (`local places: UiScript = {...}`) to have it checked.
-export type UiScript = { toolbar: ((ctx: UiCtx) -> Made)?, inspector: ((entity: Entity, ctx: UiCtx) -> Made)?, world: ((ctx: UiCtx) -> Made)?, assets: ((ctx: UiCtx) -> Made)?, menus: { file: ((ctx: UiCtx) -> Made)?, view: ((ctx: UiCtx) -> Made)? }?, modes: {{ id: string, name: string }}? }
+export type UiScript = { toolbar: ((ctx: UiCtx) -> Made)?, inspector: ((entity: Entity, ctx: UiCtx) -> Made)?, world: ((ctx: UiCtx) -> Made)?, assets: ((ctx: UiCtx) -> Made)?, menus: { file: ((ctx: UiCtx) -> Made)?, view: ((ctx: UiCtx) -> Made)? }? }
 --- Air that works for any body. Thickness is optical depth straight up.
 export type Air = {
 	--- Light an upper layer absorbs, as ozone does.
@@ -564,10 +564,8 @@ export type UiCtx = {
 	icons: {[string]: string},
 	--- The tool whose flyout is open.
 	open: string?,
-	--- The mode tool picked.
+	--- The plugin's tool picked as the active tool (`pick:<tool>`).
 	active: string?,
-	--- The plugin's mode, while one is chosen.
-	mode: string?,
 	--- The selected entity.
 	selected: Entity?,
 	--- The map's world settings, with any preset the map has not changed filled in (the air and sun of its planet). `world.<path>` binds set them.

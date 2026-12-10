@@ -8,7 +8,6 @@
 //!   inspector = function(entity, ctx) ... end,
 //!   world = function(ctx) ... end,
 //!   menus = { file = function(ctx) return { ui.button{ ... } } end },
-//!   modes = { { id = "build", name = "Build houses" } },
 //! }
 //! ```
 //!
@@ -18,7 +17,6 @@
 //! a script should keep no state of its own between calls. What it returns
 //! is plain data; the editor draws it and turns its actions into edits.
 use mapper::api::{Luau, Sandbox, Shape, luau, shape};
-use mapper::plugin;
 use mlua::{Function, Lua, LuaSerdeExt, Table, Value, VmState, serde::SerializeOptions};
 use slopkit::element::{self, Element};
 use std::{
@@ -62,7 +60,7 @@ pub const SHAPES: &[Shape] = &[
     ),
     shape(
         "UiScript",
-        "{ toolbar: ((ctx: UiCtx) -> Made)?, inspector: ((entity: Entity, ctx: UiCtx) -> Made)?, world: ((ctx: UiCtx) -> Made)?, assets: ((ctx: UiCtx) -> Made)?, menus: { file: ((ctx: UiCtx) -> Made)?, view: ((ctx: UiCtx) -> Made)? }?, modes: {{ id: string, name: string }}? }",
+        "{ toolbar: ((ctx: UiCtx) -> Made)?, inspector: ((entity: Entity, ctx: UiCtx) -> Made)?, world: ((ctx: UiCtx) -> Made)?, assets: ((ctx: UiCtx) -> Made)?, menus: { file: ((ctx: UiCtx) -> Made)?, view: ((ctx: UiCtx) -> Made)? }? }",
         "What a `ui` script returns: a function per place. Annotate it (`local places: UiScript = {...}`) to have it checked.",
     ),
 ];
@@ -241,29 +239,6 @@ impl UiScript {
         )?;
         let places: Table = lua.load(&self.source).set_name("ui").eval()?;
         Ok((lua, places))
-    }
-
-    /// The modes the script names (`modes = { {id=, name=} }`).
-    pub fn modes(&self) -> Result<Vec<plugin::Mode>, String> {
-        let (lua, places) = self.load().map_err(|e| message(&e))?;
-        let modes: Value = places.get("modes").map_err(|e| message(&e))?;
-        if modes.is_nil() {
-            return Ok(Vec::new());
-        }
-        #[derive(serde::Deserialize)]
-        struct Named {
-            id: String,
-            name: String,
-        }
-        let named: Vec<Named> = lua.from_value(modes).map_err(|e| format!("modes: {e}"))?;
-        Ok(named
-            .into_iter()
-            .map(|m| plugin::Mode {
-                id: m.id,
-                name: m.name,
-                tools: Vec::new(),
-            })
-            .collect())
     }
 
     /// What the script puts in a place; nothing if it has no function there.

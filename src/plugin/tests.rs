@@ -150,7 +150,7 @@ fn every_builtin_tool_runs_with_its_defaults() {
 }
 
 #[test]
-fn modes_menus_and_bound_fields_are_checked() {
+fn pick_strips_menus_and_bound_fields_are_checked() {
     let (library, source) = (Temp::new(), Temp::new());
     std::fs::write(source.0.join("t.luau"), "").unwrap();
     let write = |c: Value| {
@@ -161,13 +161,12 @@ fn modes_menus_and_bound_fields_are_checked() {
         std::fs::write(source.0.join(MANIFEST), manifest.to_string()).unwrap();
         install(&library.0, &source.0)
     };
-    assert!(write(json!({"modes": [{"id": "m", "name": "M", "tools": ["t"]}]})).is_ok());
-    assert!(write(json!({"modes": [{"id": "m", "name": "M", "tools": ["x"]}]})).is_err());
-    assert!(
-        write(json!({"modes": [{"id": "m", "name": "M", "tools": []},
-                                   {"id": "m", "name": "N", "tools": []}]}))
-        .is_err()
-    );
+    let strip =
+        |tool: &str| json!({"strips": [{"id": "s", "name": "S", "tools": [tool], "pick": true}]});
+    assert!(write(strip("t")).is_ok());
+    assert!(write(strip("x")).is_err());
+    // Modes are gone: the active tool decides what a click in the view does.
+    assert!(write(json!({"modes": [{"id": "m", "name": "M", "tools": ["t"]}]})).is_err());
     assert!(write(json!({"menus": [{"menu": "view", "label": "L", "tool": "t"}]})).is_ok());
     assert!(write(json!({"toolbar": [{"tool": "t", "fields": ["n"]}]})).is_ok());
     assert!(write(json!({"toolbar": [{"tool": "t", "fields": ["zz"]}]})).is_err());

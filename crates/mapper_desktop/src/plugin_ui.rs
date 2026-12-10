@@ -1,5 +1,5 @@
 //! Plugin tools in the editor's chrome, as the editor's view state sees
-//! them: the enabled plugins, the settings set for their tools, their modes
+//! them: the enabled plugins, the settings set for their tools
 //! and menu entries. What they draw is described UI (`plugin_view.rs`); the
 //! map's side (running tools, bound edits) is `plugins.rs`.
 use super::*;
@@ -76,25 +76,4 @@ pub fn set(view: &mut View, plugin: &str, tool: &str, param: &str, value: serde_
         .or_default()
         .insert(param.to_owned(), value);
     view.ui_generation = None;
-}
-
-/// The modes plugins add: label, plugin, mode.
-pub fn modes(view: &View) -> Vec<(String, String, String)> {
-    view.plugin_tools
-        .iter()
-        .flat_map(|e| {
-            e.at.modes
-                .iter()
-                .map(move |m| (m.name.clone(), e.plugin.clone(), m.id.clone()))
-        })
-        .collect()
-}
-
-/// The name of the chosen plugin mode.
-pub fn mode_name(view: &View) -> Option<String> {
-    let (plugin, mode) = view.plugin_mode.as_ref()?;
-    modes(view)
-        .into_iter()
-        .find(|m| &m.1 == plugin && &m.2 == mode)
-        .map(|m| m.0)
 }

@@ -6,7 +6,13 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
 
 ## Current checkpoint
 
-- Standalone Object mode has Transform, Draw Brush, and Add Entity. Mapper
+- Modes are gone (Dec 2026): the viewport bar sits at the top right with
+  Snap and Shading tool flyouts, and the tool column always holds the move,
+  brush and entity tools, then each plugin's strips. A plugin strip with
+  `"pick": true` (or a `pick:<tool>` action) makes its tool the active tool.
+
+- The editor has Transform, Draw Brush, and Add Entity tools, with no modes:
+  the active tool (a plugin's picked tool too) decides what the view does. Mapper
   supports shared editing through Iroh, Automerge snapshots, direct and
   suggested edits, participant presence, and Bevy BSN export.
 - The sibling Modeler workspace supplies `scene_queries`, `scene_solids`,
@@ -28,18 +34,18 @@ only where it changes; buttons and fields report `ElementEvent`s.
 
 Step 2 is done: Luau describes the same trees with `ui.<kind>{...}` (slopkit
 `lua` feature), and a plugin's optional `ui` script returns a function per
-place (toolbar, inspector, world, menus, modes; see the plugins guide). A
+place (toolbar, inspector, world, menus; see the plugins guide). A
 plugin without one has its `contributes` turned into the same elements
-(`desktop/plugin_view.rs`), so the toolbar, flyouts, strips, modes and the
+(`desktop/plugin_view.rs`), so the toolbar, flyouts, strips (pick strips too) and the
 Inspector and World sections all draw through one path, with actions
-`run:`/`open:`/`pick:`/`mode:` and binds `<tool>.<param>`/`entity.<path>`.
+`run:`/`open:`/`pick:` and binds `<tool>.<param>`/`entity.<path>`.
 Tools have icons (`icon`: an editor icon name or a plugin image). The houses
 example is ported to `ui.luau`. Checked by unit tests (each place of the
 houses script, script errors and the time limit in place, contributes and an
 equivalent script giving the same tree) and, in the installed app on a
 scratch courtyard project, the toolbar strips with tool icons and the
 built-in Town flyout. Not yet checked by hand: the houses flyout, Inspector
-section and mode in the window. A choice still steps on click (no
+section and picked tools in the window. A choice still steps on click (no
 dropdown).
 
 Step 3 (December 9): the World tab is a built-in Luau `ui` script
@@ -126,10 +132,9 @@ the values and their parsing are unit-tested), then run
 `scripts/install-macos.sh`. The Bevy parts of this (flyouts, strips, section
 fields) were laid out from a mock, and `../modeler/design/mapper` has no
 flyout or strip yet: update the design to match. Also built on top, not yet seen in a window: toolbar flyout `fields`, Inspector
-`bound` fields (edit the selected entity), `view` menu entries, plugin edit
-`modes` (a tool set; no viewport input), the Run section (Update, Detach,
+`bound` fields (edit the selected entity), `view` menu entries, the Run section (Update, Detach,
 Remove) in `src/desktop/runs.rs`, and the built-in `city` plugin in the same
-registry (Town and Fill all blocks tools, icon, listed as built in). Since then: mode tools run on a
+registry (Town and Fill all blocks tools, icon, listed as built in). Since then: picked plugin tools run on a
 viewport click or drag, setting text fields keep values as you type (bound ones
 on Enter or leaving the field), selecting an object a run made shows its Run
 section, and `list_plugins` lists built-in plugins (`builtin: true`). None of

@@ -159,14 +159,13 @@ struct View {
     plugin_tools: Vec<plugins::Entry>,
     /// The plugin toolbar button whose subtools are showing.
     plugin_flyout: Option<(String, String)>,
-    /// The editor's own tool whose flyout is open (`mode`, `snap`, `shading`, `shape`, `light`,
-    /// `type`); any other action closes it.
+    /// The editor's own tool whose flyout is open (`snap`, `shading`,
+    /// `shape`, `light`, `type`); any other action closes it.
     flyout: Option<String>,
-    /// The plugin mode chosen, if any.
-    plugin_mode: Option<(String, String)>,
-    /// The tool of the plugin mode used in the viewport.
+    /// The plugin tool picked as the active tool (plugin, tool), while
+    /// `tool` is [`ObjectTool::Plugin`].
     plugin_active: Option<(String, String)>,
-    /// Where a press in a plugin mode began.
+    /// Where a press with a picked plugin tool began.
     plugin_press: Option<Vec3>,
     /// Settings people changed in plugin sections, by (plugin, tool).
     plugin_args:
@@ -301,9 +300,7 @@ enum Action {
     PluginFlyout(String, String),
     /// Set a value of an entity's kind from a plugin section: entity, path, value.
     PluginBind(String, String, serde_json::Value),
-    /// Choose a plugin's edit mode (plugin, mode), or the core tools.
-    PluginMode(Option<(String, String)>),
-    /// Pick a tool of the plugin mode to use in the viewport.
+    /// Pick a plugin's tool as the active tool, used in the viewport.
     PluginPick(String, String),
     /// A button of the Inspector's Run section.
     Run(runs::Op),

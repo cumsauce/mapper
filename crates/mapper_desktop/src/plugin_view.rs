@@ -28,7 +28,6 @@ pub struct PluginRoot(pub(super) String);
 
 /// The editor's action for an element's action string.
 pub fn action_of(plugin: &str, action: &str) -> Result<Action, String> {
-    let owned = |s: &str| (plugin.to_owned(), s.to_owned());
     match action.split_once(':') {
         Some(("toggle", flag)) => Ok(Action::UiFlag(plugin.into(), flag.into())),
         Some(("editor", name)) => super::editor_ui::action(name),
@@ -43,10 +42,8 @@ pub fn action_of(plugin: &str, action: &str) -> Result<Action, String> {
         Some(("run", tool)) => Ok(Action::Plugin(plugin.into(), tool.into())),
         Some(("open", tool)) => Ok(Action::PluginFlyout(plugin.into(), tool.into())),
         Some(("pick", tool)) => Ok(Action::PluginPick(plugin.into(), tool.into())),
-        Some(("mode", "")) => Ok(Action::PluginMode(None)),
-        Some(("mode", mode)) => Ok(Action::PluginMode(Some(owned(mode)))),
         _ => Err(format!(
-            "`{action}` is not an action (run:, open:, pick:, mode:, toggle:, world:, editor:)"
+            "`{action}` is not an action (run:, open:, pick:, toggle:, world:, editor:)"
         )),
     }
 }
@@ -79,11 +76,10 @@ pub const CTX: &[mapper::api::Luau] = &[
         "Each tool's icon name, by tool.",
     ),
     mapper::api::luau("UiCtx.open", "string?", "The tool whose flyout is open."),
-    mapper::api::luau("UiCtx.active", "string?", "The mode tool picked."),
     mapper::api::luau(
-        "UiCtx.mode",
+        "UiCtx.active",
         "string?",
-        "The plugin's mode, while one is chosen.",
+        "The plugin's tool picked as the active tool (`pick:<tool>`).",
     ),
     mapper::api::luau("UiCtx.selected", "Entity?", "The selected entity."),
     mapper::api::luau(
@@ -194,7 +190,6 @@ pub fn context(
         "icons": icons,
         "open": ours(&view.plugin_flyout),
         "active": ours(&view.plugin_active),
-        "mode": ours(&view.plugin_mode),
         "selected": selected,
         "world": facts.world,
         "sunlit": facts.sunlit,
@@ -437,53 +432,13 @@ pub fn flyout(
 }
 
 /// The tool column from `contributes`: the toolbar's buttons and flyouts and
-/// the named strips, or in one of the plugin's modes, its tools to pick.
+/// the named strips, and a hint for the plugin's tool picked as the active
+/// tool.
 fn toolbar_of(view: &View, entry: &Entry) -> Vec<Element> {
     let open =
         |id: &str| view.plugin_flyout.as_ref() == Some(&(entry.plugin.clone(), id.to_owned()));
-    if let Some((plugin, mode)) = &view.plugin_mode {
-        let Some(mode) = entry
-            .at
-            .modes
-            .iter()
-            .find(|m| plugin == &entry.plugin && &m.id == mode)
-        else {
-            return Vec::new();
-        };
-        let active =
-            |id: &str| view.plugin_active.as_ref() == Some(&(plugin.clone(), id.to_owned()));
-        let strip = Element::of(props::Strip {
-            label: Some(mode.name.clone()),
-        })
-        .children(
-            mode.tools
-                .iter()
-                .filter_map(|id| entry.tool(id))
-                .map(|t| tool_button(entry, t, format!("pick:{}", t.id), active(&t.id))),
-        );
-        let mut all = vec![strip];
-        if let Some(tool) = view
-            .plugin_active
-            .as_ref()
-            .filter(|(p, _)| p == plugin)
-            .and_then(|(_, id)| entry.tool(id))
-        {
-            let points = tool
-                .params
-                .iter()
-                .filter(|p| p.kind == plugin::ParamKind::Point)
-                .count();
-            let hint = match points {
-                0 => "Click in the view to run it",
-                1 => "Click where it goes",
-                _ => "Click, or drag from start to end",
-            };
-            all.push(Element::of(props::Hint {
-                text: format!("{}: {hint}", tool.name),
-            }));
-        }
-        return all;
-    }
+    let active =
+        |id: &str| view.plugin_active.as_ref() == Some(&(entry.plugin.clone(), id.to_owned()));
     let mut all = Vec::new();
     let buttons: Vec<Element> = entry
         .at
@@ -506,11 +461,20 @@ fn toolbar_of(view: &View, entry: &Entry) -> Vec<Element> {
         all.push(Element::of(props::Strip { label: None }).children(buttons));
     }
     for strip in &entry.at.strips {
+        // A pick strip's buttons make their tool the active one.
+        let verb = if strip.pick { "pick" } else { "run" };
         let tools: Vec<_> = strip
             .tools
             .iter()
             .filter_map(|id| entry.tool(id))
-            .map(|t| tool_button(entry, t, format!("run:{}", t.id), false))
+            .map(|t| {
+                tool_button(
+                    entry,
+                    t,
+                    format!("{verb}:{}", t.id),
+                    strip.pick && active(&t.id),
+                )
+            })
             .collect();
         if !tools.is_empty() {
             all.push(
@@ -520,6 +484,26 @@ fn toolbar_of(view: &View, entry: &Entry) -> Vec<Element> {
                 .children(tools),
             );
         }
+    }
+    if let Some(tool) = view
+        .plugin_active
+        .as_ref()
+        .filter(|(p, _)| p == &entry.plugin)
+        .and_then(|(_, id)| entry.tool(id))
+    {
+        let points = tool
+            .params
+            .iter()
+            .filter(|p| p.kind == plugin::ParamKind::Point)
+            .count();
+        let hint = match points {
+            0 => "Click in the view to run it",
+            1 => "Click where it goes",
+            _ => "Click, or drag from start to end",
+        };
+        all.push(Element::of(props::Hint {
+            text: format!("{}: {hint}", tool.name),
+        }));
     }
     all
 }

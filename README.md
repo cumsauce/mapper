@@ -2,7 +2,7 @@
 
 Mapper is a standalone desktop level editor with a shared Automerge document, native Bevy viewport, and stdio MCP tools. Maps use meters and a Y-up coordinate system. Bevy BSN export works independently of Rampup.
 
-## Object mode
+## Building
 
 Build Mapper with the Modeler checkout beside it as `../modeler`. Mapper also needs `../slopkit`, the shared UI component kit (tokens, text, icons and controls on Bevy's headless widgets; no Feathers). The built Mapper app does not require Modeler to be running. Mapper uses the same Manifold C++ kernel for closed-solid measurements. To build offline with a matching prebuilt static Manifold installation, set `MANIFOLD_CSG_LIB_DIR` to its library directory and `MANIFOLD_CSG_LIB_KIND=static`.
 

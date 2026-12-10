@@ -40,7 +40,7 @@ pub fn enabled(workspace: &mapper::workspace::Workspace) -> Vec<Entry> {
 }
 
 /// A plugin as the editor draws it. With a `ui` script, the script places
-/// everything and names its modes; `contributes` is not used.
+/// everything; `contributes` is not used.
 fn entry(
     manifest: &plugin::Manifest,
     library: Option<&Path>,
@@ -51,10 +51,7 @@ fn entry(
         .flatten()
         .map(|(source, modules)| UiScript { source, modules });
     let at = match &ui {
-        Some(script) => plugin::Contributes {
-            modes: script.modes().unwrap_or_default(),
-            ..Default::default()
-        },
+        Some(_) => plugin::Contributes::default(),
         None => manifest.placements(),
     };
     let icons = manifest

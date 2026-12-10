@@ -18,7 +18,7 @@ Every field of a plugin's manifest. Types are written as Luau types: `{T}` is a 
 | `ops`? | `{OpDecl}` | Shaping ops this plugin adds, run with `shape_map` like core ones. |
 | `reports`? | `{ReportDecl}` | Read-only reports on the map in this plugin's terms, run with `plugin_report`. |
 | `tools`? | `{Tool}` |  |
-| `ui`? | `string?` | A `.luau` file returning the plugin's UI instead: a function per place (toolbar, inspector, world, menus, modes) that returns described UI (see the plugins guide). It runs only in the editor window, when the editor redraws. |
+| `ui`? | `string?` | A `.luau` file returning the plugin's UI instead: a function per place (toolbar, inspector, world, menus) that returns described UI (see the plugins guide). It runs only in the editor window, when the editor redraws. |
 | `version` | `string` |  |
 
 ## `Bound`
@@ -43,7 +43,6 @@ Where a plugin puts its tools in the editor. Each entry names tools of the manif
 | `assets`? | `{Section}` | Sections of the Assets tab. |
 | `inspector`? | `{Section}` | Sections of the Inspector, for selections of some kinds. |
 | `menus`? | `{MenuItem}` | Entries in the menus. |
-| `modes`? | `{Mode}` | Edit modes: a choice in the mode menu that swaps the tool column for the mode's own tools. |
 | `strips`? | `{Strip}` | Named groups of tools, each its own strip in the tool column. |
 | `toolbar`? | `{ToolbarEntry}` | Buttons in the tool column. |
 | `world`? | `{Section}` | Sections of the World tab. |
@@ -111,16 +110,6 @@ An entry in a menu that runs a tool.
 | `menu` | `string` | `file` or `view`. |
 | `tool` | `string` |  |
 
-## `Mode`
-
-A mode of its own. While it is chosen the core tools (move, brush, add entity) are off and the tool column holds `tools`; the Inspector keeps its sections.
-
-| Field | Type | |
-| --- | --- | --- |
-| `id` | `string` |  |
-| `name` | `string` |  |
-| `tools` | `{string}` |  |
-
 ## `OpDecl`
 
 A shaping op written in Luau: `{"op": id, ...args}` runs `script`, which returns `function(args)` and edits the map through `map`.
@@ -183,6 +172,7 @@ A titled group of tool buttons in the Inspector or the World tab.
 | --- | --- | --- |
 | `id` | `string` |  |
 | `name` | `string` |  |
+| `pick`? | `boolean` | Its buttons pick their tool as the active tool, instead of running it: a click or drag in the view then runs it there. |
 | `tools` | `{string}` |  |
 
 ## `Tool`

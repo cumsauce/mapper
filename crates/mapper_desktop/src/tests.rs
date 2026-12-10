@@ -818,10 +818,9 @@ fn a_failing_script_shows_its_error_in_place() {
 }
 
 #[test]
-fn a_script_names_menus_modes_and_inspector_sections() {
+fn a_script_names_menus_and_inspector_sections() {
     let entry = scripted(
         r#"return {
-             modes = { { id = "build", name = "Build towns" } },
              menus = { file = function(ctx)
                return { ui.button{ label = "Add a town…", action = "run:town" } } end },
              inspector = function(entity, ctx)
@@ -829,12 +828,6 @@ fn a_script_names_menus_modes_and_inspector_sections() {
                return ui.section{ title = "Town",
                  ui.number{ label = "Size", bind = "entity.size", value = 3, commit = "enter" } }
              end }"#,
-    );
-    let script = entry.ui.as_ref().expect("a script");
-    let modes = script.modes().expect("modes");
-    assert_eq!(
-        (modes[0].id.as_str(), modes[0].name.as_str()),
-        ("build", "Build towns")
     );
     let view = View {
         plugin_tools: vec![entry.clone()],
@@ -875,14 +868,8 @@ fn element_actions_are_editor_actions() {
         matches!(action_of("city", "open:town"), Ok(Action::PluginFlyout(_, t)) if t == "town")
     );
     assert!(matches!(action_of("city", "pick:town"), Ok(Action::PluginPick(_, t)) if t == "town"));
-    assert!(matches!(
-        action_of("city", "mode:"),
-        Ok(Action::PluginMode(None))
-    ));
-    assert!(matches!(
-        action_of("city", "mode:build"),
-        Ok(Action::PluginMode(Some((p, m)))) if p == "city" && m == "build"
-    ));
+    // There are no modes: the active tool decides what the view does.
+    assert!(action_of("city", "mode:build").is_err());
     assert!(action_of("city", "town").is_err());
 }
 
@@ -972,14 +959,14 @@ fn the_houses_example_describes_every_place() {
     let kinds: Vec<_> = flyout.children.iter().map(|c| c.kind.as_str()).collect();
     assert_eq!(kinds, ["button", "number", "number", "button"]);
     assert_eq!(flyout.children[1].props["bind"], "terrace.count");
+    // A picked house tool is lit beside the others, with a hint.
     let building = toolbar(&View {
-        plugin_mode: Some(("houses".into(), "build".into())),
         plugin_active: Some(("houses".into(), "detached".into())),
         ..default()
     });
-    assert_eq!(building[0].children[1].props["action"], "pick:detached");
-    assert_eq!(building[0].children[1].props["on"], true);
-    assert_eq!(building[1].kind, "hint");
+    assert_eq!(building[1].children[1].props["action"], "pick:detached");
+    assert_eq!(building[1].children[1].props["on"], true);
+    assert_eq!(building[2].kind, "hint");
     let marker = MapEntity::new(
         "m",
         "m",
@@ -1000,20 +987,6 @@ fn the_houses_example_describes_every_place() {
     );
     assert!(inspector.is_empty(), "only buildings: {inspector:?}");
     assert_eq!(header_ui::menu_items(&view, "file")[0].0, "Add a terrace…");
-    assert_eq!(
-        plugin_ui::modes(&View {
-            plugin_tools: vec![plugin_ui::Entry {
-                at: mapper::plugin::Contributes {
-                    modes: entry.ui.as_ref().expect("ui").modes().expect("modes"),
-                    ..Default::default()
-                },
-                ..entry.clone()
-            }],
-            ..default()
-        })[0]
-            .0,
-        "Build houses"
-    );
 }
 
 #[test]
@@ -1068,7 +1041,6 @@ end }}"#,
     let view = View {
         plugin_flyout: key(),
         plugin_active: key(),
-        plugin_mode: key(),
         ..default()
     };
     let marker = MapEntity::new(

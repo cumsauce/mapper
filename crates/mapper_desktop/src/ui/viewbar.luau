@@ -1,5 +1,6 @@
--- The bar over the viewport: the editing mode, snapping and shading. Each
--- is a tool whose flyout, under it (the bar is a row), holds its choices.
+-- The bar at the viewport's top right: snapping and shading. Each is a tool
+-- whose flyout, under it (the bar is a row), holds its choices. There are no
+-- modes: the active tool decides what the view does.
 -- Values come from `ctx.viewbar` (crates/mapper_desktop/src/tools_ui.rs),
 -- redrawn in place when they change; the bar's frame is drawn by Rust.
 
@@ -15,7 +16,6 @@ local function entries(list): { Element }
 end
 
 -- A tool of the bar named `name`, with `choices` in its flyout while open.
--- With no icon it shows its label.
 local function tool(v, name: string, icon: string, label: string, on: boolean, title: string, choices): Element
   local flyout = {}
   if v.flyout == name then
@@ -37,8 +37,6 @@ return function(ctx: UiCtx): Made
     table.insert(snaps, e)
   end
   return {
-    tool(v, "mode", "", v.mode, false, "Mode", entries(v.modes)),
-    ui.divider { vertical = true },
     tool(v, "snap", "magnet", "Snap", v.snap, "Snap to", snaps),
     ui.divider { vertical = true },
     tool(v, "shading", v.shading, "Shading", false, "Shading", entries(v.shadings)),

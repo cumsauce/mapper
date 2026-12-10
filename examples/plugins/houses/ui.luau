@@ -1,6 +1,6 @@
 -- Where the houses tools appear in the editor. Each function returns
 -- described UI (`ui.*`); the editor calls it when it redraws. Actions are
--- `run:<tool>`, `open:<tool>` (a flyout), `pick:<tool>` (a mode's tool);
+-- `run:<tool>`, `open:<tool>` (a flyout), `pick:<tool>` (the active tool);
 -- binds are `<tool>.<param>` (a setting) or `entity.<path>` (the selection).
 -- Types: types/ui.d.luau (`UiScript`, `UiCtx`, the element props).
 
@@ -13,18 +13,10 @@ local terrace = { id = "terrace", name = "Terrace" }
 local detached = { id = "detached", name = "Detached house" }
 
 local places: UiScript = {
-  modes = { { id = "build", name = "Build houses" } },
-
   toolbar = function(ctx)
-    if ctx.mode == "build" then
-      local active = ctx.active and (ctx.active == "terrace" and "Terrace" or "Detached house")
-      return {
-        ui.strip{ label = "Build houses",
-          button(terrace, ctx, "pick:"), button(detached, ctx, "pick:") },
-        active and ui.hint{ text = active .. ": click where it goes" } or nil,
-      }
-    end
     local open = ctx.open == "terrace"
+    -- A picked house tool is the active tool: a click in the view builds there.
+    local active = ctx.active and (ctx.active == "terrace" and "Terrace" or "Detached house")
     return {
       ui.strip{
         ui.tool{ icon = ctx.icons.terrace, label = "Terrace", action = "open:terrace",
@@ -35,7 +27,9 @@ local places: UiScript = {
             ctx.setting("terrace.width"),
             ui.button{ label = "Run", action = "run:terrace" } } },
       },
-      ui.strip{ label = "Houses", button(terrace, ctx), button(detached, ctx) },
+      ui.strip{ label = "Build houses",
+        button(terrace, ctx, "pick:"), button(detached, ctx, "pick:") },
+      active and ui.hint{ text = active .. ": click where it goes" } or nil,
     }
   end,
 

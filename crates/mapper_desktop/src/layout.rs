@@ -24,9 +24,11 @@ pub(super) fn rebuild_ui(
     }
     view.ui_generation = Some(workspace.generation);
     view.plugin_tools = plugins::enabled(&workspace);
-    // A mode whose plugin is gone (disabled, or another project) ends.
-    if view.plugin_mode.is_some() && plugins::mode_name(&view).is_none() {
-        view.plugin_mode = None;
+    // A picked tool whose plugin is gone (disabled, or another project) is
+    // put down.
+    if let Some((plugin, _)) = &view.plugin_active
+        && !view.plugin_tools.iter().any(|e| &e.plugin == plugin)
+    {
         view.plugin_active = None;
         view.tool = ObjectTool::Transform;
     }
@@ -163,8 +165,9 @@ fn workbench(root: &mut ChildSpawnerCommands, theme: &Theme, view: &View) {
             ))
             .with_children(|viewport| {
                 viewport.spawn((
+                    // At the top right, clear of the tool column.
                     ds::viewport_group(Node {
-                        align_self: AlignSelf::Center,
+                        align_self: AlignSelf::End,
                         padding: UiRect::all(px(3)),
                         ..default()
                     }),

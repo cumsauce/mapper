@@ -27,13 +27,11 @@ end
 return function(ctx: UiCtx): Made
   local t = ctx.tools
   local out: { Element } = {}
-  if t.object then
-    local tools = {}
-    for _, tool in t.tools do
-      table.insert(tools, ui.tool { icon = tool.icon, label = tool.label, action = tool.action, on = tool.on })
-    end
-    table.insert(out, ui.strip(tools))
+  local tools = {}
+  for _, tool in t.tools do
+    table.insert(tools, ui.tool { icon = tool.icon, label = tool.label, action = tool.action, on = tool.on })
   end
+  table.insert(out, ui.strip(tools))
   if t.tool == "brush" then
     table.insert(out, ui.strip { label = "Shape", choices(t, "shape", "cube", "Shape", true, t.shapes) })
   elseif t.tool == "entity" then

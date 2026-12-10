@@ -38,7 +38,7 @@ pub struct Manifest {
     #[serde(default, skip_serializing_if = "Contributes::is_empty")]
     pub contributes: Contributes,
     /// A `.luau` file returning the plugin's UI instead: a function per
-    /// place (toolbar, inspector, world, menus, modes) that returns
+    /// place (toolbar, inspector, world, menus) that returns
     /// described UI (see the plugins guide). It runs only in the editor
     /// window, when the editor redraws.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -819,7 +819,7 @@ pub mod ui;
 
 use ui::plain_id;
 pub use ui::{
-    Bound, Contributes, FieldRef, MenuItem, Mode, Param, ParamKind, Place, Section, Strip, Tool,
+    Bound, Contributes, FieldRef, MenuItem, Param, ParamKind, Place, Section, Strip, Tool,
     ToolbarEntry,
 };
 
