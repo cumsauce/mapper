@@ -23,11 +23,15 @@ pub(super) fn plugin_op_schema(op: &mapper::plugin::PluginOp) -> Value {
     Value::Object(schema)
 }
 
-/// `shape_map.ops`: the core ops and the built-in plugins' ops.
+/// `shape_map.ops`: the core ops and the ops of the plugins in use.
 pub(super) fn op_list_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
     let core = generator.subschema_for::<mapper::shaping::ShapeOp>();
     let mut any = vec![serde_json::to_value(core).unwrap_or_default()];
-    any.extend(mapper::generate::builtin_ops().iter().map(plugin_op_schema));
+    any.extend(
+        mapper::plugin::registry::active()
+            .ops()
+            .map(plugin_op_schema),
+    );
     let schema = json!({"type": "array", "items": {"anyOf": any}});
     schema.try_into().unwrap_or_default()
 }
@@ -111,13 +115,14 @@ pub(super) fn describe_operation(kind: Option<&str>) -> Result<Value, String> {
         "marker",
         "instance",
     ];
-    let plugin_kinds = mapper::generate::builtin_kinds();
+    let active = mapper::plugin::registry::active();
+    let plugin_kinds = active.kinds();
     let entity_kinds: Vec<&str> = core_kinds
         .iter()
         .copied()
-        .chain(plugin_kinds.iter().map(|(kind, _)| *kind))
+        .chain(plugin_kinds.iter().map(|(kind, _)| kind.as_str()))
         .collect();
-    let plugin_ops = mapper::generate::builtin_ops();
+    let plugin_ops: Vec<_> = active.ops().cloned().collect();
     if let Some(topic) = kind.and_then(|k| k.strip_prefix("topic:")) {
         let (_, text) = TOPICS
             .iter()
@@ -152,7 +157,7 @@ pub(super) fn describe_operation(kind: Option<&str>) -> Result<Value, String> {
             "command_schema": schemars::schema_for!(Command),
         }));
     }
-    if let Some(&(_, plugin)) = plugin_kinds.iter().find(|(k, _)| *k == kind) {
+    if let Some((_, plugin)) = plugin_kinds.iter().find(|(k, _)| k == kind) {
         return Ok(describe_plugin_kind(kind, plugin, plugin_op));
     }
     let (entity_kind, description) = match kind {

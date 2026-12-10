@@ -16,7 +16,7 @@ they call for heavy loops is generic and lives in `src/geom/`.
   city kinds used, so old maps keep loading.
 - `kind_docs.<kind>` is `{about, schema, example, solid, far}`. `about`, `schema`
   and `example` are what `describe_op` says about the kind (its
-  `entity_kinds` list includes the built-in plugins' kinds). `schema` is a
+  `entity_kinds` list includes the kinds of the plugins in use). `schema` is a
   JSON Schema object for the fields, in the subset `src/plugin/schema.rs`
   checks (`type`, `properties`, `required`, `additionalProperties`,
   `propertyNames`, `items`, `minItems`, `maxItems`, `enum`, `minimum`,
@@ -90,12 +90,12 @@ the network.
 
 A plugin declares shaping ops in `plugin.json` (`ops: [{id, script, about,
 params_schema}]`). `ShapeOp` reads any `op` the core does not know as
-`ShapeOp::Custom {op, args}`; applying it finds the op in the built-in plugins,
-then in the plugins the project enables, checks `args` against
+`ShapeOp::Custom {op, args}`; applying it finds the op among the plugins the
+project uses (preinstalled ones first), checks `args` against
 `params_schema`, and runs the script (which returns `function(args)`) in the
 script sandbox with `map`, the op's `seed` and the natives below. What it
 changes through `map` becomes the op's edit. `describe_op` and the
-`shape_map` schema list the built-in plugins' ops from their declarations.
+`shape_map` schema list the ops of the plugins in use from their declarations.
 
 The city ops live in `builtin/city/ops/` (`road`, `road_junction`,
 `road_interchange`, `road_route`, `road_conform`, `city_fill`, `river`,

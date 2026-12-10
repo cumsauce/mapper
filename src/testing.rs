@@ -195,32 +195,28 @@ pub fn read_folder(dir: &std::path::Path) -> Vec<(String, String)> {
 mod tests {
     use super::*;
 
-    /// Every built-in plugin's `tests/` pass. `MAPPER_TEST=text` runs only
+    /// Every preinstalled plugin's `tests/` pass. `MAPPER_TEST=text` runs only
     /// the tests whose `file/name` contains it.
     #[test]
-    fn builtin_plugin_tests_pass() {
+    fn preinstalled_plugin_tests_pass() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("builtin");
         let only = std::env::var("MAPPER_TEST").ok();
         let mut ran = 0;
         let mut failed = Vec::new();
-        let mut seen = std::collections::BTreeSet::new();
-        for report in crate::generate::builtin_reports() {
-            if !seen.insert(report.plugin.clone()) {
-                continue;
-            }
-            let tests = root.join(&report.plugin).join("tests");
+        for plugin in crate::plugin::registry::preinstalled() {
+            let tests = root.join(plugin.id()).join("tests");
             let files = read_folder(&tests);
             if files.is_empty() {
                 continue;
             }
-            let modules = with_helpers(&report.modules, &tests);
+            let modules = with_helpers(&plugin.modules(), &tests);
             let outcome = run(&files, &modules, only.as_deref());
             ran += outcome.ran;
             failed.extend(
                 outcome
                     .failed
                     .iter()
-                    .map(|f| format!("{}: {f}", report.plugin)),
+                    .map(|f| format!("{}: {f}", plugin.id())),
             );
         }
         assert!(

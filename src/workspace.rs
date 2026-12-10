@@ -182,6 +182,7 @@ impl Workspace {
         self.saved_heads = self.collab.heads();
         self.editor = editor;
         self.path = path;
+        crate::plugin::registry::activate(self.root().ok());
         self.document_id += 1;
         self.generation += 1;
         self.latest_activity = None;
@@ -231,6 +232,7 @@ impl Workspace {
         result?;
         self.saved_heads = self.collab.heads();
         self.path = Some(path);
+        crate::plugin::registry::activate(self.root().ok());
         self.saved_revision = self.editor.project.revision;
         self.generation += 1;
         Ok(())

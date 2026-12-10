@@ -174,9 +174,11 @@ impl Server {
         }))
     }
 
-    /// Installed plugins with their tools and parameters, and which ones this
-    /// map's project has enabled, then the built-in plugins (every project has
-    /// them; `builtin: true`). Run a tool with the `plugin` op of shape_map.
+    /// Every plugin with its tools and parameters, and whether this map's
+    /// project uses it. Preinstalled plugins (`preinstalled: true`) ship with
+    /// Mapper and are on unless the project turns them off; installed ones
+    /// are off unless it turns them on. Run a tool with the `plugin` op of
+    /// shape_map.
     #[tool]
     fn list_plugins(
         &self,
@@ -189,28 +191,45 @@ impl Server {
             .map(|folder| mapper::plugin::project(&folder))
             .transpose()
             .map_err(problem)?;
-        let enabled = project
+        let settings = project
             .as_ref()
-            .map(|(_, settings)| settings.plugins.clone())
+            .map(|(_, settings)| settings.clone())
             .unwrap_or_default();
-        let missing: Vec<_> = enabled
+        let missing: Vec<_> = settings
+            .plugins
             .iter()
-            .filter(|id| !installed.contains_key(*id))
+            .filter(|id| {
+                !installed.contains_key(*id)
+                    && mapper::plugin::registry::preinstalled_plugin(id).is_none()
+            })
+            .collect();
+        let preinstalled = mapper::plugin::registry::preinstalled()
+            .iter()
+            .filter(|p| !installed.contains_key(p.id()))
+            .map(|p| (&p.manifest, true));
+        let plugins: Vec<_> = preinstalled
+            .chain(installed.values().map(|m| {
+                let shipped = mapper::plugin::registry::preinstalled_plugin(&m.id).is_some();
+                (m, shipped)
+            }))
+            .map(|(manifest, shipped)| {
+                json!({
+                    "enabled": mapper::plugin::is_enabled(&settings, &manifest.id),
+                    "preinstalled": shipped,
+                    "plugin": manifest,
+                })
+            })
             .collect();
         Ok(CallToolResult::structured(json!({
             "project": project.map(|(root, settings)| json!({"folder": root, "name": settings.name})),
-            "plugins": installed.values().map(|manifest| json!({
-                "enabled": enabled.contains(&manifest.id), "plugin": manifest,
-            })).chain(mapper::generate::builtin_plugins().iter().map(|b| json!({
-                "enabled": true, "builtin": true, "plugin": b.manifest,
-            }))).collect::<Vec<_>>(),
+            "plugins": plugins,
             "enabled_but_not_installed": missing,
             "problems": problems,
         })))
     }
 
     /// Install a plugin (folder or zip) for this user, remove one, or enable or disable
-    /// one for this map's project. Installing replaces an earlier copy, so
+    /// one for this map's project (preinstalled ones too; they cannot be removed). Installing replaces an earlier copy, so
     /// install again after editing a plugin.
     #[tool]
     fn manage_plugins(
@@ -247,9 +266,11 @@ impl Server {
             }
             PluginAction::Enable | PluginAction::Disable => {
                 let on = matches!(args.action, PluginAction::Enable);
-                let settings =
-                    mapper::plugin::enable(&library, folder()?, id()?, on).map_err(problem)?;
-                json!({"enabled": settings.plugins})
+                let folder = folder()?;
+                mapper::plugin::enable(&library, folder, id()?, on).map_err(problem)?;
+                let active = mapper::plugin::registry::for_folder(Some(folder));
+                let ids: Vec<&str> = active.plugins.iter().map(|p| p.id()).collect();
+                json!({"enabled": ids})
             }
         };
         Ok(CallToolResult::structured(done))

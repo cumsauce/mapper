@@ -60,9 +60,10 @@ impl State {
 
     fn reload(&mut self) {
         (self.installed, self.problems) = plugin::installed(&self.library);
-        for shipped in mapper::generate::builtin_plugins() {
+        for shipped in plugin::registry::preinstalled() {
             self.installed
-                .insert(shipped.manifest.id.clone(), shipped.manifest.clone());
+                .entry(shipped.id().to_owned())
+                .or_insert_with(|| shipped.manifest.clone());
         }
     }
 }
@@ -84,7 +85,19 @@ fn open(session: &Session, page: Page) -> Result<State, String> {
             } else {
                 settings.name
             };
-            (name, settings.plugins)
+            let preinstalled = plugin::registry::preinstalled()
+                .iter()
+                .map(|p| p.id().to_owned())
+                .filter(|id| !settings.disabled.contains(id));
+            (
+                name,
+                settings
+                    .plugins
+                    .iter()
+                    .cloned()
+                    .chain(preinstalled)
+                    .collect(),
+            )
         }
         None => (String::new(), BTreeSet::new()),
     };
@@ -148,11 +161,27 @@ pub fn run(action: &Do, session: &Session, view: &mut View) {
             if let Some(folder) = &state.folder {
                 let kept = plugin::project(folder).map(|(_, mut s)| {
                     s.name = state.name.clone();
-                    s.plugins = state.enabled.clone();
+                    // Preinstalled plugins are on unless turned off; the
+                    // rest are off unless turned on.
+                    let shipped = |id: &String| builtin(id).is_some();
+                    s.plugins = state
+                        .enabled
+                        .iter()
+                        .filter(|id| !shipped(id))
+                        .cloned()
+                        .collect();
+                    s.disabled = plugin::registry::preinstalled()
+                        .iter()
+                        .map(|p| p.id().to_owned())
+                        .filter(|id| !state.enabled.contains(id))
+                        .collect();
                     s
                 });
                 match kept.and_then(|s| plugin::save(folder, s)) {
-                    Ok(_) => close = true,
+                    Ok(_) => {
+                        plugin::registry::refresh(folder);
+                        close = true;
+                    }
                     Err(error) => view.status = error,
                 }
             } else {
@@ -247,10 +276,10 @@ pub fn model(state: &State) -> serde_json::Value {
             json!({
                 "id": m.id,
                 "name": m.name,
-                "meta": if shipped { "built in".to_owned() } else { m.version.clone() },
+                "meta": if shipped { "preinstalled".to_owned() } else { m.version.clone() },
                 "selected": state.selected.as_deref() == Some(&m.id),
                 "checked": state.enabled.contains(&m.id),
-                "checkable": state.folder.is_some() && !shipped,
+                "checkable": state.folder.is_some(),
                 "icon": icon_name(m),
             })
         })
@@ -372,14 +401,13 @@ fn icon_file(state: &State, plugin: &plugin::Manifest) -> Option<super::plugin_i
     if let Some(shipped) = builtin(&plugin.id) {
         return shipped.files.get(icon).cloned().map(Source::Svg);
     }
+
     Some(Source::File(state.library.join(&plugin.id).join(icon)))
 }
 
 /// The plugin of this id that ships inside Mapper, if it is one.
-fn builtin(id: &str) -> Option<&'static mapper::generate::Builtin> {
-    mapper::generate::builtin_plugins()
-        .iter()
-        .find(|b| b.manifest.id == id)
+fn builtin(id: &str) -> Option<&'static plugin::registry::Plugin> {
+    plugin::registry::preinstalled_plugin(id).map(|p| p.as_ref())
 }
 
 /// Escape closes the dialog like its X.

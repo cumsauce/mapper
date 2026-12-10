@@ -29,23 +29,14 @@ pub use check::{check, normalize};
 pub(crate) use lower::generated;
 pub use lower::{lower, lower_data};
 
-use crate::{
-    Entity, Project,
-    instance::Placement,
-    plugin::{KindDoc, Manifest},
-};
+use crate::{Entity, Project, instance::Placement, plugin::KindDoc};
 use mlua::{Lua, VmState};
 use std::{
     cell::RefCell,
     collections::{BTreeMap, BTreeSet},
     rc::Rc,
-    sync::{OnceLock, RwLock},
     time::{Duration, Instant},
 };
-
-mod embedded {
-    include!(concat!(env!("OUT_DIR"), "/builtin_files.rs"));
-}
 
 const TIME: Duration = Duration::from_secs(60);
 const MEMORY: usize = 1 << 30;
@@ -81,147 +72,9 @@ pub struct Output {
     pub data: BTreeMap<String, serde_json::Value>,
 }
 
-/// What the built-in plugins hold: generators and ops.
-struct Shipped {
-    plugins: Vec<Builtin>,
-    generators: Vec<Generator>,
-    ops: Vec<crate::plugin::PluginOp>,
-    reports: Vec<crate::plugin::PluginReport>,
-    hooks: Vec<crate::plugin::PluginHook>,
-}
-
-/// A plugin that ships inside Mapper: its manifest and every embedded file
-/// (`.luau`, `.json` and `.svg`) by path inside the plugin.
-pub struct Builtin {
-    pub manifest: Manifest,
-    pub files: BTreeMap<String, String>,
-}
-
-/// The built-in plugins. Every project has them; they are not installed or
-/// removed, and place their tools in the editor like any other plugin.
-pub fn builtin_plugins() -> &'static [Builtin] {
-    &builtin().plugins
-}
-
-fn builtin() -> &'static Shipped {
-    static SHIPPED: OnceLock<Shipped> = OnceLock::new();
-    SHIPPED.get_or_init(|| {
-        let mut found = Shipped {
-            plugins: Vec::new(),
-            generators: Vec::new(),
-            ops: Vec::new(),
-            reports: Vec::new(),
-            hooks: Vec::new(),
-        };
-        let plugins: BTreeSet<&str> = embedded::FILES
-            .iter()
-            .filter_map(|(name, _)| name.split_once('/').map(|(plugin, _)| plugin))
-            .collect();
-        for plugin in plugins {
-            let file = |path: &str| {
-                embedded::FILES
-                    .iter()
-                    .find(|(name, _)| *name == format!("{plugin}/{path}"))
-                    .map(|(_, text)| *text)
-            };
-            let Some(manifest) = file("plugin.json") else {
-                continue;
-            };
-            let manifest: Manifest = serde_json::from_str(manifest)
-                .unwrap_or_else(|e| panic!("builtin plugin `{plugin}`: {e}"));
-            let modules: BTreeMap<String, String> = embedded::FILES
-                .iter()
-                .filter_map(|(name, text)| {
-                    let rest = name.strip_prefix(&format!("{plugin}/lib/"))?;
-                    let module = rest.strip_suffix(".luau")?;
-                    Some((module.to_owned(), (*text).to_owned()))
-                })
-                .collect();
-            let entry = |script: &str| {
-                file(script)
-                    .unwrap_or_else(|| panic!("builtin plugin `{plugin}`: no script `{script}`"))
-                    .to_owned()
-            };
-            let prefix = format!("{plugin}/");
-            found.plugins.push(Builtin {
-                manifest: manifest.clone(),
-                files: embedded::FILES
-                    .iter()
-                    .filter_map(|(name, text)| {
-                        Some((name.strip_prefix(&prefix)?.to_owned(), (*text).to_owned()))
-                    })
-                    .collect(),
-            });
-            for decl in manifest.generators {
-                found.generators.push(Generator {
-                    plugin: plugin.to_owned(),
-                    kinds: decl.kinds,
-                    entry: entry(&decl.script),
-                    modules: modules.clone(),
-                    per_entity: decl.per_entity,
-                    docs: decl.kind_docs,
-                    validator: decl.validate.as_deref().map(entry),
-                    exports: decl.exports,
-                });
-            }
-            for decl in manifest.reports {
-                found.reports.push(crate::plugin::PluginReport {
-                    plugin: plugin.to_owned(),
-                    source: entry(&decl.script),
-                    decl,
-                    modules: modules.clone(),
-                });
-            }
-            if let Some(script) = &manifest.hooks.deleted {
-                found.hooks.push(crate::plugin::PluginHook {
-                    plugin: plugin.to_owned(),
-                    source: entry(script),
-                    modules: modules.clone(),
-                });
-            }
-            for decl in manifest.ops {
-                found.ops.push(crate::plugin::PluginOp {
-                    plugin: plugin.to_owned(),
-                    source: entry(&decl.script),
-                    decl,
-                    modules: modules.clone(),
-                });
-            }
-        }
-        found
-    })
-}
-
-pub(crate) fn shipped() -> &'static Vec<Generator> {
-    &builtin().generators
-}
-
-/// The shaping ops of the built-in plugins, which every project has.
-pub fn builtin_ops() -> &'static [crate::plugin::PluginOp] {
-    &builtin().ops
-}
-
-/// The `deleted` hooks of the built-in plugins, which every project runs.
-pub fn builtin_hooks() -> &'static [crate::plugin::PluginHook] {
-    &builtin().hooks
-}
-
-/// The reports of the built-in plugins.
-pub fn builtin_reports() -> &'static [crate::plugin::PluginReport] {
-    &builtin().reports
-}
-
-static INSTALLED: RwLock<Vec<(Generator, u64)>> = RwLock::new(Vec::new());
-
-/// Sets the generators of installed plugins the open project enables.
-pub fn install(generators: Vec<Generator>) {
-    *INSTALLED.write().unwrap() = generators
-        .into_iter()
-        .map(|g| {
-            let hash = cache::script(&g);
-            (g, hash)
-        })
-        .collect();
+/// The hash of a generator's scripts, which keys its cached results.
+pub fn script_hash(generator: &Generator) -> u64 {
+    cache::script(generator)
 }
 
 /// Whether some generator builds this kind.
@@ -229,17 +82,13 @@ pub fn handles(kind: &str) -> bool {
     with(kind, |_| ()).is_some()
 }
 
-/// Runs `look` on the generator that builds `kind`: a built-in one first.
+/// Runs `look` on the generator that builds `kind`, of the plugins in use.
 fn with<T>(kind: &str, look: impl FnOnce(&Generator) -> T) -> Option<T> {
-    let builds = |g: &Generator| g.kinds.iter().any(|k| k == kind);
-    if let Some(found) = shipped().iter().find(|g| builds(g)) {
-        return Some(look(found));
-    }
-    let installed = INSTALLED.read().unwrap();
-    installed
-        .iter()
+    let active = crate::plugin::registry::active();
+    active
+        .generators()
         .map(|(g, _)| g)
-        .find(|g| builds(g))
+        .find(|g| g.kinds.iter().any(|k| k == kind))
         .map(look)
 }
 
@@ -259,35 +108,20 @@ pub fn far(kind: &str) -> Option<crate::plugin::Far> {
     kind_doc(kind).and_then(|doc| doc.far)
 }
 
-/// The files generators ask export to write: shipped ones, then installed.
+/// The files the generators in use ask export to write.
 pub fn exports() -> Vec<crate::plugin::ExportDecl> {
-    let installed = INSTALLED.read().unwrap();
-    shipped()
-        .iter()
-        .chain(installed.iter().map(|(g, _)| g))
-        .flat_map(|g| g.exports.iter().cloned())
-        .collect()
-}
-
-/// The kinds the built-in plugins define, with their plugin, in order.
-pub fn builtin_kinds() -> Vec<(&'static str, &'static str)> {
-    shipped()
-        .iter()
-        .flat_map(|g| g.kinds.iter().map(|k| (k.as_str(), g.plugin.as_str())))
+    crate::plugin::registry::active()
+        .generators()
+        .flat_map(|(g, _)| g.exports.iter().cloned())
         .collect()
 }
 
 /// Runs every generator whose kinds appear in the project. Results come from
 /// the cache when the inputs a generator read are unchanged.
 pub fn generate(project: &Project) -> Output {
-    static SCRIPTS: OnceLock<Vec<u64>> = OnceLock::new();
-    let hashes = SCRIPTS.get_or_init(|| shipped().iter().map(cache::script).collect());
     let mut total = Output::default();
     let inputs = cache::Inputs::new(project);
-    for (generator, hash) in shipped().iter().zip(hashes) {
-        cache::generate(&inputs, generator, *hash, &mut total);
-    }
-    for (generator, hash) in INSTALLED.read().unwrap().iter() {
+    for (generator, hash) in crate::plugin::registry::active().generators() {
         cache::generate(&inputs, generator, *hash, &mut total);
     }
     total

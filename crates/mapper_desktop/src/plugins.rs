@@ -6,37 +6,20 @@ use super::*;
 use mapper::plugin;
 use mapper::shaping::{self, ShapeOp};
 
-/// The plugins this map's project uses.
+/// The plugins this map's project uses, preinstalled and installed alike.
 pub fn enabled(workspace: &mapper::workspace::Workspace) -> Vec<Entry> {
-    // The built-in plugins are in every project, and place their tools the
-    // same way as any other plugin.
-    let mut all: Vec<Entry> = mapper::generate::builtin_plugins()
+    let library = plugin::library().ok();
+    let active = plugin::registry::for_project(library.as_deref(), workspace.root().ok());
+    active
+        .plugins
         .iter()
-        .map(|b| {
-            entry(&b.manifest, None, |file| {
-                b.files.get(file).cloned().map(plugin_icon::Source::Svg)
+        .map(|p| {
+            entry(&p.manifest, library.as_deref(), |file| match &p.home {
+                Some(home) => Some(plugin_icon::Source::File(home.join(file))),
+                None => p.files.get(file).cloned().map(plugin_icon::Source::Svg),
             })
         })
-        .collect();
-    let Ok(folder) = workspace.root() else {
-        return all;
-    };
-    let (Ok((_, settings)), Ok(library)) = (plugin::project(folder), plugin::library()) else {
-        return all;
-    };
-    let (installed, _) = plugin::installed(&library);
-    all.extend(
-        settings
-            .plugins
-            .iter()
-            .filter_map(|id| installed.get(id))
-            .map(|m| {
-                entry(m, Some(&library), |file| {
-                    Some(plugin_icon::Source::File(library.join(&m.id).join(file)))
-                })
-            }),
-    );
-    all
+        .collect()
 }
 
 /// A plugin as the editor draws it. With a `ui` script, the script places
@@ -186,23 +169,10 @@ pub fn run(
     // What the person has selected, which the tool reads as `selection`.
     selection: &[String],
 ) -> Result<String, String> {
-    let shipped = mapper::generate::builtin_plugins()
-        .iter()
-        .find(|b| b.manifest.id == plugin)
-        .map(|b| b.manifest.clone());
-    let manifest = match shipped {
-        Some(manifest) => manifest,
-        None => {
-            let (_, settings) = plugin::project(workspace.root()?)?;
-            if !settings.plugins.contains(plugin) {
-                return Err(format!("this project does not use plugin `{plugin}`"));
-            }
-            plugin::installed(&plugin::library()?)
-                .0
-                .remove(plugin)
-                .ok_or_else(|| format!("plugin `{plugin}` is not installed"))?
-        }
-    };
+    let manifest = plugin::registry::for_folder(workspace.root().ok())
+        .plugin(plugin)
+        .map(|p| p.manifest.clone())
+        .ok_or_else(|| format!("this project does not use plugin `{plugin}`"))?;
     let tool = manifest
         .tools
         .iter()

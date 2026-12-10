@@ -247,7 +247,8 @@ shadows or reflections of the scene.
 Roads, buildings, districts, rivers, tunnels, reusable blocks and stunt pieces
 are in [the city guide](cities.md). Luau scripts that drive these same
 operations are in [the scripting guide](scripting.md), and installable
-[plugins](plugins.md) are managed with `list_plugins` and `manage_plugins`.
+[plugins](plugins.md) are managed with `list_plugins` and `manage_plugins`;
+preinstalled ones such as `city` are on unless the project disables them.
 
 ## Working in an open editor
 

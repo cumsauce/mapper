@@ -156,13 +156,23 @@ its own between calls. A function that fails or returns something that
 is not an element shows its error in place. See
 [examples/plugins/houses/ui.luau](../examples/plugins/houses/ui.luau).
 
-## Built-in plugins
+## Preinstalled plugins
 
-Plugins that ship inside Mapper (`builtin/`, such as `city`) are in every
-project. They use the same manifest: `tools`, `contributes`, `ui` and `icon` (an
-`.svg`, which is embedded) work as above, they are listed in Settings →
-Plugins as "built in" without a checkbox, and they cannot be removed. Their
-tool scripts live in the plugin (`builtin/city/tools/`).
+Plugins that ship inside Mapper (`builtin/`, such as `city`) are plugins like
+any other, only preinstalled: the same manifest, files and layout, read
+through the same registry (`src/plugin/registry.rs`). The differences are
+only these: they are on in every project until it turns one off (the
+project file's `disabled` list; installed ones are off until its `plugins`
+list turns them on), they update with Mapper, and they cannot be removed.
+Settings → Plugins lists them as "preinstalled", with a checkbox like the
+rest, and `list_plugins` marks them `preinstalled: true`. A plugin installed
+in the library with a preinstalled one's id, and enabled, takes its place.
+Their files are embedded in the app, all but `tests/`.
+
+The plugins a project uses give every op, hook, report, generator, kind,
+export and data file, in order: preinstalled first, then installed. While a
+map is open, its project's plugins are the ones in use; opening, saving
+elsewhere and changing the project's plugins update them.
 
 Parameter types are `number`, `integer`, `boolean`, `string`, `choice` (needs
 `options`) and `point` (`[x, z]`). Every parameter has a default. The script
@@ -191,8 +201,7 @@ what they leave behind:
 
 `deleted` returns `function(deleted: {Entity}, group: string?) -> {ShapeOp}?`.
 It runs after every `delete` op (also one a script or plugin op asks for with
-`map.shape`), once per plugin that declares it: the built-in plugins, then
-those the project enables. `deleted` holds the removed entities as they were,
+`map.shape`), once per plugin in use that declares it, preinstalled ones first. `deleted` holds the removed entities as they were,
 `group` the op's `group` (nil if it gave none). It runs in the plugin op
 sandbox (`map.*`, `require` of the plugin's `lib`), and its edits and the ops
 it returns belong to the same change. Deletes made while a hook runs run no
@@ -213,7 +222,7 @@ generators made, `generated.surfaces` samples procedural materials,
 `plugin.report(id)` runs a report and `plugin.check(kind)` validates a
 kind, so a test can check what its kinds build. Files run side by side;
 a file's tests run in order. The built-in
-plugins' tests run with `cargo test -p mapper --lib builtin_plugin_tests`
+preinstalled plugins' tests run with `cargo test -p mapper --lib preinstalled_plugin_tests`
 (`MAPPER_TEST=text` runs those whose `file/name` contains it).
 
 ## Writing a tool

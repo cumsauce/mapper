@@ -392,9 +392,9 @@ fn execute(
                     Some(v) => read(lua, v)?,
                     None => serde_json::json!({}),
                 };
-                let report = crate::generate::builtin_reports()
-                    .iter()
-                    .find(|r| r.decl.id == id)
+                let active = crate::plugin::registry::active();
+                let report = active
+                    .report(&id)
                     .ok_or_else(|| mlua::Error::runtime(format!("no report `{id}`")))?;
                 let found = crate::script::run_report(
                     state.borrow().0,

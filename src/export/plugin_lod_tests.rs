@@ -57,29 +57,34 @@ return function(ctx)
 end
 "##;
 
-fn generator() -> crate::generate::Generator {
-    let doc: crate::plugin::KindDoc = serde_json::from_value(json!({
-        "about": "A box drawn near and far, for tests.",
-        "schema": {"type": "object", "properties": {"size": {"type": "number"}}},
-        "solid": true,
-        "far": {"from_m": 200, "error_m": 0.5, "smallest_m": 2}
-    }))
-    .unwrap();
-    crate::generate::Generator {
-        plugin: "lod_probe".into(),
-        kinds: vec!["lod_probe".into()],
-        entry: GENERATOR.into(),
-        modules: Default::default(),
-        per_entity: false,
-        docs: [("lod_probe".to_owned(), doc)].into(),
-        validator: None,
-        exports: Vec::new(),
-    }
+/// A throwaway plugin whose one kind draws a box near and far.
+fn plugin() -> std::sync::Arc<crate::plugin::registry::Active> {
+    let home = std::env::temp_dir().join(format!("mapper-lod-probe-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&home).unwrap();
+    let manifest = json!({
+        "id": "lod_probe", "name": "LOD probe", "version": "1",
+        "generators": [{"kinds": ["lod_probe"], "script": "generate.luau",
+            "kind_docs": {"lod_probe": {
+                "about": "A box drawn near and far, for tests.",
+                "schema": {"type": "object", "properties": {"size": {"type": "number"}}},
+                "solid": true,
+                "far": {"from_m": 200, "error_m": 0.5, "smallest_m": 2}}}}]
+    });
+    std::fs::write(home.join("plugin.json"), manifest.to_string()).unwrap();
+    std::fs::write(home.join("generate.luau"), GENERATOR).unwrap();
+    let plugin = crate::plugin::registry::Plugin::read(&home).unwrap();
+    std::fs::remove_dir_all(&home).ok();
+    std::sync::Arc::new(crate::plugin::registry::Active::new(vec![
+        std::sync::Arc::new(plugin),
+    ]))
 }
 
 #[test]
 fn a_plugin_kind_exports_a_near_and_a_far_level_and_lighter_collision() {
-    crate::generate::install(vec![generator()]);
+    crate::plugin::registry::with_active(plugin(), check_export);
+}
+
+fn check_export() {
     let mut editor = Editor::new(Project::new("b")).unwrap();
     let probe = Entity::new(
         "probe",

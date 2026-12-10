@@ -31,14 +31,12 @@ pub fn is_core(name: &str) -> bool {
     core_ops().iter().any(|n| n == name)
 }
 
-/// Every op a project can run: the built-in plugins' and those of the
-/// plugins the project at `root` enables. Earlier ones win.
+/// Every op of the plugins the project at `root` uses. Earlier ones win.
 pub fn plugin_ops(root: Option<&std::path::Path>) -> Vec<crate::plugin::PluginOp> {
-    let mut ops = crate::generate::builtin_ops().to_vec();
-    if let (Some(root), Ok(library)) = (root, crate::plugin::library()) {
-        ops.extend(crate::plugin::enabled_ops(&library, root));
-    }
-    ops
+    crate::plugin::registry::for_folder(root)
+        .ops()
+        .cloned()
+        .collect()
 }
 
 /// The usual error for an op nobody provides.
@@ -60,11 +58,11 @@ pub fn check_op(op: &ShapeOp) -> Result<(), String> {
     let ShapeOp::Custom { op, args } = op else {
         return Ok(());
     };
-    let ops = crate::generate::builtin_ops();
-    let found = ops
-        .iter()
-        .find(|o| o.decl.id == *op)
-        .ok_or_else(|| unknown(op, ops))?;
+    let active = crate::plugin::registry::active();
+    let found = active.op(op).ok_or_else(|| {
+        let ops: Vec<_> = active.ops().cloned().collect();
+        unknown(op, &ops)
+    })?;
     crate::plugin::schema::check(
         &found.decl.params_schema,
         &serde_json::Value::Object(args.clone()),
@@ -98,7 +96,10 @@ pub fn apply_in(
     ops: &[ShapeOp],
 ) -> Result<Shaped, String> {
     let before = ROOT.with(|r| r.replace(root.map(std::path::Path::to_owned)));
-    let result = crate::plugin::with_data(root, || apply_ops(project, root, ops));
+    let plugins = crate::plugin::registry::for_folder(root);
+    let result = crate::plugin::registry::with_active(plugins, || {
+        crate::plugin::with_data(root, || apply_ops(project, root, ops))
+    });
     ROOT.with(|r| *r.borrow_mut() = before);
     result
 }
@@ -142,24 +143,11 @@ fn custom(
     args: &serde_json::Map<String, serde_json::Value>,
     touched: &mut BTreeSet<String>,
 ) -> Result<(), String> {
-    let builtin = crate::generate::builtin_ops();
-    let installed;
-    let found = match builtin.iter().find(|o| o.decl.id == op) {
-        Some(found) => found,
-        None => {
-            installed = ROOT
-                .with(|r| r.borrow().clone())
-                .map_or_else(Vec::new, |root| {
-                    crate::plugin::library()
-                        .map(|library| crate::plugin::enabled_ops(&library, &root))
-                        .unwrap_or_default()
-                });
-            installed.iter().find(|o| o.decl.id == op).ok_or_else(|| {
-                let all: Vec<_> = builtin.iter().chain(&installed).cloned().collect();
-                unknown(op, &all)
-            })?
-        }
-    };
+    let active = crate::plugin::registry::active();
+    let found = active.op(op).ok_or_else(|| {
+        let ops: Vec<_> = active.ops().cloned().collect();
+        unknown(op, &ops)
+    })?;
     let args = serde_json::Value::Object(args.clone());
     crate::plugin::schema::check(&found.decl.params_schema, &args, "")?;
     let seed = args.get("seed").and_then(|s| s.as_u64()).unwrap_or(0);
@@ -185,10 +173,8 @@ fn after_delete(
     if HOOKING.get() {
         return Ok(());
     }
-    let mut hooks = crate::generate::builtin_hooks().to_vec();
-    if let (Some(root), Ok(library)) = (root(), crate::plugin::library()) {
-        hooks.extend(crate::plugin::enabled_hooks(&library, &root));
-    }
+    let active = crate::plugin::registry::active();
+    let hooks: Vec<_> = active.hooks().cloned().collect();
     if hooks.is_empty() {
         return Ok(());
     }

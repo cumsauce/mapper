@@ -186,8 +186,8 @@ impl Server {
         Ok(result)
     }
 
-    /// Run a read-only report a plugin serves, in the plugin's own terms. The
-    /// built-in city plugin's `roads` reports each road's length, tightest
+    /// Run a read-only report a plugin serves, in the plugin's own terms
+    /// (`plugin/report` picks one plugin's). The preinstalled city plugin's `roads` reports each road's length, tightest
     /// curve and steepest grade, intersections, problems, and the blocks the
     /// roads enclose, whose corners can be used as building footprints.
     /// `describe_op` lists the reports.
@@ -196,19 +196,16 @@ impl Server {
         &self,
         Parameters(args): Parameters<PluginReport>,
     ) -> Result<CallToolResult, ErrorData> {
-        let (project, heads, _) = self.snapshot(args.doc)?;
-        let reports = mapper::generate::builtin_reports();
-        let report = reports
-            .iter()
-            .find(|r| r.decl.id == args.report)
-            .ok_or_else(|| {
-                let known: Vec<_> = reports.iter().map(|r| r.decl.id.as_str()).collect();
-                problem(format!(
-                    "no report `{}`; the reports are {}",
-                    args.report,
-                    known.join(", ")
-                ))
-            })?;
+        let (project, heads, root) = self.snapshot(args.doc)?;
+        let active = mapper::plugin::registry::for_folder(root.as_deref());
+        let report = active.report(&args.report).ok_or_else(|| {
+            let known: Vec<_> = active.reports().map(|r| r.decl.id.as_str()).collect();
+            problem(format!(
+                "no report `{}`; the reports are {}",
+                args.report,
+                known.join(", ")
+            ))
+        })?;
         let mut result =
             mapper::script::run_report(&project, &report.source, &report.modules, &json!({}))
                 .map_err(problem)?;

@@ -33,19 +33,11 @@ impl State {
     }
 }
 
+/// The manifest of plugin `id`, if the project at `root` uses it.
 fn manifest(root: Option<&Path>, id: &str) -> Option<plugin::Manifest> {
-    if let Some(shipped) = mapper::generate::builtin_plugins()
-        .iter()
-        .find(|b| b.manifest.id == id)
-    {
-        return Some(shipped.manifest.clone());
-    }
-    let (_, settings) = plugin::project(root?).ok()?;
-    if !settings.plugins.contains(id) {
-        return None;
-    }
-    let library = plugin::library().ok()?;
-    plugin::installed(&library).0.remove(id)
+    plugin::registry::for_folder(root)
+        .plugin(id)
+        .map(|p| p.manifest.clone())
 }
 
 /// The Run group for a `plugin_run` entity: its name, plugin and tool, how

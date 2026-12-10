@@ -58,7 +58,18 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
   (`src/export/plugin_lod_tests.rs`, a throwaway plugin kind) and a generic
   script-op test. Each port was run and broken on purpose to see it fail.
   Evidence: `cargo test --workspace` (192 Rust tests; the plugin suite runs
-  132 Luau tests in ~10 s, files in parallel), `scripts/check-luau.sh`. Evidence: 216
+  132 Luau tests in ~10 s, files in parallel), `scripts/check-luau.sh`.
+- One plugin registry (Dec 10, 2026): `src/plugin/registry.rs` makes
+  preinstalled (embedded) and installed plugins one `Plugin` type; the
+  project's plugins in use (`registry::active`, set by `Workspace` on open
+  and save, scoped per `shaping::apply_in`) give every op, hook, report,
+  generator, kind, export and data file. The `builtin_*` functions and the
+  separate listing paths are gone. Preinstalled plugins can be turned off
+  per project (`disabled` in the project file; Settings and
+  `manage_plugins`). Fixed on the way: installed plugins' generators never
+  ran in the app, their reports and op checks were ignored, and their `lib`
+  modules could not nest. Tests: `a_project_can_turn_a_preinstalled_plugin_off_and_on`,
+  `an_installed_plugin_builds_its_kinds_with_nested_modules`. Evidence: 216
   lib tests, workspace, Luau suite, export of a 3x3 town (walks one graph with
   garages and stair cores; dead-end avenue one piece), GPU plaza render, smoke
   on the release and installed app.

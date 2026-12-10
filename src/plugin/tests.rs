@@ -127,7 +127,7 @@ fn icons_and_placements_are_checked() {
 fn every_builtin_tool_runs_with_its_defaults() {
     let (library, folder) = (Temp::new(), Temp::new());
     let mut tools = 0;
-    for shipped in crate::generate::builtin_plugins() {
+    for shipped in registry::preinstalled() {
         // Tools run in order on one map: `fill_blocks` needs the roads of `town`.
         let mut map = crate::Project::new("t");
         for tool in &shipped.manifest.tools {
@@ -392,9 +392,17 @@ fn a_deleted_hook_tidies_after_a_delete() {
     manifest["hooks"]["deleted"] = json!("gone.luau");
     std::fs::write(source.0.join(MANIFEST), manifest.to_string()).unwrap();
     install(&library.0, &source.0).unwrap();
-    assert!(enabled_hooks(&library.0, &folder.0).is_empty());
+    let hooks = |folder: &Path| {
+        let active = registry::for_project(Some(&library.0), Some(folder));
+        active
+            .hooks()
+            .filter(|h| h.plugin == "tidy")
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    assert!(hooks(&folder.0).is_empty());
     enable(&library.0, &folder.0, "tidy", true).unwrap();
-    let hooks = enabled_hooks(&library.0, &folder.0);
+    let hooks = hooks(&folder.0);
     assert_eq!(hooks.len(), 1);
 
     let brush = |id: &str| {
@@ -431,4 +439,95 @@ fn a_deleted_hook_tidies_after_a_delete() {
     assert_eq!(ops.len(), 1);
     crate::shaping::nested(&mut project, &ops[0], &mut touched).unwrap();
     assert_eq!(project.entities["keep"].group.as_deref(), Some("g"));
+}
+
+/// Preinstalled plugins are plugins like any other: on in every project
+/// until it turns one off, and then nothing of theirs is in use.
+#[test]
+fn a_project_can_turn_a_preinstalled_plugin_off_and_on() {
+    let (library, folder) = (Temp::new(), Temp::new());
+    let shipped = registry::preinstalled()
+        .first()
+        .expect("a preinstalled plugin");
+    let id = shipped.id().to_owned();
+    let uses = |folder: &Path| {
+        registry::for_project(Some(&library.0), Some(folder))
+            .plugin(&id)
+            .is_some()
+    };
+    assert!(uses(&folder.0));
+    assert!(is_enabled(&project(&folder.0).unwrap().1, &id));
+    let settings = enable(&library.0, &folder.0, &id, false).unwrap();
+    assert!(settings.disabled.contains(&id));
+    assert!(!is_enabled(&settings, &id));
+    let off = registry::for_project(Some(&library.0), Some(&folder.0));
+    assert!(off.plugin(&id).is_none());
+    // Its ops, kinds and tools go with it.
+    for op in shipped.ops() {
+        assert!(off.op(&op.decl.id).is_none(), "{}", op.decl.id);
+    }
+    assert!(off.kinds().iter().all(|(_, plugin)| *plugin != id));
+    if let Some(tool) = shipped.manifest.tools.first() {
+        let refused = call(&library.0, &folder.0, &id, &tool.id, &Value::Null);
+        assert!(refused.is_err_and(|e| e.contains("not enabled")));
+    }
+    enable(&library.0, &folder.0, &id, true).unwrap();
+    assert!(uses(&folder.0));
+    assert!(project(&folder.0).unwrap().1.disabled.is_empty());
+}
+
+/// An installed plugin's generator builds its kind, and its `lib` modules
+/// reach into folders, as a preinstalled one's do.
+#[test]
+fn an_installed_plugin_builds_its_kinds_with_nested_modules() {
+    let (library, source, folder) = (Temp::new(), Temp::new(), Temp::new());
+    std::fs::create_dir_all(source.0.join("lib/shapes")).unwrap();
+    std::fs::write(
+        source.0.join("lib/shapes/size.luau"),
+        "return { side = function(e) return e.kind.side or 2 end }",
+    )
+    .unwrap();
+    std::fs::write(
+        source.0.join("generate.luau"),
+        r##"local size = require("shapes/size")
+return function(ctx)
+    for _, e in ctx.entities("cube") do
+        local s = size.side(e)
+        ctx.out.entity({ id = e.id .. "#box", name = "box",
+            kind = { type = "brush", operation = "add", size = { s, s, s } } })
+    end
+end"##,
+    )
+    .unwrap();
+    let manifest = json!({"id": "cubes", "name": "Cubes", "version": "1",
+        "generators": [{"kinds": ["cube"], "script": "generate.luau"}]});
+    std::fs::write(source.0.join(MANIFEST), manifest.to_string()).unwrap();
+    install(&library.0, &source.0).unwrap();
+    enable(&library.0, &folder.0, "cubes", true).unwrap();
+    let active = registry::for_project(Some(&library.0), Some(&folder.0));
+    let cubes = active.plugin("cubes").expect("the plugin is in use");
+    assert!(cubes.modules().contains_key("shapes/size"));
+    assert!(
+        active
+            .kinds()
+            .iter()
+            .any(|(k, p)| k == "cube" && p == "cubes")
+    );
+    let mut project = crate::Project::new("t");
+    let cube = crate::Entity::new(
+        "c",
+        "c",
+        crate::EntityKind::from_value(json!({"type": "cube", "side": 3})).unwrap(),
+    );
+    project.entities.insert("c".into(), cube);
+    let (lowered, warnings) = registry::with_active(active, || {
+        let (lowered, warnings) = crate::generate::lower(&project);
+        (lowered.into_owned(), warnings)
+    });
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert!(
+        lowered.entities.contains_key("c#box"),
+        "{:?}",
+        lowered.entities.keys()
+    );
 }

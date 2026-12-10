@@ -497,6 +497,7 @@ pub fn install(library: &Path, from: &Path) -> Result<Manifest, String> {
     if result.is_err() {
         let _ = std::fs::remove_dir_all(&staging);
     }
+    registry::refresh_open();
     result.map(|()| manifest)
 }
 
@@ -508,40 +509,23 @@ pub fn remove(library: &Path, id: &str) -> Result<(), String> {
     let trash = library.join(TRASH);
     std::fs::create_dir_all(&trash).map_err(|e| e.to_string())?;
     let _ = std::fs::remove_dir_all(trash.join(id));
-    std::fs::rename(library.join(id), trash.join(id)).map_err(|e| e.to_string())
+    std::fs::rename(library.join(id), trash.join(id)).map_err(|e| e.to_string())?;
+    registry::refresh_open();
+    Ok(())
 }
 
-/// The JSON files at the top of each plugin enabled in the project holding
-/// `folder` (all but the manifest), each an object, merged by file name and
-/// then by key with later plugins winning. A plugin's natives read their data
-/// this way: the built-in `city` plugin keeps road presets in `roads.json`.
+/// The JSON files at the top of each plugin the project holding `folder`
+/// uses (all but the manifest), each an object, merged by file name and then
+/// by key with later plugins winning. A plugin's natives read their data
+/// this way: the `city` plugin's road presets take a `roads.json`'s.
 /// Files that do not parse as objects are left out.
 pub fn data_files(folder: Option<&Path>) -> BTreeMap<String, serde_json::Map<String, Value>> {
     let mut found: BTreeMap<String, serde_json::Map<String, Value>> = BTreeMap::new();
-    let (Some(folder), Ok(library)) = (folder, library()) else {
-        return found;
-    };
-    let Ok((_, settings)) = project(folder) else {
-        return found;
-    };
-    for id in settings.plugins.iter().filter(|id| plain_id(id)) {
-        let Ok(entries) = std::fs::read_dir(library.join(id)) else {
-            continue;
-        };
-        let mut files: Vec<_> = entries.flatten().map(|e| e.path()).collect();
-        files.sort();
-        for path in files {
-            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-            if name == MANIFEST || path.extension().is_none_or(|e| e != "json") {
-                continue;
+    for plugin in &registry::for_folder(folder).plugins {
+        for (name, text) in plugin.data() {
+            if let Ok(Value::Object(set)) = serde_json::from_str(text) {
+                found.entry(name.to_owned()).or_default().extend(set);
             }
-            let Some(Value::Object(set)) = std::fs::read_to_string(&path)
-                .ok()
-                .and_then(|text| serde_json::from_str(&text).ok())
-            else {
-                continue;
-            };
-            found.entry(name.to_owned()).or_default().extend(set);
         }
     }
     found
@@ -595,9 +579,12 @@ pub fn restore(library: &Path, id: &str) -> Result<(), String> {
 pub struct Settings {
     #[serde(default)]
     pub name: String,
-    /// Ids of the plugins this project uses.
+    /// Ids of the installed plugins this project uses.
     #[serde(default)]
     pub plugins: BTreeSet<String>,
+    /// Ids of the preinstalled plugins this project turns off.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub disabled: BTreeSet<String>,
     /// Kept so that a newer Mapper's settings survive an older one.
     #[serde(flatten)]
     pub other: BTreeMap<String, Value>,
@@ -618,10 +605,18 @@ pub fn project(folder: &Path) -> Result<(PathBuf, Settings), String> {
     Ok((root.to_owned(), settings))
 }
 
-/// Turns a plugin on or off for the project that `folder` belongs to.
+/// Turns a plugin on or off for the project that `folder` belongs to:
+/// preinstalled ones are on unless turned off, installed ones off unless
+/// turned on. The process's plugins follow.
 pub fn enable(library: &Path, folder: &Path, id: &str, on: bool) -> Result<Settings, String> {
     let (_, mut settings) = project(folder)?;
-    if on {
+    if registry::preinstalled_plugin(id).is_some() {
+        if on {
+            settings.disabled.remove(id);
+        } else {
+            settings.disabled.insert(id.to_owned());
+        }
+    } else if on {
         if !installed(library).0.contains_key(id) {
             return Err(format!("plugin `{id}` is not installed"));
         }
@@ -629,7 +624,17 @@ pub fn enable(library: &Path, folder: &Path, id: &str, on: bool) -> Result<Setti
     } else {
         settings.plugins.remove(id);
     }
-    save(folder, settings)
+    let saved = save(folder, settings)?;
+    registry::refresh(folder);
+    Ok(saved)
+}
+
+/// Whether the project with `settings` uses plugin `id`.
+pub fn is_enabled(settings: &Settings, id: &str) -> bool {
+    match registry::preinstalled_plugin(id) {
+        Some(_) => !settings.disabled.contains(id) || settings.plugins.contains(id),
+        None => settings.plugins.contains(id),
+    }
 }
 
 /// Writes the project settings for the project that `folder` belongs to.
@@ -660,88 +665,44 @@ pub fn call(
     tool: &str,
     args: &Value,
 ) -> Result<Call, String> {
-    if let Some(shipped) = crate::generate::builtin_plugins()
-        .iter()
-        .find(|b| b.manifest.id == plugin)
-    {
-        let (found, filled) = fill_args(&shipped.manifest, tool, args)?;
-        let file = |path: &str| {
-            shipped
-                .files
-                .get(path)
-                .cloned()
-                .ok_or_else(|| format!("built-in plugin `{plugin}` has no `{path}`"))
-        };
-        let modules = shipped
-            .files
-            .iter()
-            .filter_map(|(name, text)| {
-                let module = name.strip_prefix("lib/")?.strip_suffix(".luau")?;
-                (!module.contains('/')).then(|| (module.to_owned(), text.clone()))
-            })
-            .collect();
-        return Ok(Call {
-            source: file(&found.script)?,
-            modules,
-            args: filled,
-        });
-    }
-    if !project(folder)?.1.plugins.contains(plugin) {
-        return Err(format!("plugin `{plugin}` is not enabled for this project"));
-    }
     if !plain_id(plugin) {
         return Err(format!("`{plugin}` is not a plugin id"));
     }
-    let home = library.join(plugin);
-    if !home.is_dir() {
-        return Err(format!("plugin `{plugin}` is enabled but not installed"));
-    }
-    let manifest = read(&home)?;
-    let (found, filled) = fill_args(&manifest, tool, args)?;
+    let active = registry::for_project(Some(library), Some(folder));
+    let found = active
+        .plugin(plugin)
+        .ok_or_else(|| format!("plugin `{plugin}` is not enabled for this project"))?;
+    let (tool, filled) = fill_args(&found.manifest, tool, args)?;
     Ok(Call {
-        source: load(&home.join(&found.script))?,
-        modules: modules(&home)?,
+        source: found.file(&tool.script)?.to_owned(),
+        modules: found.modules(),
         args: filled,
     })
 }
 
-/// A plugin's `ui` script and the modules it may `require`, if it has one.
-/// Built-in plugins are found without a library.
+/// A plugin's `ui` script and the modules it may `require`, if it has one:
+/// a preinstalled one, or one installed in `library`.
 pub fn ui_script(
     library: Option<&Path>,
     plugin: &str,
 ) -> Result<Option<(String, BTreeMap<String, String>)>, String> {
-    if let Some(shipped) = crate::generate::builtin_plugins()
-        .iter()
-        .find(|b| b.manifest.id == plugin)
-    {
-        let Some(script) = &shipped.manifest.ui else {
-            return Ok(None);
-        };
-        let source = shipped
-            .files
-            .get(script)
-            .cloned()
-            .ok_or_else(|| format!("built-in plugin `{plugin}` has no `{script}`"))?;
-        let modules = shipped
-            .files
-            .iter()
-            .filter_map(|(name, text)| {
-                let module = name.strip_prefix("lib/")?.strip_suffix(".luau")?;
-                (!module.contains('/')).then(|| (module.to_owned(), text.clone()))
-            })
-            .collect();
-        return Ok(Some((source, modules)));
-    }
     if !plain_id(plugin) {
         return Err(format!("`{plugin}` is not a plugin id"));
     }
-    let home = library.ok_or("no plugin library")?.join(plugin);
-    let manifest = read(&home)?;
-    let Some(script) = manifest.ui else {
+    let read;
+    let found = match library.map(|l| l.join(plugin)).filter(|h| h.is_dir()) {
+        Some(home) => {
+            read = registry::Plugin::read(&home)?;
+            &read
+        }
+        None => registry::preinstalled_plugin(plugin)
+            .map(|p| p.as_ref())
+            .ok_or_else(|| format!("plugin `{plugin}` is not installed"))?,
+    };
+    let Some(script) = &found.manifest.ui else {
         return Ok(None);
     };
-    Ok(Some((load(&home.join(script))?, modules(&home)?)))
+    Ok(Some((found.file(script)?.to_owned(), found.modules())))
 }
 
 /// The tool and its checked settings, with defaults for those not given.
@@ -776,29 +737,6 @@ fn fill_args<'a>(
     Ok((found, Value::Object(filled)))
 }
 
-fn load(path: &Path) -> Result<String, String> {
-    std::fs::read_to_string(path).map_err(|e| e.to_string())
-}
-
-/// The modules `require` reaches: `lib/*.luau` of the plugin in `home`.
-fn modules(home: &Path) -> Result<BTreeMap<String, String>, String> {
-    let mut modules = BTreeMap::new();
-    for entry in std::fs::read_dir(home.join("lib"))
-        .into_iter()
-        .flatten()
-        .flatten()
-    {
-        let path = entry.path();
-        if let (Some(name), true) = (
-            path.file_stem(),
-            path.extension().is_some_and(|e| e == "luau"),
-        ) {
-            modules.insert(name.to_string_lossy().into_owned(), load(&path)?);
-        }
-    }
-    Ok(modules)
-}
-
 /// An op ready to run: its declaration, entry script and modules.
 #[derive(Clone, Debug)]
 pub struct PluginOp {
@@ -825,56 +763,7 @@ pub struct PluginHook {
     pub modules: BTreeMap<String, String>,
 }
 
-/// The `deleted` hooks of the plugins the project holding `folder` enables,
-/// installed in `library`. Plugins that cannot be read are left out.
-pub fn enabled_hooks(library: &Path, folder: &Path) -> Vec<PluginHook> {
-    let Ok((_, settings)) = project(folder) else {
-        return Vec::new();
-    };
-    let mut found = Vec::new();
-    for id in settings.plugins.iter().filter(|id| plain_id(id)) {
-        let home = library.join(id);
-        let Ok(manifest) = read(&home) else { continue };
-        let Some(script) = manifest.hooks.deleted else {
-            continue;
-        };
-        let (Ok(source), Ok(modules)) = (load(&home.join(&script)), modules(&home)) else {
-            continue;
-        };
-        found.push(PluginHook {
-            plugin: id.clone(),
-            source,
-            modules,
-        });
-    }
-    found
-}
-
-/// The ops of the plugins the project holding `folder` enables, installed
-/// in `library`. Plugins that cannot be read are left out.
-pub fn enabled_ops(library: &Path, folder: &Path) -> Vec<PluginOp> {
-    let Ok((_, settings)) = project(folder) else {
-        return Vec::new();
-    };
-    let mut found = Vec::new();
-    for id in settings.plugins.iter().filter(|id| plain_id(id)) {
-        let home = library.join(id);
-        let Ok(manifest) = read(&home) else { continue };
-        for decl in manifest.ops {
-            let (Ok(source), Ok(modules)) = (load(&home.join(&decl.script)), modules(&home)) else {
-                continue;
-            };
-            found.push(PluginOp {
-                plugin: id.clone(),
-                decl,
-                source,
-                modules,
-            });
-        }
-    }
-    found
-}
-
+pub mod registry;
 pub mod run;
 pub mod schema;
 pub mod ui;

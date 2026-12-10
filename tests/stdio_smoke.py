@@ -116,7 +116,7 @@ def check(binary, root):
         tool("manage_plugins", doc=doc, action="install", path=str(example))
         tool("manage_plugins", doc=doc, action="enable", id="houses")
         listed = tool("list_plugins", doc=doc)
-        assert [(p["plugin"]["id"], p["enabled"], p.get("builtin", False)) for p in listed["plugins"]] == [("houses", True, False), ("city", True, True)], listed
+        assert [(p["plugin"]["id"], p["enabled"], p["preinstalled"]) for p in listed["plugins"]] == [("city", True, True), ("houses", True, False)], listed
         tool("shape_map", doc=doc, author="Test agent", description="A terrace", ops=[
             {"op": "plugin", "plugin": "houses", "tool": "terrace", "args": {"count": 2, "at": [60, 60]}}])
         assert "terrace-1-2" in tool("inspect_map")["project"]["entities"]

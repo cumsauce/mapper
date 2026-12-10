@@ -4,10 +4,12 @@ use crate::EntityKind;
 
 #[test]
 fn shipped_scripts_compile() {
-    for (name, text) in embedded::FILES.iter().filter(|(n, _)| n.ends_with(".luau")) {
+    let plugins = crate::plugin::registry::preinstalled();
+    let files = plugins.iter().flat_map(|p| p.files.iter());
+    for (name, text) in files.filter(|(n, _)| n.ends_with(".luau")) {
         let lua = Lua::new();
-        lua.load(*text)
-            .set_name(*name)
+        lua.load(text.as_str())
+            .set_name(name.as_str())
             .into_function()
             .unwrap_or_else(|e| panic!("{name}: {e}"));
     }
@@ -16,7 +18,10 @@ fn shipped_scripts_compile() {
 #[test]
 fn shipped_generators_load_and_run_on_nothing() {
     let project = Project::new("empty");
-    for generator in shipped() {
+    for generator in crate::plugin::registry::preinstalled()
+        .iter()
+        .flat_map(|p| p.generators())
+    {
         let made = run(&project, generator).unwrap_or_else(|e| panic!("{}: {e}", generator.plugin));
         assert!(made.entities.is_empty());
     }
@@ -76,7 +81,10 @@ fn repeat_lowering_comes_from_the_cache() {
     assert_ne!(edited, warm);
     let fresh = &project;
     let mut uncached = Vec::new();
-    for generator in shipped() {
+    for generator in crate::plugin::registry::preinstalled()
+        .iter()
+        .flat_map(|p| p.generators())
+    {
         if fresh
             .entities
             .values()
@@ -128,7 +136,10 @@ fn speed() {
     };
     println!("cold  {:?}", time());
     println!("warm  {:?}", time());
-    for generator in shipped() {
+    for generator in crate::plugin::registry::preinstalled()
+        .iter()
+        .flat_map(|p| p.generators())
+    {
         let started = Instant::now();
         let made = run(&editor.project, generator).map(|m| m.entities.len());
         println!(
