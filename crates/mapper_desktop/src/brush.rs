@@ -199,36 +199,36 @@ pub(super) fn place_drag(
         view.scene_revision = None;
         return;
     }
-    if mouse.just_released(MouseButton::Left) {
-        if let Some(drag) = view.drag.take() {
-            if drag.offset != Vec3::ZERO || drag.value != 0. {
-                view.scene_revision = None;
+    if mouse.just_released(MouseButton::Left)
+        && let Some(drag) = view.drag.take()
+    {
+        if drag.offset != Vec3::ZERO || drag.value != 0. {
+            view.scene_revision = None;
+        }
+        let still = drag.offset.length_squared() <= 0.00001 && drag.value.abs() <= 0.00001;
+        // A click on a member of the selection, not a drag, picks it alone.
+        if still && drag.mode == 0 && drag.axis == 3 && !drag.others.is_empty() {
+            selection::set(&mut view, vec![drag.entity.id.clone()]);
+        }
+        if !still {
+            let Ok(mut workspace) = session.0.lock() else {
+                return;
+            };
+            let changed = selection::dragged(&drag);
+            let description = format!("Transformed {}", drag.entity.name);
+            view.status.clear();
+            if let Err(error) = workspace.edit_at(
+                drag.base,
+                "You".into(),
+                description,
+                changed
+                    .into_iter()
+                    .map(|entity| Command::Put { entity })
+                    .collect(),
+            ) {
+                view.status = error;
             }
-            let still = drag.offset.length_squared() <= 0.00001 && drag.value.abs() <= 0.00001;
-            // A click on a member of the selection, not a drag, picks it alone.
-            if still && drag.mode == 0 && drag.axis == 3 && !drag.others.is_empty() {
-                selection::set(&mut view, vec![drag.entity.id.clone()]);
-            }
-            if !still {
-                let Ok(mut workspace) = session.0.lock() else {
-                    return;
-                };
-                let changed = selection::dragged(&drag);
-                let description = format!("Transformed {}", drag.entity.name);
-                view.status.clear();
-                if let Err(error) = workspace.edit_at(
-                    drag.base,
-                    "You".into(),
-                    description,
-                    changed
-                        .into_iter()
-                        .map(|entity| Command::Put { entity })
-                        .collect(),
-                ) {
-                    view.status = error;
-                }
-                view.ui_generation = None;
-            }
+            view.ui_generation = None;
         }
     }
     let Some(cursor) = window.cursor_position() else {
@@ -305,10 +305,10 @@ pub(super) fn place_drag(
                         vec![Command::Put { entity }],
                     ) {
                         view.status = error;
-                    } else if !matches!(placed, EntityKind::LinkedProp { .. }) {
-                        if let Err(error) = arm_entity(&mut view, &workspace) {
-                            view.status = error;
-                        }
+                    } else if !matches!(placed, EntityKind::LinkedProp { .. })
+                        && let Err(error) = arm_entity(&mut view, &workspace)
+                    {
+                        view.status = error;
                     }
                     view.ui_generation = None;
                 }
@@ -416,64 +416,61 @@ pub(super) fn place_drag(
     if !mouse.just_pressed(MouseButton::Left) {
         return;
     }
-    if let Some(id) = view.selected.clone() {
-        if let Ok(mut workspace) = session.0.lock() {
-            if let Some(entity) = workspace
-                .editor
-                .project
-                .entities
-                .get(&id)
-                .filter(|entity| !entity.hidden)
-                .cloned()
-            {
-                let pivot = selection::center(&view, &workspace.editor.project);
-                let origin = pivot.unwrap_or(Vec3::from_array(entity.transform.translation));
-                let scale = gizmo_scale(camera, transform, origin);
-                let lines = gizmo_geometry(origin, scale, TRANSFORM_MODES);
-                let mut best = None;
-                let mut nearest = 10.;
-                // Arrow and scale heads win at intersections with rotation rings.
-                for line in lines.iter().filter(|line| line.mode != 1) {
-                    if let Ok(point) = camera.world_to_viewport(transform, line.end) {
-                        let distance = point.distance(cursor);
-                        if distance < nearest {
-                            nearest = distance;
-                            best = Some((line.mode, line.axis));
-                        }
-                    }
-                }
-                if best.is_none() {
-                    for line in &lines {
-                        if let (Ok(a), Ok(b)) = (
-                            camera.world_to_viewport(transform, line.start),
-                            camera.world_to_viewport(transform, line.end),
-                        ) {
-                            let distance = point_segment_distance(cursor, a, b);
-                            if distance < nearest {
-                                nearest = distance;
-                                best = Some((line.mode, line.axis));
-                            }
-                        }
-                    }
-                }
-                if let Some((mode, axis)) = best {
-                    let others =
-                        selection::companions(&view, &workspace.editor.project, &entity.id);
-                    view.drag = Some(Drag {
-                        others,
-                        pivot,
-                        base: workspace.edit_base(),
-                        entity,
-                        start: origin,
-                        offset: Vec3::ZERO,
-                        mode,
-                        axis,
-                        cursor,
-                        value: 0.,
-                    });
-                    return;
+    if let Some(id) = view.selected.clone()
+        && let Ok(mut workspace) = session.0.lock()
+        && let Some(entity) = workspace
+            .editor
+            .project
+            .entities
+            .get(&id)
+            .filter(|entity| !entity.hidden)
+            .cloned()
+    {
+        let pivot = selection::center(&view, &workspace.editor.project);
+        let origin = pivot.unwrap_or(Vec3::from_array(entity.transform.translation));
+        let scale = gizmo_scale(camera, transform, origin);
+        let lines = gizmo_geometry(origin, scale, TRANSFORM_MODES);
+        let mut best = None;
+        let mut nearest = 10.;
+        // Arrow and scale heads win at intersections with rotation rings.
+        for line in lines.iter().filter(|line| line.mode != 1) {
+            if let Ok(point) = camera.world_to_viewport(transform, line.end) {
+                let distance = point.distance(cursor);
+                if distance < nearest {
+                    nearest = distance;
+                    best = Some((line.mode, line.axis));
                 }
             }
+        }
+        if best.is_none() {
+            for line in &lines {
+                if let (Ok(a), Ok(b)) = (
+                    camera.world_to_viewport(transform, line.start),
+                    camera.world_to_viewport(transform, line.end),
+                ) {
+                    let distance = point_segment_distance(cursor, a, b);
+                    if distance < nearest {
+                        nearest = distance;
+                        best = Some((line.mode, line.axis));
+                    }
+                }
+            }
+        }
+        if let Some((mode, axis)) = best {
+            let others = selection::companions(&view, &workspace.editor.project, &entity.id);
+            view.drag = Some(Drag {
+                others,
+                pivot,
+                base: workspace.edit_base(),
+                entity,
+                start: origin,
+                offset: Vec3::ZERO,
+                mode,
+                axis,
+                cursor,
+                value: 0.,
+            });
+            return;
         }
     }
     let selected = selection::chosen(&view);
@@ -657,7 +654,7 @@ fn brush_tool(
         }
         view.brush = Some(draft);
     } else if mouse.just_pressed(MouseButton::Left) {
-        let hits = cast.cast_ray(ray, &ray_settings);
+        let hits = cast.cast_ray(ray, ray_settings);
         let surface = hits
             .first()
             .map(|(_, hit)| (hit.point, hit.normal))

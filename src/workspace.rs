@@ -144,6 +144,8 @@ impl Workspace {
         }
         self.ensure_can_replace()?;
         let path = std::path::absolute(path).map_err(|e| e.to_string())?;
+        // Its project's plugins read and check its kinds, so they come first.
+        crate::plugin::registry::activate(path.parent());
         let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
         if let Ok(mut collab) = CollabDocument::load(&bytes) {
             let project = collab.project()?;
@@ -163,6 +165,7 @@ impl Workspace {
             return Err("Leave the shared session before creating another map.".into());
         }
         self.ensure_can_replace()?;
+        crate::plugin::registry::activate(None);
         self.replace(Project::new(name), None)
     }
 
@@ -182,7 +185,6 @@ impl Workspace {
         self.saved_heads = self.collab.heads();
         self.editor = editor;
         self.path = path;
-        crate::plugin::registry::activate(self.root().ok());
         self.document_id += 1;
         self.generation += 1;
         self.latest_activity = None;

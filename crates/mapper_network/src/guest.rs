@@ -5,10 +5,10 @@ use super::*;
 impl Guest {
     pub(super) async fn get_connection(&self) -> Result<Connection, String> {
         let mut cached = self.connection.lock().await;
-        if let Some(connection) = cached.as_ref() {
-            if connection.close_reason().is_none() {
-                return Ok(connection.clone());
-            }
+        if let Some(connection) = cached.as_ref()
+            && connection.close_reason().is_none()
+        {
+            return Ok(connection.clone());
         }
         let connection = self
             .endpoint

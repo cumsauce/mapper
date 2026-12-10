@@ -60,7 +60,7 @@ return {
 			table.insert(plan, { p[1], p[3] })
 		end
 		for _, s in bus do
-			local d = t.to_line(plan, { s.at[1], s.at[3] })
+			local d = t.to_line({ s.at[1], s.at[3] }, plan)
 			assert(d < 0.3, `{s.id} {d} m off the route`)
 		end
 		local report = t.report()

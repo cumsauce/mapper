@@ -316,6 +316,7 @@ pub(super) fn install<'scope, 'env>(
     )?;
     globals.set("geo", geo)?;
     crate::geom::install(lua)?;
+    crate::script::json::install(lua)?;
 
     let material = lua.create_table()?;
     material.set(

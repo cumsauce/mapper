@@ -87,7 +87,7 @@ pub(super) fn reduce(meshes: &[&EvaluatedMesh], error: f32, smallest: f32) -> Ve
     };
     let (welded, from) = simplify::weld(&whole.positions, &whole.indices, WELD_M);
     let mut locked = vec![false; welded.positions.len()];
-    for (k, t) in welded.indices.chunks_exact(3).enumerate() {
+    for (k, t) in welded.indices.as_chunks::<3>().0.iter().enumerate() {
         let (m, c) = corners(from[k]);
         let mesh = meshes[m];
         let uv = c.map(|i| mesh.uvs.get(i).copied().unwrap_or_default());
@@ -230,8 +230,9 @@ pub(super) fn levels(project: &crate::Project, meshes: &[EvaluatedMesh]) -> Vec<
     // Meshes without levels are joined by material in the cell of their
     // entity's middle. An entity with levels is two nodes of its own at its
     // middle, so the distance a game measures is to it.
-    let mut cells: BTreeMap<(i64, i64), BTreeMap<(Option<String>, bool), EvaluatedMesh>> =
-        BTreeMap::new();
+    // By cell, then by material and whether it is solid.
+    type Cell = BTreeMap<(Option<String>, bool), EvaluatedMesh>;
+    let mut cells: BTreeMap<(i64, i64), Cell> = BTreeMap::new();
     let mut nodes = Vec::new();
     if !authored.meshes.is_empty() {
         nodes.push(authored);
@@ -332,7 +333,9 @@ mod tests {
         EvaluatedMesh {
             entity_id: "o".into(),
             normals: indices
-                .chunks_exact(3)
+                .as_chunks::<3>()
+                .0
+                .iter()
                 .flat_map(|t| {
                     let n = normal([0, 1, 2].map(|i| vertices[t[i] as usize]));
                     let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
@@ -404,7 +407,9 @@ mod tests {
         let first = [0, 1, 2].map(|i| mesh.uvs[i]);
         assert!(
             out.uvs
-                .chunks_exact(3)
+                .as_chunks::<3>()
+                .0
+                .iter()
                 .any(|uv| close(&[uv[0], uv[1], uv[2]], &first)),
             "the textured triangle lost its UVs"
         );

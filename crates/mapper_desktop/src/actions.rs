@@ -438,37 +438,36 @@ pub(super) fn set_brush_operation(
     workspace: &mut mapper::workspace::Workspace,
 ) -> Result<(), String> {
     let next = &next;
-    if let Some(mut entity) = selected_entity(view, &workspace) {
-        if let EntityKind::Brush {
+    if let Some(mut entity) = selected_entity(view, workspace)
+        && let EntityKind::Brush {
             operation, targets, ..
         } = &mut entity.kind
-        {
-            if operation == next {
-                return Ok(());
-            }
-            *operation = *next;
-            targets.clear();
-            // Follow the operation with the name, unless it was renamed.
-            if entity.name == "Brush" || entity.name == "Cut" {
-                entity.name = match next {
-                    BrushOperation::Add => "Brush",
-                    BrushOperation::Subtract => "Cut",
-                }
-                .into();
-            }
-            if *next == BrushOperation::Subtract {
-                // Becoming a cut makes it a child of the brush around it.
-                let center = Vec3::from_array(entity.transform.translation);
-                let mut others = workspace.editor.project.clone();
-                others.entities.remove(&entity.id);
-                adopt(&mut entity, &others, center);
-            }
-            workspace.edit(
-                "You".into(),
-                format!("Changed {} operation", entity.name),
-                vec![Command::Put { entity }],
-            )?;
+    {
+        if operation == next {
+            return Ok(());
         }
+        *operation = *next;
+        targets.clear();
+        // Follow the operation with the name, unless it was renamed.
+        if entity.name == "Brush" || entity.name == "Cut" {
+            entity.name = match next {
+                BrushOperation::Add => "Brush",
+                BrushOperation::Subtract => "Cut",
+            }
+            .into();
+        }
+        if *next == BrushOperation::Subtract {
+            // Becoming a cut makes it a child of the brush around it.
+            let center = Vec3::from_array(entity.transform.translation);
+            let mut others = workspace.editor.project.clone();
+            others.entities.remove(&entity.id);
+            adopt(&mut entity, &others, center);
+        }
+        workspace.edit(
+            "You".into(),
+            format!("Changed {} operation", entity.name),
+            vec![Command::Put { entity }],
+        )?;
     }
     Ok(())
 }
@@ -479,7 +478,7 @@ fn modeler_source(
     view: &mut View,
     workspace: &mut mapper::workspace::Workspace,
 ) -> Result<(), String> {
-    let Some(mut entity) = selected_entity(view, &workspace) else {
+    let Some(mut entity) = selected_entity(view, workspace) else {
         return Ok(());
     };
     let EntityKind::LinkedProp { asset, source } = &mut entity.kind else {

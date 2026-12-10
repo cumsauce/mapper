@@ -533,7 +533,9 @@ mod tests {
             for primitive in mesh["primitives"].as_array().unwrap() {
                 let at = accessor(json, &primitive["attributes"]["POSITION"]);
                 let positions: Vec<[f32; 3]> = bytes(json, bin, at)
-                    .chunks_exact(12)
+                    .as_chunks::<12>()
+                    .0
+                    .iter()
                     .map(|c| {
                         std::array::from_fn(|i| {
                             f32::from_le_bytes(c[i * 4..i * 4 + 4].try_into().unwrap())
@@ -543,15 +545,19 @@ mod tests {
                 let at = accessor(json, &primitive["indices"]);
                 let raw = bytes(json, bin, at);
                 let indices: Vec<usize> = if at["componentType"] == 5123 {
-                    raw.chunks_exact(2)
-                        .map(|c| u16::from_le_bytes([c[0], c[1]]) as usize)
+                    raw.as_chunks::<2>()
+                        .0
+                        .iter()
+                        .map(|c| u16::from_le_bytes(*c) as usize)
                         .collect()
                 } else {
-                    raw.chunks_exact(4)
-                        .map(|c| u32::from_le_bytes(c.try_into().unwrap()) as usize)
+                    raw.as_chunks::<4>()
+                        .0
+                        .iter()
+                        .map(|c| u32::from_le_bytes(*c) as usize)
                         .collect()
                 };
-                for t in indices.chunks_exact(3) {
+                for t in indices.as_chunks::<3>().0.iter() {
                     out.push([0, 1, 2].map(|k| place(positions[t[k]])));
                 }
             }

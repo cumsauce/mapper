@@ -122,7 +122,7 @@ fn biggest_road_patch() {
         }
         // Normals by direction and triangle areas.
         let (mut up, mut down, mut side, mut tiny) = (0, 0, 0, 0);
-        for t in idx.chunks_exact(3) {
+        for t in idx.as_chunks::<3>().0.iter() {
             let p = [0, 1, 2].map(|i| v[t[i] as usize]);
             let e = |k: usize| p[1][k] - p[0][k];
             let f = |k: usize| p[2][k] - p[0][k];
@@ -268,7 +268,7 @@ fn repeated_pieces() {
             }
             v
         }
-        for t in w.indices.chunks_exact(3) {
+        for t in w.indices.as_chunks::<3>().0.iter() {
             let r = root(&mut parent, t[0] as usize);
             for &v in &t[1..] {
                 let s = root(&mut parent, v as usize);
@@ -276,7 +276,7 @@ fn repeated_pieces() {
             }
         }
         let mut pieces = std::collections::HashMap::<usize, Vec<usize>>::new();
-        for (k, t) in w.indices.chunks_exact(3).enumerate() {
+        for (k, t) in w.indices.as_chunks::<3>().0.iter().enumerate() {
             pieces
                 .entry(root(&mut parent, t[0] as usize))
                 .or_default()
@@ -337,7 +337,7 @@ fn faces_pressed_together() {
         ) {
             continue;
         }
-        for t in mesh.indices.chunks_exact(3) {
+        for t in mesh.indices.as_chunks::<3>().0.iter() {
             let p = [0, 1, 2].map(|i| mesh.positions[t[i] as usize]);
             let n = mesh.normals[t[0] as usize];
             let d = n[0] * p[0][0] + n[1] * p[0][1] + n[2] * p[0][2];

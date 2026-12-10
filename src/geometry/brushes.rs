@@ -204,7 +204,10 @@ pub(super) fn evaluate(
         let brush = &brushes[owner];
         let transform = &brush.entity.transform;
         let turned = transform.rotation.iter().any(|v| *v != 0.);
-        for triangle in indices[runs[run] as usize..runs[run + 1] as usize].chunks_exact(3) {
+        for triangle in indices[runs[run] as usize..runs[run + 1] as usize]
+            .as_chunks::<3>()
+            .0
+        {
             let p = [point(triangle[0]), point(triangle[1]), point(triangle[2])];
             let [a, b] = [super::sub(p[1], p[0]), super::sub(p[2], p[0])];
             let normal = [

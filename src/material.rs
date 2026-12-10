@@ -211,10 +211,10 @@ pub fn load(root: &Path, name: &str) -> Result<Arc<Baked>, String> {
         .ok_or_else(|| format!("no material named `{name}` in Modeler's library"))?;
     static CACHE: OnceLock<Mutex<Cache>> = OnceLock::new();
     let cache = CACHE.get_or_init(Default::default);
-    if let Some((at, baked)) = cache.lock().ok().and_then(|c| c.get(&path).cloned()) {
-        if at == changed {
-            return Ok(baked);
-        }
+    if let Some((at, baked)) = cache.lock().ok().and_then(|c| c.get(&path).cloned())
+        && at == changed
+    {
+        return Ok(baked);
     }
     let doc = read(&path).ok_or_else(|| format!("material `{name}` is not a tiling material"))?;
     let size = doc.resolution.clamp(16, 1024);
@@ -256,7 +256,7 @@ pub fn load(root: &Path, name: &str) -> Result<Arc<Baked>, String> {
     let baked = Arc::new(Baked {
         size,
         tile: doc.tile.max(1e-6),
-        translucent: base.chunks_exact(4).any(|p| p[3] < 255),
+        translucent: base.as_chunks::<4>().0.iter().any(|p| p[3] < 255),
         base,
         metal_rough,
         normal,

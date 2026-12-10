@@ -1,5 +1,6 @@
 -- Helpers for the lot and district tests: blocks between streets, fills,
 -- water, and plan distances.
+local common = require("test/common")
 local places = {}
 
 local IDENTITY = { translation = { 0, 0, 0 }, rotation = { 0, 0, 0 }, scale = { 1, 1, 1 } }
@@ -57,41 +58,11 @@ function places.bent_waterfront()
 	places.waterfront_beside({ { -90, -1, 30 }, { 0, -1, 12 }, { 90, -1, 30 }, { 90, -1, 75 }, { -90, -1, 75 } })
 end
 
--- A block of four roads conformed to a noisy terrain sloping up east and south.
-function places.hill_block()
-	local function y(x, z)
-		return 0.04 * x + 0.02 * z
-	end
-	local function line(id, from, to)
-		map.shape({
-			op = "road",
-			id = id,
-			points = { { from[1], y(from[1], from[2]), from[2] }, { to[1], y(to[1], to[2]), to[2] } },
-		})
-	end
-	map.shape({ op = "terrain_create", id = "land", center = { 0, 0, 0 }, size = { 240, 240 }, spacing = 4 })
-	map.shape({ op = "terrain_noise", id = "land", amount = 9, feature = 70, seed = 3 })
-	line("n", { -100, -50 }, { 100, -50 })
-	line("s", { -100, 50 }, { 100, 50 })
-	line("w", { -50, -100 }, { -50, 100 })
-	line("e", { 50, -100 }, { 50, 100 })
-	map.shape({ op = "road_conform", terrain = "land" })
-end
-
 -- Plan distance from `p` to the segment `a`–`b` (all `[x, z]`).
 function places.to_segment(p, a, b)
 	local d = { b[1] - a[1], b[2] - a[2] }
 	local t = math.clamp(((p[1] - a[1]) * d[1] + (p[2] - a[2]) * d[2]) / math.max(d[1] * d[1] + d[2] * d[2], 1e-12), 0, 1)
 	return math.sqrt((a[1] + d[1] * t - p[1]) ^ 2 + (a[2] + d[2] * t - p[2]) ^ 2)
-end
-
--- Plan distance from `p` to the open polyline `line`.
-function places.to_line(p, line)
-	local best = math.huge
-	for i = 1, #line - 1 do
-		best = math.min(best, places.to_segment(p, line[i], line[i + 1]))
-	end
-	return best
 end
 
 -- Plan distance from `p` to the closed ring `ring`.
@@ -132,13 +103,6 @@ function places.census()
 	return { outside = outside, two = two, streets = streets }
 end
 
--- Empties the map, to build another in the same test.
-function places.reset()
-	for _, e in map.list() do
-		map.delete(e.id)
-	end
-end
-
 -- Evaluates everything the map draws, raising if it cannot.
 function places.evaluates()
 	-- No entity has the empty ID, so nothing is copied back.
@@ -167,19 +131,6 @@ function places.encode(value)
 		return string.format("%q", value)
 	end
 	return tostring(value)
-end
-
--- Whether two lists of strings are equal.
-function places.same(a, b)
-	if #a ~= #b then
-		return false
-	end
-	for i = 1, #a do
-		if a[i] ~= b[i] then
-			return false
-		end
-	end
-	return true
 end
 
 -- Meters from the promenade's back to the quay, every meter along it clear
@@ -238,5 +189,11 @@ function places.assert_even_promenade(label)
 	end
 	assert(low >= 7.5 and high <= low * 1.1, `{label or ""}: widths {low} to {high}`)
 end
+
+-- Shared with the other test helpers.
+places.reset = common.clear
+places.same = common.same
+places.hill_block = common.hill_block
+places.to_line = common.to_line
 
 return places

@@ -1,4 +1,6 @@
 //! Authoritative, renderer-independent Mapper project and editing model.
+// `!(x > 0.)` rejects NaN as well, on purpose.
+#![allow(clippy::neg_cmp_op_on_partial_ord)]
 pub mod api;
 pub mod collab;
 pub mod definitions;

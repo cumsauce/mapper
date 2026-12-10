@@ -206,9 +206,10 @@ impl Server {
                 known.join(", ")
             ))
         })?;
-        let mut result =
+        let mut result = mapper::plugin::registry::with_active(active.clone(), || {
             mapper::script::run_report(&project, &report.source, &report.modules, &json!({}))
-                .map_err(problem)?;
+        })
+        .map_err(problem)?;
         result["heads"] = json!(heads);
         Ok(CallToolResult::structured(result))
     }

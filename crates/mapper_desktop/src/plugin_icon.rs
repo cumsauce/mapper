@@ -9,7 +9,7 @@ use bevy::{
 };
 
 /// Where an icon comes from: a file of an installed plugin, or the SVG text
-/// a built-in plugin carries.
+/// a preinstalled plugin carries.
 #[derive(Clone)]
 pub enum Source {
     File(PathBuf),

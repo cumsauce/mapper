@@ -69,7 +69,20 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
   `manage_plugins`). Fixed on the way: installed plugins' generators never
   ran in the app, their reports and op checks were ignored, and their `lib`
   modules could not nest. Tests: `a_project_can_turn_a_preinstalled_plugin_off_and_on`,
-  `an_installed_plugin_builds_its_kinds_with_nested_modules`. Evidence: 216
+  `an_installed_plugin_builds_its_kinds_with_nested_modules`.
+- Clean-up after the plugin and test rounds (Dec 10, 2026): an outside
+  review's findings fixed: a map's project plugins are active before the map
+  is read; the editor redraws when plugins change (`registry::changes`);
+  a kind two plugins build is built once, the earlier plugin's; installed
+  plugins cannot take a preinstalled id; plugin data lives on the active set
+  (earlier wins, as everywhere); MCP reports run with the project's plugins
+  and data; `plugin.report` nests at most 8 deep; `generated.export_error`
+  checks a saved map in its own folder; plugin tests run with only their
+  plugin in use; scoped overrides restore on panic; the `shape_map` schema
+  says it lists only preinstalled ops. New generic `json.decode` and
+  `json.encode`; the test helpers share `tests/lib/common.luau` (two
+  hand-written JSON decoders gone). `surface.rs` and `export.rs` split under
+  800 lines; clippy down from ~150 warnings to a handful of deliberate ones. Evidence: 216
   lib tests, workspace, Luau suite, export of a 3x3 town (walks one graph with
   garages and stair cores; dead-end avenue one piece), GPU plaza render, smoke
   on the release and installed app.

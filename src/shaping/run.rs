@@ -275,7 +275,7 @@ pub(super) fn run(
             let gone: BTreeSet<usize> = triangles.iter().map(|&t| t as usize).collect();
             let (mut vertices, mut uvs, mut indices) = (Vec::new(), Vec::new(), Vec::new());
             let mut kept = BTreeMap::new();
-            for (t, tri) in patch.indices.chunks_exact(3).enumerate() {
+            for (t, tri) in patch.indices.as_chunks::<3>().0.iter().enumerate() {
                 if gone.contains(&t) {
                     continue;
                 }
@@ -299,7 +299,7 @@ pub(super) fn run(
             let patch = patch(project, id)?;
             let (mut vertices, mut uvs, mut indices) = (Vec::new(), Vec::new(), Vec::new());
             let mut known = BTreeMap::new();
-            for tri in patch.indices.chunks_exact(3) {
+            for tri in patch.indices.as_chunks::<3>().0 {
                 let p = [tri[0], tri[1], tri[2]].map(|i| patch.vertices[i as usize]);
                 let a: [f32; 3] = std::array::from_fn(|i| p[1][i] - p[0][i]);
                 let b: [f32; 3] = std::array::from_fn(|i| p[2][i] - p[0][i]);
@@ -426,9 +426,9 @@ pub(super) fn run(
             let reflect = |entity: &mut Entity| {
                 let t = &mut entity.transform;
                 t.translation[axis] = 2. * at - t.translation[axis];
-                for other in 0..3 {
+                for (other, r) in t.rotation.iter_mut().enumerate() {
                     if other != axis {
-                        t.rotation[other] = -t.rotation[other];
+                        *r = -*r;
                     }
                 }
                 t.scale[axis] = -t.scale[axis];
@@ -484,7 +484,7 @@ pub(super) fn run(
                         height_at(
                             meshes
                                 .iter()
-                                .flat_map(|m| m.positions.chunks_exact(3))
+                                .flat_map(|m| m.positions.as_chunks::<3>().0.iter())
                                 .map(|t| [t[0], t[1], t[2]]),
                             x,
                             z,

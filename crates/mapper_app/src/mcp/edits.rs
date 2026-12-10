@@ -205,13 +205,14 @@ impl Server {
             .collect();
         let preinstalled = mapper::plugin::registry::preinstalled()
             .iter()
-            .filter(|p| !installed.contains_key(p.id()))
             .map(|p| (&p.manifest, true));
         let plugins: Vec<_> = preinstalled
-            .chain(installed.values().map(|m| {
-                let shipped = mapper::plugin::registry::preinstalled_plugin(&m.id).is_some();
-                (m, shipped)
-            }))
+            .chain(
+                installed
+                    .values()
+                    .filter(|m| mapper::plugin::registry::preinstalled_plugin(&m.id).is_none())
+                    .map(|m| (m, false)),
+            )
             .map(|(manifest, shipped)| {
                 json!({
                     "enabled": mapper::plugin::is_enabled(&settings, &manifest.id),

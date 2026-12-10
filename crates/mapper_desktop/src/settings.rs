@@ -163,7 +163,7 @@ pub fn run(action: &Do, session: &Session, view: &mut View) {
                     s.name = state.name.clone();
                     // Preinstalled plugins are on unless turned off; the
                     // rest are off unless turned on.
-                    let shipped = |id: &String| builtin(id).is_some();
+                    let shipped = |id: &String| shipped_plugin(id).is_some();
                     s.plugins = state
                         .enabled
                         .iter()
@@ -272,7 +272,7 @@ pub fn model(state: &State) -> serde_json::Value {
         .installed
         .values()
         .map(|m| {
-            let shipped = builtin(&m.id).is_some();
+            let shipped = shipped_plugin(&m.id).is_some();
             json!({
                 "id": m.id,
                 "name": m.name,
@@ -313,7 +313,7 @@ pub fn model(state: &State) -> serde_json::Value {
         "can_remove": state
             .selected
             .as_ref()
-            .is_some_and(|id| builtin(id).is_none()),
+            .is_some_and(|id| shipped_plugin(id).is_none()),
         "removed": state.removed.as_ref().map(|(id, used)| json!({ "id": id, "used": used })),
         "selected": selected,
         "problems": state.problems,
@@ -398,7 +398,7 @@ fn icon_name(plugin: &plugin::Manifest) -> Option<String> {
 fn icon_file(state: &State, plugin: &plugin::Manifest) -> Option<super::plugin_icon::Source> {
     use super::plugin_icon::Source;
     let icon = plugin.icon.as_ref()?;
-    if let Some(shipped) = builtin(&plugin.id) {
+    if let Some(shipped) = shipped_plugin(&plugin.id) {
         return shipped.files.get(icon).cloned().map(Source::Svg);
     }
 
@@ -406,7 +406,7 @@ fn icon_file(state: &State, plugin: &plugin::Manifest) -> Option<super::plugin_i
 }
 
 /// The plugin of this id that ships inside Mapper, if it is one.
-fn builtin(id: &str) -> Option<&'static plugin::registry::Plugin> {
+fn shipped_plugin(id: &str) -> Option<&'static plugin::registry::Plugin> {
     plugin::registry::preinstalled_plugin(id).map(|p| p.as_ref())
 }
 

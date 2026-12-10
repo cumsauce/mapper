@@ -293,10 +293,10 @@ impl CollabDocument {
         // An undo or redo is itself a record; reverting it revives its target.
         let mut inactive = BTreeSet::new();
         for r in records.iter().rev() {
-            if !inactive.contains(&r.transaction.id) {
-                if let Some(id) = r.undo_of {
-                    inactive.insert(id);
-                }
+            if !inactive.contains(&r.transaction.id)
+                && let Some(id) = r.undo_of
+            {
+                inactive.insert(id);
             }
         }
         let depths: BTreeMap<Uuid, usize> =
@@ -572,14 +572,14 @@ fn short(number: &Value) -> Value {
         return number.clone();
     };
     let single = x as f32;
-    if f64::from(single) == x && single.is_finite() {
-        if let Some(n) = format!("{single}")
+    if f64::from(single) == x
+        && single.is_finite()
+        && let Some(n) = format!("{single}")
             .parse::<f64>()
             .ok()
             .and_then(serde_json::Number::from_f64)
-        {
-            return Value::Number(n);
-        }
+    {
+        return Value::Number(n);
     }
     number.clone()
 }

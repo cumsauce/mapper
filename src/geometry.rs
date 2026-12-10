@@ -224,7 +224,7 @@ pub(crate) fn evaluate_levels(
                 let mut mesh = EvaluatedMesh::new(e, material);
                 mesh.natural_tile = uvs.is_empty() || *uvs_in_meters;
                 mesh.detail = *detail;
-                for tri in indices.chunks_exact(3) {
+                for tri in indices.as_chunks::<3>().0 {
                     let i = [tri[0] as usize, tri[1] as usize, tri[2] as usize];
                     let p = i.map(|j| transformed(vertices[j], &e.transform));
                     let uv = i.map(|j| {
@@ -503,7 +503,9 @@ mod tests {
         // Surface area of outer cube plus the inner cavity.
         let area: f32 = mesh
             .positions
-            .chunks_exact(3)
+            .as_chunks::<3>()
+            .0
+            .iter()
             .map(|p| {
                 let a = sub(p[1], p[0]);
                 let b = sub(p[2], p[0]);
@@ -592,7 +594,7 @@ mod tests {
             .unwrap()
             .meshes
             .iter()
-            .flat_map(|m| m.positions.chunks_exact(3))
+            .flat_map(|m| m.positions.as_chunks::<3>().0.iter())
             .map(|t| {
                 let [a, b, c] = [t[0], t[1], t[2]];
                 let cross = [

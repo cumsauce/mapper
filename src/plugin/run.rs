@@ -151,10 +151,11 @@ pub fn apply(
         if let (Some(was), Some(now)) = (before.entities.get(key), work.entities.get_mut(key)) {
             now.revision = was.revision;
         }
-        if key != &id && !existing.contains(key) {
-            if let Some(entity) = work.entities.get(key) {
-                made.insert(key.clone(), mark(entity));
-            }
+        if key != &id
+            && !existing.contains(key)
+            && let Some(entity) = work.entities.get(key)
+        {
+            made.insert(key.clone(), mark(entity));
         }
     }
     if existing.contains(&id) && old.is_none() {

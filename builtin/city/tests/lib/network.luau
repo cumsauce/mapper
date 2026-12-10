@@ -1,16 +1,10 @@
 -- Helpers for the road, junction and interchange tests: the road network as
 -- the generators see it, the lanes they publish, and small measures.
+local common = require("test/common")
 local network = require("road/network")
 local ax = require("road/axis")
 
 local M = {}
-
--- Runs each op in turn on the map.
-function M.shape(ops)
-	for _, op in ops do
-		map.shape(op)
-	end
-end
 
 -- A plain road op through points.
 function M.road(id, points)
@@ -42,21 +36,6 @@ function M.network()
 	return { roads = roads, nodes = nodes, warnings = net.warnings or {} }
 end
 
--- The station `s` meters along the `index`th road's axis.
-function M.sample(index, s)
-	local net = network.new(require("ops/mapctx")())
-	return ax.sample(net.roads[index].axis, s)
-end
-
--- A point `offset` meters right of a station's axis and `up` above it.
-function M.point(x, offset, up)
-	return {
-		x.p[1] - x.d[2] * offset,
-		x.y + x.lift - offset * x.tilt + up,
-		x.p[2] + x.d[1] * offset,
-	}
-end
-
 -- The published lanes. `next`, `beside` and `leaves` index the list from 0,
 -- as in the JSON; use `M.lane(lanes, n)` to follow one.
 function M.lanes()
@@ -78,19 +57,6 @@ function M.top(meshes)
 	return top
 end
 
--- A list as text for messages.
-function M.show(v)
-	if type(v) ~= "table" then
-		return tostring(v)
-	end
-	local parts = {}
-	for k, x in v do
-		local key = if type(k) == "number" then "" else tostring(k) .. "="
-		table.insert(parts, key .. M.show(x))
-	end
-	return "{" .. table.concat(parts, ", ") .. "}"
-end
-
 function M.count(list, keep)
 	local n = 0
 	for _, x in list do
@@ -100,5 +66,11 @@ function M.count(list, keep)
 	end
 	return n
 end
+
+-- Shared with the other test helpers.
+M.shape = common.shape
+M.show = common.show
+M.sample = common.sample
+M.point = common.point
 
 return M

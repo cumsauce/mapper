@@ -11,6 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub(crate) mod json;
 mod senses;
 pub(crate) use senses::{LUAU as SENSES, SHAPES};
 
@@ -111,7 +112,7 @@ pub(crate) const LUAU: &[crate::api::Luau] = &[
     crate::api::luau(
         "generated.export_error",
         "() -> string?",
-        "Why the map as it stands would not export, or nil when it would (nothing is written).",
+        "Why the map as it stands would not export, or nil when it would. Nothing is exported; a saved map is checked in its own folder.",
     ),
     crate::api::luau(
         "plugin.report",
@@ -268,6 +269,13 @@ pub fn run_report(
     modules: &BTreeMap<String, String>,
     args: &serde_json::Value,
 ) -> Result<serde_json::Value, String> {
+    // A report may run reports (`plugin.report`), but not without end.
+    let depth = REPORTS.get();
+    if depth >= MAX_REPORTS {
+        return Err(format!("reports nest more than {MAX_REPORTS} deep"));
+    }
+    REPORTS.set(depth + 1);
+    let _back = Unnest;
     let mut copy = project.clone();
     let mut touched = BTreeSet::new();
     execute(
@@ -463,14 +471,8 @@ fn execute(
                     .values()
                     .filter(|e| e.id.contains('#'))
                     .filter(|e| {
-                        kind.as_deref().is_none_or(|k| {
-                            serde_json::to_value(&e.kind)
-                                .ok()
-                                .and_then(|v| {
-                                    v.get("type").and_then(|t| t.as_str()).map(|t| t == k)
-                                })
-                                .unwrap_or(false)
-                        })
+                        kind.as_deref()
+                            .is_none_or(|k| crate::generate::tag(&e.kind) == k)
                     })
                     .collect();
                 give(lua, &found)
@@ -481,11 +483,16 @@ fn execute(
         generated.set(
             "surfaces",
             scope.create_function(move |lua, (spec, uv): (Option<Value>, Option<[f32; 2]>)| {
-                let spec: MeshSpec = match spec {
+                let pick: SurfaceSpec = match spec {
                     Some(v) => {
                         serde_json::from_value(read(lua, v)?).map_err(mlua::Error::external)?
                     }
-                    None => MeshSpec::default(),
+                    None => SurfaceSpec::default(),
+                };
+                let spec = MeshSpec {
+                    entity: pick.entity,
+                    material: pick.material,
+                    ..MeshSpec::default()
                 };
                 let state = surface_state.borrow();
                 let scene = crate::geometry::evaluate(state.0)
@@ -517,21 +524,30 @@ fn execute(
                 give(lua, &found)
             })?,
         )?;
+        let (export_root, export_state) = (root.clone(), &state);
         generated.set(
             "export_error",
-            scope.create_function(|_, ()| {
+            scope.create_function(move |_, ()| {
+                let state = export_state.borrow();
+                // A saved map is checked in its own folder, so its linked
+                // models resolve; an unsaved one in a scratch folder.
+                if let Some(root) = &export_root {
+                    return Ok(crate::export::validate_project_export(
+                        state.0,
+                        root,
+                        &root.join("map.bsn"),
+                    )
+                    .err());
+                }
                 let dir = std::env::temp_dir().join(format!(
                     "mapper-export-check-{}-{}",
                     std::process::id(),
                     EXPORT_CHECKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
                 ));
-                std::fs::create_dir_all(dir.join("assets")).map_err(mlua::Error::external)?;
-                let found = crate::export::validate_project_export(
-                    state.borrow().0,
-                    &dir,
-                    &dir.join("assets/map.bsn"),
-                )
-                .err();
+                std::fs::create_dir_all(&dir).map_err(mlua::Error::external)?;
+                let found =
+                    crate::export::validate_project_export(state.0, &dir, &dir.join("map.bsn"))
+                        .err();
                 std::fs::remove_dir_all(&dir).ok();
                 Ok(found)
             })?,
@@ -540,6 +556,7 @@ fn execute(
         let geo = crate::geom::geo(&lua)?;
         lua.globals().set("geo", geo)?;
         crate::geom::install(&lua)?;
+        json::install(&lua)?;
         crate::geom::terrain::install(&lua, scope, &state)?;
         senses::install(scope, &state, &root, &map)?;
         let globals = lua.globals();
@@ -609,6 +626,14 @@ fn execute(
 #[cfg(test)]
 mod tests;
 
+/// Which meshes `generated.surfaces` samples.
+#[derive(serde::Deserialize, Default)]
+#[serde(default, deny_unknown_fields)]
+struct SurfaceSpec {
+    entity: Option<String>,
+    material: Option<String>,
+}
+
 /// Which drawn meshes `generated.meshes` gives.
 #[derive(serde::Deserialize, Default)]
 #[serde(default, deny_unknown_fields)]
@@ -653,3 +678,19 @@ impl MeshSpec {
 
 /// Numbers each `generated.export_error` call's scratch folder.
 static EXPORT_CHECKS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Reports running on this thread, one inside another.
+const MAX_REPORTS: usize = 8;
+
+thread_local! {
+    static REPORTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Ends a report's nesting, even when it panics.
+struct Unnest;
+
+impl Drop for Unnest {
+    fn drop(&mut self) {
+        REPORTS.set(REPORTS.get().saturating_sub(1));
+    }
+}

@@ -2,8 +2,12 @@
 //! a table of named functions; each runs on a fresh, empty map in the plugin
 //! op sandbox (`map.*`, `generated.*`, `require` of the plugin's `lib`) and
 //! passes unless it raises an error. Nothing here knows what a plugin makes.
-use crate::Project;
+use crate::{
+    Project,
+    plugin::registry::{self, Active},
+};
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 /// One test that failed: `file: name: message`.
 #[derive(Debug, Clone)]
@@ -96,17 +100,25 @@ fn renumber(message: &str) -> String {
 }
 
 /// Runs every test of `files` (`(file name, source)`), keeping those whose
-/// `file/name` contains `only` when given. Files run side by side, each on
-/// its own thread; the tests of a file run in order.
+/// `file/name` contains `only` when given, with `plugins` in use (or the
+/// process's). Files run side by side, each on its own thread; the tests of
+/// a file run in order.
 pub fn run(
     files: &[(String, String)],
     modules: &BTreeMap<String, String>,
+    plugins: Option<Arc<Active>>,
     only: Option<&str>,
 ) -> Outcome {
+    let plugins = plugins.unwrap_or_else(registry::active);
     let parts: Vec<Outcome> = std::thread::scope(|scope| {
         let running: Vec<_> = files
             .iter()
-            .map(|(file, source)| scope.spawn(move || run_file(file, source, modules, only)))
+            .map(|(file, source)| {
+                let plugins = plugins.clone();
+                scope.spawn(move || {
+                    registry::with_active(plugins, || run_file(file, source, modules, only))
+                })
+            })
             .collect();
         running
             .into_iter()
@@ -210,7 +222,9 @@ mod tests {
                 continue;
             }
             let modules = with_helpers(&plugin.modules(), &tests);
-            let outcome = run(&files, &modules, only.as_deref());
+            // Only the plugin itself is in use, whatever the process has open.
+            let alone = Arc::new(Active::new(vec![plugin.clone()]));
+            let outcome = run(&files, &modules, Some(alone), only.as_deref());
             ran += outcome.ran;
             failed.extend(
                 outcome
@@ -235,7 +249,7 @@ mod tests {
             "return {\n ok = function() end,\n bad = function()\n  assert(false, \"no\")\n end,\n}"
                 .to_owned(),
         )];
-        let outcome = run(&files, &modules, None);
+        let outcome = run(&files, &modules, None, None);
         assert_eq!(outcome.ran, 2);
         assert_eq!(outcome.failed.len(), 1);
         let f = &outcome.failed[0];
@@ -260,7 +274,7 @@ mod tests {
 }"#
             .to_owned(),
         )];
-        let outcome = run(&files, &modules, None);
+        let outcome = run(&files, &modules, None, None);
         assert!(outcome.failed.is_empty(), "{:?}", outcome.failed);
     }
 }

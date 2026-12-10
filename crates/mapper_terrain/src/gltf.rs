@@ -107,7 +107,7 @@ pub(crate) fn apply(
             layers: splat
                 .layers
                 .iter()
-                .zip(layers.chunks_exact(3))
+                .zip(layers.as_chunks::<3>().0.iter())
                 .map(|(layer, maps)| Layer {
                     tile_m: layer.tile_m,
                     base: &maps[0],
@@ -231,7 +231,7 @@ pub(crate) fn apply_surfaces(
             .layered
             .slots
             .iter()
-            .zip(pixels.chunks_exact(3))
+            .zip(pixels.as_chunks::<3>().0.iter())
             .map(|(slot, maps)| Layer {
                 tile_m: slot.tile_m,
                 base: &maps[0],

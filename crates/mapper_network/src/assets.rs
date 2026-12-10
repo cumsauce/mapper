@@ -80,10 +80,10 @@ pub(super) fn store_upload(
         });
     }
     let part = dir.join(format!(".{actor}-{digest}.part"));
-    if let Ok(meta) = fs::symlink_metadata(&part) {
-        if !meta.is_file() || meta.file_type().is_symlink() {
-            return Err("Invalid upload destination".into());
-        }
+    if let Ok(meta) = fs::symlink_metadata(&part)
+        && (!meta.is_file() || meta.file_type().is_symlink())
+    {
+        return Err("Invalid upload destination".into());
     }
     let mut file = fs::OpenOptions::new()
         .create(true)

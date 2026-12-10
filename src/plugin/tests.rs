@@ -531,3 +531,87 @@ end"##,
         lowered.entities.keys()
     );
 }
+
+/// A plugin folder with `files`, read as a plugin.
+fn throwaway(id: &str, manifest: Value, files: &[(&str, &str)]) -> (Temp, registry::Plugin) {
+    let home = Temp::new();
+    let mut manifest = manifest;
+    manifest["id"] = json!(id);
+    manifest["name"] = json!(id);
+    manifest["version"] = json!("1");
+    std::fs::write(home.0.join(MANIFEST), manifest.to_string()).unwrap();
+    for (path, text) in files {
+        let at = home.0.join(path);
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::fs::write(at, text).unwrap();
+    }
+    let plugin = registry::Plugin::read(&home.0).unwrap();
+    (home, plugin)
+}
+
+#[test]
+fn a_plugin_cannot_take_a_preinstalled_ones_id() {
+    let library = Temp::new();
+    let id = registry::preinstalled()[0].id().to_owned();
+    let (home, _) = throwaway(&id, json!({}), &[]);
+    let refused = install(&library.0, &home.0);
+    assert!(refused.is_err_and(|e| e.contains("preinstalled")));
+}
+
+/// Where two plugins in use add the same kind, op or data key, the earlier
+/// one's is the one used, everywhere.
+#[test]
+fn the_earlier_plugin_wins_a_shared_kind_and_data_key() {
+    let generator = "return function(ctx) end";
+    let make = |id: &str, colour: &str| {
+        throwaway(
+            id,
+            json!({"generators": [{"kinds": ["shared", id], "script": "g.luau"}]}),
+            &[
+                ("g.luau", generator),
+                (
+                    "palette.json",
+                    &format!(r#"{{"wall": "{colour}", "{id}": 1}}"#),
+                ),
+            ],
+        )
+    };
+    let ((_a_home, a), (_b_home, b)) = (make("first", "red"), make("second", "blue"));
+    let active = registry::Active::new(vec![std::sync::Arc::new(a), std::sync::Arc::new(b)]);
+    let kinds = active.kinds();
+    let builders: Vec<&str> = kinds
+        .iter()
+        .filter(|(k, _)| k == "shared")
+        .map(|(_, p)| p.as_str())
+        .collect();
+    assert_eq!(builders, ["first"], "one generator builds a kind");
+    assert!(kinds.iter().any(|(k, p)| k == "second" && p == "second"));
+    let palette = active.data("palette.json");
+    assert_eq!(palette["wall"], "red");
+    assert_eq!(palette["first"], 1);
+    assert_eq!(palette["second"], 1);
+}
+
+/// A report that runs itself stops with an error instead of overflowing.
+#[test]
+fn reports_cannot_nest_without_end() {
+    let (_home, plugin) = throwaway(
+        "loop",
+        json!({"reports": [{"id": "again", "script": "r.luau"}]}),
+        &[(
+            "r.luau",
+            r#"return function() return plugin.report("again") end"#,
+        )],
+    );
+    let active = std::sync::Arc::new(registry::Active::new(vec![std::sync::Arc::new(plugin)]));
+    let report = active.report("again").unwrap().clone();
+    let found = registry::with_active(active, || {
+        crate::script::run_report(
+            &crate::Project::new("t"),
+            &report.source,
+            &report.modules,
+            &Value::Null,
+        )
+    });
+    assert!(found.is_err_and(|e| e.contains("nest")));
+}

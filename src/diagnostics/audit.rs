@@ -159,12 +159,11 @@ pub fn audit_map<'a>(
                 error.to_string(),
             );
         }
-        if definitions_valid {
-            if let Some(definitions) = &project.definitions {
-                if let Err(error) = definitions.validate_components(&entity.components) {
-                    report.issue(Severity::Error, ALL, id, "invalid_components", error);
-                }
-            }
+        if definitions_valid
+            && let Some(definitions) = &project.definitions
+            && let Err(error) = definitions.validate_components(&entity.components)
+        {
+            report.issue(Severity::Error, ALL, id, "invalid_components", error);
         }
         if entity.hidden {
             continue;
@@ -200,20 +199,20 @@ pub fn audit_map<'a>(
                 error.to_string(),
             );
         }
-        if let EntityKind::Collider { shape } = &entity.kind {
-            if let Err(error) = collider_geometry(entity, shape) {
-                report.issue(
-                    Severity::Error,
-                    &[AuditScope::Senses, AuditScope::BsnExport],
-                    id,
-                    if matches!(shape, ColliderShape::Mesh) {
-                        "ownerless_mesh_collider"
-                    } else {
-                        "invalid_collider"
-                    },
-                    error,
-                );
-            }
+        if let EntityKind::Collider { shape } = &entity.kind
+            && let Err(error) = collider_geometry(entity, shape)
+        {
+            report.issue(
+                Severity::Error,
+                &[AuditScope::Senses, AuditScope::BsnExport],
+                id,
+                if matches!(shape, ColliderShape::Mesh) {
+                    "ownerless_mesh_collider"
+                } else {
+                    "invalid_collider"
+                },
+                error,
+            );
         }
         if let EntityKind::LinkedProp { asset, .. } = &entity.kind {
             match root {

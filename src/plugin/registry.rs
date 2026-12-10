@@ -4,9 +4,7 @@
 //! user's library and enabled per project. Past that nothing tells them
 //! apart: the project's active plugins give every op, hook, report and
 //! generator, whatever their source.
-use super::{
-    MANIFEST, Manifest, PluginHook, PluginOp, PluginReport, ReportDecl, Settings, plain_id,
-};
+use super::{MANIFEST, Manifest, PluginHook, PluginOp, PluginReport, Settings, plain_id};
 use crate::generate::Generator;
 use std::{
     collections::BTreeMap,
@@ -24,8 +22,6 @@ pub struct Plugin {
     pub manifest: Manifest,
     /// `.luau`, `.json` and `.svg` files by path (`lib/road/axis.luau`).
     pub files: BTreeMap<String, String>,
-    /// Ships inside Mapper.
-    pub preinstalled: bool,
     /// The folder it was read from; none for a preinstalled one.
     pub home: Option<PathBuf>,
     parts: OnceLock<Parts>,
@@ -45,7 +41,6 @@ impl Plugin {
         Self {
             manifest,
             files,
-            preinstalled: home.is_none(),
             home,
             parts: OnceLock::new(),
         }
@@ -61,6 +56,11 @@ impl Plugin {
 
     pub fn id(&self) -> &str {
         &self.manifest.id
+    }
+
+    /// Ships inside Mapper.
+    pub fn is_preinstalled(&self) -> bool {
+        self.home.is_none()
     }
 
     /// The file at `path` inside the plugin.
@@ -221,59 +221,70 @@ pub fn preinstalled_plugin(id: &str) -> Option<&'static Arc<Plugin>> {
 }
 
 /// The plugins a project with `settings` uses: the preinstalled ones it does
-/// not turn off, then those it enables from `library`, in order. An enabled
-/// library plugin with a preinstalled one's id takes its place. Plugins that
-/// cannot be read are left out.
+/// not turn off, then those it enables from `library`, in order. A library
+/// plugin cannot take a preinstalled one's id (`install` refuses it), and
+/// plugins that cannot be read are left out.
 pub fn enabled(library: Option<&Path>, settings: &Settings) -> Vec<Arc<Plugin>> {
-    let mut found: Vec<Arc<Plugin>> = Vec::new();
-    let installed: Vec<Arc<Plugin>> = match library {
-        Some(library) => settings
-            .plugins
-            .iter()
-            .filter(|id| plain_id(id))
-            .filter_map(|id| Plugin::read(&library.join(id)).ok())
-            .filter(|p| settings.plugins.contains(p.id()))
-            .map(Arc::new)
-            .collect(),
-        None => Vec::new(),
-    };
-    for plugin in preinstalled() {
-        if settings.disabled.contains(plugin.id()) {
-            continue;
-        }
-        match installed.iter().find(|p| p.id() == plugin.id()) {
-            Some(own) => found.push(own.clone()),
-            None => found.push(plugin.clone()),
-        }
-    }
-    for plugin in installed {
-        if !found.iter().any(|p| p.id() == plugin.id()) {
-            found.push(plugin);
+    let mut found: Vec<Arc<Plugin>> = preinstalled()
+        .iter()
+        .filter(|p| !settings.disabled.contains(p.id()))
+        .cloned()
+        .collect();
+    if let Some(library) = library {
+        for id in settings.plugins.iter().filter(|id| plain_id(id)) {
+            if preinstalled_plugin(id).is_some() {
+                continue;
+            }
+            if let Ok(plugin) = Plugin::read(&library.join(id)) {
+                found.push(Arc::new(plugin));
+            }
         }
     }
     found
 }
 
-/// The plugins in use, and what they add, in order: earlier ones win.
+/// Data files by name: each an object, merged by key.
+pub type Data = BTreeMap<String, serde_json::Map<String, serde_json::Value>>;
+
+/// The plugins in use, and what they add, in order. Where two add the same
+/// thing (an op, a kind, a report, a key of a data file), the earlier wins.
 pub struct Active {
     pub plugins: Vec<Arc<Plugin>>,
-    /// Each generator with the hash of its scripts, for the cache.
+    /// Each generator with the hash of its scripts, for the cache; a kind
+    /// an earlier generator builds is taken out of later ones.
     generators: Vec<(Generator, u64)>,
+    /// The plugins' JSON data files (all but the manifest) merged by name.
+    data: Data,
 }
 
 impl Active {
     pub fn new(plugins: Vec<Arc<Plugin>>) -> Self {
-        let generators = plugins
-            .iter()
-            .flat_map(|p| p.generators().iter().cloned())
-            .map(|g| {
-                let hash = crate::generate::script_hash(&g);
-                (g, hash)
-            })
-            .collect();
+        let mut claimed = std::collections::BTreeSet::new();
+        let mut generators = Vec::new();
+        for generator in plugins.iter().flat_map(|p| p.generators()) {
+            let mut generator = generator.clone();
+            generator.kinds.retain(|k| claimed.insert(k.clone()));
+            if generator.kinds.is_empty() {
+                continue;
+            }
+            let hash = crate::generate::script_hash(&generator);
+            generators.push((generator, hash));
+        }
+        let mut data = Data::new();
+        for plugin in &plugins {
+            for (name, text) in plugin.data() {
+                if let Ok(serde_json::Value::Object(set)) = serde_json::from_str(text) {
+                    let merged = data.entry(name.to_owned()).or_default();
+                    for (key, value) in set {
+                        merged.entry(key).or_insert(value);
+                    }
+                }
+            }
+        }
         Self {
             plugins,
             generators,
+            data,
         }
     }
 
@@ -315,18 +326,23 @@ impl Active {
             .flat_map(|(g, _)| g.kinds.iter().map(|k| (k.clone(), g.plugin.clone())))
             .collect()
     }
-}
 
-/// The plugin of each report declaration, for listing.
-pub fn report_decls(active: &Active) -> Vec<(String, ReportDecl)> {
-    active
-        .reports()
-        .map(|r| (r.plugin.clone(), r.decl.clone()))
-        .collect()
+    /// The merged data file `name` (`roads.json`), or empty.
+    pub fn data(&self, name: &str) -> serde_json::Map<String, serde_json::Value> {
+        self.data.get(name).cloned().unwrap_or_default()
+    }
+
+    /// Every merged data file.
+    pub fn data_files(&self) -> &Data {
+        &self.data
+    }
 }
 
 /// The open project's folder and its plugins.
 static ACTIVE: RwLock<Option<(Option<PathBuf>, Arc<Active>)>> = RwLock::new(None);
+
+/// Counts changes to the process's plugins, so views know to redraw.
+static CHANGES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 thread_local! {
     /// Plugins in use for one operation on this thread; see [`with_active`].
@@ -353,12 +369,32 @@ pub fn active() -> Arc<Active> {
         .unwrap_or_else(every_preinstalled)
 }
 
+/// How many times the process's plugins have changed; a view that drew
+/// with an older count draws again.
+pub fn changes() -> u64 {
+    CHANGES.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Puts back this thread's plugins when an operation ends, even by a panic.
+struct Restore(Option<Arc<Active>>);
+
+impl Drop for Restore {
+    fn drop(&mut self) {
+        let before = self.0.take();
+        SCOPED.with(|s| *s.borrow_mut() = before);
+    }
+}
+
 /// Runs `work` with `plugins` in use on this thread.
 pub fn with_active<T>(plugins: Arc<Active>, work: impl FnOnce() -> T) -> T {
-    let before = SCOPED.with(|s| s.replace(Some(plugins)));
-    let result = work();
-    SCOPED.with(|s| *s.borrow_mut() = before);
-    result
+    let _restore = Restore(SCOPED.with(|s| s.replace(Some(plugins))));
+    work()
+}
+
+/// Runs `work` with the plugins of the project holding `folder` in use on
+/// this thread: what an edit, a report or a tool of that project runs with.
+pub fn within<T>(folder: Option<&Path>, work: impl FnOnce() -> T) -> T {
+    with_active(for_folder(folder), work)
 }
 
 /// The plugins the project holding `folder` uses (every preinstalled one
@@ -375,11 +411,9 @@ pub fn for_project(library: Option<&Path>, folder: Option<&Path>) -> Arc<Active>
     let settings = super::project(folder).map(|(_, s)| s).unwrap_or_default();
     let plugins = enabled(library, &settings);
     // Preinstalled plugins never change, so their set is built once.
-    if plugins.iter().all(|p| p.preinstalled) {
-        let all = every_preinstalled();
-        if all.plugins.len() == plugins.len() {
-            return all;
-        }
+    let all = every_preinstalled();
+    if plugins.len() == all.plugins.len() && plugins.iter().all(|p| p.is_preinstalled()) {
+        return all;
     }
     Arc::new(Active::new(plugins))
 }
@@ -391,34 +425,33 @@ fn project_root(folder: &Path) -> PathBuf {
         .unwrap_or_else(|_| folder.to_owned())
 }
 
+fn open_root() -> Option<PathBuf> {
+    ACTIVE
+        .read()
+        .unwrap()
+        .as_ref()
+        .and_then(|(root, _)| root.clone())
+}
+
 /// Makes the plugins of the project holding `folder` the ones in use for
 /// the process: when a map opens or is saved somewhere else.
 pub fn activate(folder: Option<&Path>) {
     let found = for_folder(folder);
     *ACTIVE.write().unwrap() = Some((folder.map(project_root), found));
+    CHANGES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 }
 
 /// After the plugins of the project holding `folder` changed: if it is the
 /// open project, its plugins are read again.
 pub fn refresh(folder: &Path) {
-    let open = ACTIVE
-        .read()
-        .unwrap()
-        .as_ref()
-        .and_then(|(root, _)| root.clone());
-    if open.as_deref() == Some(project_root(folder).as_path()) {
+    if open_root().as_deref() == Some(project_root(folder).as_path()) {
         activate(Some(folder));
     }
 }
 
 /// After plugins were installed or removed: the open project's are read again.
 pub fn refresh_open() {
-    let open = ACTIVE
-        .read()
-        .unwrap()
-        .as_ref()
-        .and_then(|(root, _)| root.clone());
-    if let Some(root) = open {
+    if let Some(root) = open_root() {
         activate(Some(&root));
     }
 }

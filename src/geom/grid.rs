@@ -180,10 +180,10 @@ pub(crate) fn install(lua: &Lua) -> mlua::Result<()> {
                 reached.set(n + 1, grid.seen[j * grid.columns + i])?;
             }
             out.set("reached", reached)?;
-            if spec.bounds {
-                if let Some(b) = grid.bounds() {
-                    out.set("bounds", b.to_vec())?;
-                }
+            if spec.bounds
+                && let Some(b) = grid.bounds()
+            {
+                out.set("bounds", b.to_vec())?;
             }
             Ok(out)
         })?,

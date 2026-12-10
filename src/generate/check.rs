@@ -39,9 +39,12 @@ fn hash(value: &Value, h: &mut DefaultHasher) {
     }
 }
 
+/// A validator loaded into its own Luau state, or why it did not load.
+type Loaded = Result<(Lua, mlua::Function), String>;
+
 thread_local! {
     /// Loaded validators by the hash of their source.
-    static SCRIPTS: RefCell<HashMap<u64, Result<(Lua, mlua::Function), String>>> =
+    static SCRIPTS: RefCell<HashMap<u64, Loaded>> =
         RefCell::default();
     /// Results by the hash of validator, kind and data.
     static SEEN: RefCell<HashMap<u64, Option<String>>> = RefCell::default();
@@ -121,11 +124,11 @@ fn validate(
 /// otherwise what is wrong. Kinds no generator builds are not checked.
 pub fn check(kind: &str, data: &Map<String, Value>) -> Result<(), String> {
     with(kind, |generator| {
-        if let Some(doc) = generator.docs.get(kind) {
-            if doc.schema.is_object() {
-                // `check` reads objects; this borrows nothing it keeps.
-                schema::check_map(&doc.schema, data)?;
-            }
+        if let Some(doc) = generator.docs.get(kind)
+            && doc.schema.is_object()
+        {
+            // `check` reads objects; this borrows nothing it keeps.
+            schema::check_map(&doc.schema, data)?;
         }
         match &generator.validator {
             Some(source) => validate(generator, source, kind, data).map_or(Ok(()), Err),

@@ -50,17 +50,17 @@ pub fn check(schema: &Value, value: &Value, at: &str) -> Result<(), String> {
         }
         _ => {}
     }
-    if let Some(Value::Array(options)) = schema.get("enum") {
-        if !options.contains(value) {
-            // Worded as serde words an unknown enum variant.
-            let plain = |v: &Value| v.as_str().map_or_else(|| v.to_string(), str::to_owned);
-            let names: Vec<String> = options.iter().map(|o| format!("`{}`", plain(o))).collect();
-            return Err(format!(
-                "unknown variant `{}`, expected one of {}",
-                plain(value),
-                names.join(", ")
-            ));
-        }
+    if let Some(Value::Array(options)) = schema.get("enum")
+        && !options.contains(value)
+    {
+        // Worded as serde words an unknown enum variant.
+        let plain = |v: &Value| v.as_str().map_or_else(|| v.to_string(), str::to_owned);
+        let names: Vec<String> = options.iter().map(|o| format!("`{}`", plain(o))).collect();
+        return Err(format!(
+            "unknown variant `{}`, expected one of {}",
+            plain(value),
+            names.join(", ")
+        ));
     }
     if let Some(n) = value.as_f64() {
         let bound = |key: &str| schema.get(key).and_then(Value::as_f64);
@@ -105,19 +105,18 @@ pub fn check(schema: &Value, value: &Value, at: &str) -> Result<(), String> {
 }
 
 fn object(schema: &Map<String, Value>, map: &Map<String, Value>, at: &str) -> Result<(), String> {
-    if let Some(Value::Array(required)) = schema.get("required") {
-        if let Some(missing) = required
+    if let Some(Value::Array(required)) = schema.get("required")
+        && let Some(missing) = required
             .iter()
             .filter_map(Value::as_str)
             .find(|key| !map.contains_key(*key))
-        {
-            let missing = if at.is_empty() {
-                missing.to_owned()
-            } else {
-                format!("{at}.{missing}")
-            };
-            return Err(format!("missing field `{missing}`"));
-        }
+    {
+        let missing = if at.is_empty() {
+            missing.to_owned()
+        } else {
+            format!("{at}.{missing}")
+        };
+        return Err(format!("missing field `{missing}`"));
     }
     let properties = schema.get("properties").and_then(Value::as_object);
     for (key, item) in map {
@@ -158,10 +157,10 @@ pub fn fill(schema: &Value, value: &mut Value) {
     let Some(schema) = schema.as_object() else {
         return;
     };
-    if let Some(Value::Array(options)) = schema.get("oneOf") {
-        if let Some(option) = options.iter().find(|o| check(o, value, "").is_ok()) {
-            fill(option, value);
-        }
+    if let Some(Value::Array(options)) = schema.get("oneOf")
+        && let Some(option) = options.iter().find(|o| check(o, value, "").is_ok())
+    {
+        fill(option, value);
     }
     match value {
         Value::Object(map) => fill_object(schema, map),

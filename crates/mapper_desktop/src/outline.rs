@@ -141,12 +141,10 @@ pub(super) fn project_assets(root: &Path, search: &str) -> Vec<PathBuf> {
                 && path.extension().and_then(|s| s.to_str()).is_some_and(|s| {
                     s.eq_ignore_ascii_case("glb") || s.eq_ignore_ascii_case("gltf")
                 })
+                && let Ok(relative) = path.strip_prefix(root)
+                && relative.to_string_lossy().to_lowercase().contains(search)
             {
-                if let Ok(relative) = path.strip_prefix(root) {
-                    if relative.to_string_lossy().to_lowercase().contains(search) {
-                        out.push(relative.to_owned());
-                    }
-                }
+                out.push(relative.to_owned());
             }
         }
     }

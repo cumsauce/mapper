@@ -31,14 +31,6 @@ pub fn is_core(name: &str) -> bool {
     core_ops().iter().any(|n| n == name)
 }
 
-/// Every op of the plugins the project at `root` uses. Earlier ones win.
-pub fn plugin_ops(root: Option<&std::path::Path>) -> Vec<crate::plugin::PluginOp> {
-    crate::plugin::registry::for_folder(root)
-        .ops()
-        .cloned()
-        .collect()
-}
-
 /// The usual error for an op nobody provides.
 fn unknown(op: &str, ops: &[crate::plugin::PluginOp]) -> String {
     let names: Vec<String> = core_ops()
@@ -52,7 +44,7 @@ fn unknown(op: &str, ops: &[crate::plugin::PluginOp]) -> String {
     )
 }
 
-/// Checks an op without running it: a plugin op must be a built-in one and
+/// Checks an op without running it: a plugin op must be one of the plugins in use and
 /// its arguments must fit its schema. Core ops were checked when read.
 pub fn check_op(op: &ShapeOp) -> Result<(), String> {
     let ShapeOp::Custom { op, args } = op else {
@@ -95,13 +87,31 @@ pub fn apply_in(
     root: Option<&std::path::Path>,
     ops: &[ShapeOp],
 ) -> Result<Shaped, String> {
-    let before = ROOT.with(|r| r.replace(root.map(std::path::Path::to_owned)));
-    let plugins = crate::plugin::registry::for_folder(root);
-    let result = crate::plugin::registry::with_active(plugins, || {
-        crate::plugin::with_data(root, || apply_ops(project, root, ops))
-    });
-    ROOT.with(|r| *r.borrow_mut() = before);
-    result
+    scoped(&ROOT, root.map(std::path::Path::to_owned), || {
+        crate::plugin::registry::within(root, || apply_ops(project, root, ops))
+    })
+}
+
+/// Runs `f` with `value` in the thread-local `cell`, putting the old value
+/// back afterwards, even when `f` panics.
+fn scoped<V: 'static, T>(
+    cell: &'static std::thread::LocalKey<std::cell::RefCell<V>>,
+    value: V,
+    f: impl FnOnce() -> T,
+) -> T {
+    struct Restore<V: 'static>(
+        &'static std::thread::LocalKey<std::cell::RefCell<V>>,
+        Option<V>,
+    );
+    impl<V: 'static> Drop for Restore<V> {
+        fn drop(&mut self) {
+            if let Some(before) = self.1.take() {
+                self.0.with(|c| *c.borrow_mut() = before);
+            }
+        }
+    }
+    let _restore = Restore(cell, Some(cell.with(|c| c.replace(value))));
+    f()
 }
 
 /// The project folder of the map being shaped, if it is saved.
@@ -116,10 +126,7 @@ pub(crate) fn selection() -> Vec<String> {
 
 /// Runs `f` with `ids` as the selection.
 fn selecting<T>(ids: &[String], f: impl FnOnce() -> T) -> T {
-    let before = SELECTION.with(|s| s.replace(ids.to_vec()));
-    let result = f();
-    SELECTION.with(|s| *s.borrow_mut() = before);
-    result
+    scoped(&SELECTION, ids.to_vec(), f)
 }
 
 thread_local! {
@@ -162,8 +169,7 @@ fn custom(
     result
 }
 
-/// Runs every `deleted` hook, built-in and of the plugins the project
-/// enables, after a delete removed `deleted`; then the ops each returns.
+/// Runs every `deleted` hook of the plugins in use after a delete removed `deleted`; then the ops each returns.
 fn after_delete(
     project: &mut Project,
     deleted: &[Entity],

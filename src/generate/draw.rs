@@ -130,7 +130,7 @@ impl Drawing {
                 self.0.insert(material, part);
                 continue;
             }
-            for t in part.indices.chunks_exact(3) {
+            for t in part.indices.as_chunks::<3>().0 {
                 let p = [0, 1, 2].map(|i| part.vertices[t[i] as usize]);
                 let e = |k: usize| p[1][k] - p[0][k];
                 let f = |k: usize| p[2][k] - p[0][k];

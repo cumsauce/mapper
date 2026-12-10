@@ -23,15 +23,25 @@ pub(super) fn plugin_op_schema(op: &mapper::plugin::PluginOp) -> Value {
     Value::Object(schema)
 }
 
-/// `shape_map.ops`: the core ops and the ops of the plugins in use.
+/// `shape_map.ops`: the core ops, the preinstalled plugins' ops, and any
+/// other plugin's op. The tool list is built once, when the server starts, so
+/// the ops of installed plugins (which depend on the project) are described
+/// by `describe_op` instead; the server checks every op when it runs.
 pub(super) fn op_list_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
     let core = generator.subschema_for::<mapper::shaping::ShapeOp>();
     let mut any = vec![serde_json::to_value(core).unwrap_or_default()];
     any.extend(
-        mapper::plugin::registry::active()
-            .ops()
+        mapper::plugin::registry::preinstalled()
+            .iter()
+            .flat_map(|p| p.ops())
             .map(plugin_op_schema),
     );
+    any.push(json!({
+        "type": "object",
+        "description": "An op of an installed plugin the project uses; describe_op gives its arguments.",
+        "properties": {"op": {"type": "string"}},
+        "required": ["op"],
+    }));
     let schema = json!({"type": "array", "items": {"anyOf": any}});
     schema.try_into().unwrap_or_default()
 }
@@ -47,7 +57,7 @@ pub(super) fn describe_plugin_op(op: &mapper::plugin::PluginOp) -> Value {
     })
 }
 
-/// What describe_op says about an entity kind a built-in plugin defines,
+/// What describe_op says about an entity kind a plugin in use defines,
 /// from its declaration.
 pub(super) fn describe_plugin_kind(
     kind: &str,

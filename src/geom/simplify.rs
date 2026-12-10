@@ -37,7 +37,7 @@ pub fn weld(positions: &[V3], indices: &[u32], eps: f32) -> (Mesh, Vec<usize>) {
         map.push(index);
     }
     let mut origin = Vec::new();
-    for (k, t) in indices.chunks_exact(3).enumerate() {
+    for (k, t) in indices.as_chunks::<3>().0.iter().enumerate() {
         let [a, b, c] = [0, 1, 2].map(|i| map[t[i] as usize]);
         if a != b && b != c && a != c {
             out.indices.extend([a, b, c]);
@@ -143,7 +143,9 @@ pub fn simplify(mesh: &Mesh, error: f32, locked: &[bool], groups: &[u32]) -> (Me
     let mut pos = mesh.positions.clone();
     let mut faces: Vec<[u32; 3]> = mesh
         .indices
-        .chunks_exact(3)
+        .as_chunks::<3>()
+        .0
+        .iter()
         .map(|t| [t[0], t[1], t[2]])
         .collect();
     let mut alive = vec![true; faces.len()];
@@ -222,14 +224,14 @@ pub fn simplify(mesh: &Mesh, error: f32, locked: &[bool], groups: &[u32]) -> (Me
                 pos: &[V3],
                 q: &[Quadric],
                 stamp: &[u32]| {
-        if let Some((cost, ..)) = best(a, b, pos, q) {
-            if cost <= limit {
-                heap.push(Candidate {
-                    cost,
-                    edge: [a, b],
-                    stamps: [stamp[a as usize], stamp[b as usize]],
-                });
-            }
+        if let Some((cost, ..)) = best(a, b, pos, q)
+            && cost <= limit
+        {
+            heap.push(Candidate {
+                cost,
+                edge: [a, b],
+                stamps: [stamp[a as usize], stamp[b as usize]],
+            });
         }
     };
     let mut keys: Vec<[u32; 2]> = edges.keys().copied().collect();
@@ -357,7 +359,7 @@ pub fn without_small(mesh: &Mesh, size: f32) -> Vec<usize> {
         }
         v
     }
-    for t in mesh.indices.chunks_exact(3) {
+    for t in mesh.indices.as_chunks::<3>().0 {
         let r = root(&mut parent, t[0]);
         for &v in &t[1..] {
             let s = root(&mut parent, v);
@@ -381,7 +383,9 @@ pub fn without_small(mesh: &Mesh, size: f32) -> Vec<usize> {
         })
     };
     mesh.indices
-        .chunks_exact(3)
+        .as_chunks::<3>()
+        .0
+        .iter()
         .enumerate()
         .filter(|(_, t)| big(root(&mut parent, t[0])))
         .map(|(i, _)| i)
@@ -413,7 +417,9 @@ mod tests {
 
     fn area(m: &Mesh) -> f64 {
         m.indices
-            .chunks_exact(3)
+            .as_chunks::<3>()
+            .0
+            .iter()
             .map(|t| {
                 let n = normal([0, 1, 2].map(|i| m.positions[t[i] as usize]));
                 dot(n, n).sqrt() / 2.
@@ -445,7 +451,7 @@ mod tests {
         let (s, _) = simplify(&m, 0.01, &[], &[]);
         // The crease along x = 2 is kept: no corner leaves its planes.
         assert!(s.triangles() >= 4);
-        for t in s.indices.chunks_exact(3) {
+        for t in s.indices.as_chunks::<3>().0.iter() {
             let ps = [0, 1, 2].map(|i| s.positions[t[i] as usize]);
             let lo = ps.iter().map(|p| p[0]).fold(f32::MAX, f32::min);
             let hi = ps.iter().map(|p| p[0]).fold(f32::MIN, f32::max);
@@ -480,7 +486,9 @@ mod tests {
         let mut m = grid(3);
         let back: Vec<u32> = m
             .indices
-            .chunks_exact(3)
+            .as_chunks::<3>()
+            .0
+            .iter()
             .flat_map(|t| [t[0], t[2], t[1]])
             .collect();
         m.indices.extend(back);
@@ -495,12 +503,14 @@ mod tests {
         // The left half is one material, the right another.
         let groups: Vec<u32> = m
             .indices
-            .chunks_exact(3)
+            .as_chunks::<3>()
+            .0
+            .iter()
             .map(|t| u32::from(t.iter().any(|&v| m.positions[v as usize][0] > 2.)))
             .collect();
         let (s, origin) = simplify(&m, 0.001, &[], &groups);
         let mut halves = [0.; 2];
-        for (k, t) in s.indices.chunks_exact(3).enumerate() {
+        for (k, t) in s.indices.as_chunks::<3>().0.iter().enumerate() {
             let n = normal([0, 1, 2].map(|i| s.positions[t[i] as usize]));
             halves[groups[origin[k]] as usize] += dot(n, n).sqrt() / 2.;
         }

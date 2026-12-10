@@ -492,7 +492,7 @@ declare generated: {
 	entities: (kind: string?) -> {Entity},
 	--- The procedural surfaces of the meshes `generated.meshes` would give: each layer's material and texel bytes, and the surface sampled at `uv` meters (default `{0, 0}`). Meshes with plain materials are left out.
 	surfaces: (spec: { entity: string?, material: string? }?, uv: {number}?) -> { { entity: string, material: string?, layers: { { name: string, tile: number, texels: number } }, sample: { color: Vec3, normal: Vec3, roughness: number, metallic: number } } },
-	--- Why the map as it stands would not export, or nil when it would (nothing is written).
+	--- Why the map as it stands would not export, or nil when it would. Nothing is exported; a saved map is checked in its own folder.
 	export_error: () -> string?,
 }
 --- A module from the plugin's `lib` folder, loaded once.
@@ -580,4 +580,10 @@ declare terrain: {
 	under: (terrain: string, surfaces: {{Vec3}}, drop: number?) -> number,
 	--- Where a terrain lies below `level`, as rings (within `area` if given): outer rings counter-clockwise, holes clockwise.
 	contour: (terrain: string, level: number, area: {Ring}?) -> {Ring},
+}
+declare json: {
+	--- The value JSON `text` holds; an error if it is not JSON.
+	decode: (text: string) -> any,
+	--- `value` as compact JSON text.
+	encode: (value: any) -> string,
 }

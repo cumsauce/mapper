@@ -89,10 +89,10 @@ pub(super) fn rebuild_scene(
     (mut images, mut textures): (ResMut<Assets<Image>>, Local<materials::Textures>),
 ) {
     let lighting = lighting_profile(view.shading);
-    if let Some(ambient) = ambient.as_mut() {
-        if ambient.brightness != lighting.ambient {
-            ambient.brightness = lighting.ambient;
-        }
+    if let Some(ambient) = ambient.as_mut()
+        && ambient.brightness != lighting.ambient
+    {
+        ambient.brightness = lighting.ambient;
     }
     for (studio, mut light) in &mut studio_lights {
         let wanted = if lighting.studio {
@@ -431,7 +431,7 @@ pub(super) struct WireEdges(Vec<(Vec3, Vec3)>);
 
 fn wire_edges(mesh: &EvaluatedMesh) -> WireEdges {
     let mut edges = Vec::with_capacity(mesh.indices.len());
-    for triangle in mesh.indices.chunks_exact(3) {
+    for triangle in mesh.indices.as_chunks::<3>().0 {
         let p = [triangle[0], triangle[1], triangle[2]]
             .map(|i| Vec3::from_array(mesh.positions[i as usize]));
         edges.extend([(p[0], p[1]), (p[1], p[2]), (p[2], p[0])]);
@@ -558,7 +558,7 @@ pub(super) fn draw_guides(
                 Some(Indices::U32(values)) => values.iter().map(|i| *i as usize).collect(),
                 None => (0..positions.len()).collect(),
             };
-            for tri in indices.chunks_exact(3) {
+            for tri in indices.as_chunks::<3>().0 {
                 let Some(p) = tri
                     .iter()
                     .map(|i| {
@@ -597,55 +597,55 @@ pub(super) fn draw_guides(
     };
     let project = &workspace.editor.project;
     let accent = theme.accent;
-    if view.tool == ObjectTool::Transform {
-        if let Some(object) = view
+    if view.tool == ObjectTool::Transform
+        && let Some(object) = view
             .selected
             .as_ref()
             .and_then(|id| project.entities.get(id))
             .filter(|object| !object.hidden)
-        {
-            let position = match &view.drag {
-                Some(drag) => {
-                    drag.pivot
-                        .unwrap_or(Vec3::from_array(drag.entity.transform.translation))
-                        + drag.offset
-                }
-                None => selection::center(&view, project)
-                    .unwrap_or(Vec3::from_array(object.transform.translation)),
-            };
-            let scale = cameras.single().map_or(1., |(camera, transform)| {
-                gizmo_scale(camera, transform, position)
-            });
-            let colors = [
-                Color::srgb(1., 0.36, 0.36),
-                Color::srgb(0.39, 0.82, 0.47),
-                Color::srgb(0.4, 0.58, 1.),
-            ];
-            for line in gizmo_geometry(position, scale, TRANSFORM_MODES) {
-                let color = colors[line.axis];
-                if line.mode == 0 {
-                    transform_gizmos.arrow(line.start, line.end, color);
-                } else {
-                    transform_gizmos.line(line.start, line.end, color);
-                }
-                if line.mode == 2 {
-                    transform_gizmos.cube(
-                        Transform::from_translation(line.end).with_scale(Vec3::splat(scale * 0.12)),
-                        color,
-                    );
-                }
+    {
+        let position = match &view.drag {
+            Some(drag) => {
+                drag.pivot
+                    .unwrap_or(Vec3::from_array(drag.entity.transform.translation))
+                    + drag.offset
+            }
+            None => selection::center(&view, project)
+                .unwrap_or(Vec3::from_array(object.transform.translation)),
+        };
+        let scale = cameras.single().map_or(1., |(camera, transform)| {
+            gizmo_scale(camera, transform, position)
+        });
+        let colors = [
+            Color::srgb(1., 0.36, 0.36),
+            Color::srgb(0.39, 0.82, 0.47),
+            Color::srgb(0.4, 0.58, 1.),
+        ];
+        for line in gizmo_geometry(position, scale, TRANSFORM_MODES) {
+            let color = colors[line.axis];
+            if line.mode == 0 {
+                transform_gizmos.arrow(line.start, line.end, color);
+            } else {
+                transform_gizmos.line(line.start, line.end, color);
+            }
+            if line.mode == 2 {
+                transform_gizmos.cube(
+                    Transform::from_translation(line.end).with_scale(Vec3::splat(scale * 0.12)),
+                    color,
+                );
             }
         }
     }
-    if let Some(activity) = &workspace.latest_activity {
-        if view.show_presence && activity.author != "You" {
-            for id in &activity.selection {
-                if let Some(object) = project.entities.get(id) {
-                    gizmos.cube(
-                        Transform::from_translation(Vec3::from_array(object.transform.translation)),
-                        accent,
-                    );
-                }
+    if let Some(activity) = &workspace.latest_activity
+        && view.show_presence
+        && activity.author != "You"
+    {
+        for id in &activity.selection {
+            if let Some(object) = project.entities.get(id) {
+                gizmos.cube(
+                    Transform::from_translation(Vec3::from_array(object.transform.translation)),
+                    accent,
+                );
             }
         }
     }
@@ -699,19 +699,18 @@ pub(super) fn draw_guides(
             color,
         );
     }
-    if let Some(id) = view.proposal {
-        if let Some(proposal) = workspace
+    if let Some(id) = view.proposal
+        && let Some(proposal) = workspace
             .proposals()
             .into_iter()
             .find(|proposal| proposal.id == id)
-        {
-            for command in proposal.commands {
-                match command {
-                    Command::Put { entity } => gizmos.cube(to_transform(&entity), accent),
-                    Command::Delete { id } => {
-                        if let Some(entity) = project.entities.get(&id) {
-                            gizmos.cube(to_transform(entity), Color::srgb(0.92, 0.39, 0.42));
-                        }
+    {
+        for command in proposal.commands {
+            match command {
+                Command::Put { entity } => gizmos.cube(to_transform(&entity), accent),
+                Command::Delete { id } => {
+                    if let Some(entity) = project.entities.get(&id) {
+                        gizmos.cube(to_transform(entity), Color::srgb(0.92, 0.39, 0.42));
                     }
                 }
             }

@@ -50,7 +50,7 @@ Definitions for editors: [`types/script.d.luau`](../../types/script.d.luau).
 | `generated.meshes` | `(spec: { entity: string?, material: string?, far: boolean?, uvs: boolean? }?) -> { { entity: string, material: string?, detail: string, positions: {Vec3}, indices: {number}, uvs: {{number}}? } }` | The triangles the map draws as it stands, generated ones included: those of `entity` (an ID, or an owner's ID before `#`), whose material starts with `material`; `far` adds distant levels, `uvs` the texture coordinates. |
 | `generated.entities` | `(kind: string?) -> {Entity}` | The entities the generators make of the map as it stands (IDs `owner#...`), of one kind's `type` if given. |
 | `generated.surfaces` | `(spec: { entity: string?, material: string? }?, uv: {number}?) -> { { entity: string, material: string?, layers: { { name: string, tile: number, texels: number } }, sample: { color: Vec3, normal: Vec3, roughness: number, metallic: number } } }` | The procedural surfaces of the meshes `generated.meshes` would give: each layer's material and texel bytes, and the surface sampled at `uv` meters (default `{0, 0}`). Meshes with plain materials are left out. |
-| `generated.export_error` | `() -> string?` | Why the map as it stands would not export, or nil when it would (nothing is written). |
+| `generated.export_error` | `() -> string?` | Why the map as it stands would not export, or nil when it would. Nothing is exported; a saved map is checked in its own folder. |
 
 ### Globals
 
@@ -119,6 +119,13 @@ Definitions for editors: [`types/script.d.luau`](../../types/script.d.luau).
 | `terrain.carve` | `(terrain: string, points: {Vec3}, width: number, depth: number) -> ()` | Cut a channel along points whose heights are the surface. |
 | `terrain.under` | `(terrain: string, surfaces: {{Vec3}}, drop: number?) -> number` | Sink a terrain under surfaces so none shows through; how many samples moved. |
 | `terrain.contour` | `(terrain: string, level: number, area: {Ring}?) -> {Ring}` | Where a terrain lies below `level`, as rings (within `area` if given): outer rings counter-clockwise, holes clockwise. |
+
+### `json`
+
+| Name | Type | |
+| --- | --- | --- |
+| `json.decode` | `(text: string) -> any` | The value JSON `text` holds; an error if it is not JSON. |
+| `json.encode` | `(value: any) -> string` | `value` as compact JSON text. |
 
 ### Types
 
@@ -237,6 +244,13 @@ Definitions for editors: [`types/generator.d.luau`](../../types/generator.d.luau
 | `Out.warn` | `(text: string) -> ()` | A warning shown with the map. |
 | `Out.stand_in` | `(kind: string) -> ()` | Say that entities of `kind` are drawn as plain stand-ins. |
 | `Out.data` | `(name: string, value: any) -> ()` | A named result for exports, reports and `generated.data`, such as `lanes`. |
+
+### `json`
+
+| Name | Type | |
+| --- | --- | --- |
+| `json.decode` | `(text: string) -> any` | The value JSON `text` holds; an error if it is not JSON. |
+| `json.encode` | `(value: any) -> string` | `value` as compact JSON text. |
 
 ### `curve`
 

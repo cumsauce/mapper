@@ -8,28 +8,22 @@ use mapper::shaping::{self, ShapeOp};
 
 /// The plugins this map's project uses, preinstalled and installed alike.
 pub fn enabled(workspace: &mapper::workspace::Workspace) -> Vec<Entry> {
-    let library = plugin::library().ok();
-    let active = plugin::registry::for_project(library.as_deref(), workspace.root().ok());
-    active
+    plugin::registry::for_folder(workspace.root().ok())
         .plugins
         .iter()
-        .map(|p| {
-            entry(&p.manifest, library.as_deref(), |file| match &p.home {
-                Some(home) => Some(plugin_icon::Source::File(home.join(file))),
-                None => p.files.get(file).cloned().map(plugin_icon::Source::Svg),
-            })
-        })
+        .map(|p| entry(p))
         .collect()
 }
 
 /// A plugin as the editor draws it. With a `ui` script, the script places
 /// everything; `contributes` is not used.
-fn entry(
-    manifest: &plugin::Manifest,
-    library: Option<&Path>,
-    image: impl Fn(&str) -> Option<plugin_icon::Source>,
-) -> Entry {
-    let ui = plugin::ui_script(library, &manifest.id)
+fn entry(found: &plugin::registry::Plugin) -> Entry {
+    let manifest = &found.manifest;
+    let image = |file: &str| match &found.home {
+        Some(home) => Some(plugin_icon::Source::File(home.join(file))),
+        None => found.files.get(file).cloned().map(plugin_icon::Source::Svg),
+    };
+    let ui = plugin::ui_script(found)
         .ok()
         .flatten()
         .map(|(source, modules)| UiScript { source, modules });

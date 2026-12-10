@@ -125,3 +125,21 @@ fn a_script_op_is_repeatable_and_boxed_in() {
         assert!(apply(&editor.project, escape).is_err(), "{escape}");
     }
 }
+
+/// `json` reads and writes plain data in every sandbox.
+#[test]
+fn json_round_trips() {
+    let found = crate::script::run_report(
+        &Project::new("t"),
+        r#"return function()
+            local v = json.decode('{"a": [1, 2.5, "x"], "b": {"c": true}}')
+            assert(v.a[2] == 2.5 and v.a[3] == "x" and v.b.c == true)
+            assert(not pcall(json.decode, "{nope"))
+            return { back = json.decode(json.encode(v)) }
+        end"#,
+        &Default::default(),
+        &serde_json::json!({}),
+    )
+    .unwrap();
+    assert_eq!(found["back"]["a"][1], 2.5);
+}

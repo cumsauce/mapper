@@ -37,6 +37,9 @@ pub struct Cut {
     pub keep_below: bool,
 }
 
+/// A triangle and the extra values at its corners.
+type Clipped<const N: usize> = ([[f32; 3]; 3], [[f32; N]; 3]);
+
 impl Cut {
     fn side(&self, p: [f32; 3]) -> f32 {
         if self.keep_below {
@@ -52,7 +55,7 @@ impl Cut {
         &self,
         corners: [[f32; 3]; 3],
         extra: [[f32; N]; 3],
-    ) -> Vec<([[f32; 3]; 3], [[f32; N]; 3])> {
+    ) -> Vec<Clipped<N>> {
         let mut polygon: Vec<([f32; 3], [f32; N])> = corners.into_iter().zip(extra).collect();
         let mut kept = Vec::with_capacity(4);
         for i in 0..polygon.len() {
@@ -190,7 +193,7 @@ pub fn view<'a>(
             .as_deref()
             .and_then(hex_color)
             .unwrap_or_else(|| palette(id));
-        for triangle in mesh.indices.chunks_exact(3) {
+        for triangle in mesh.indices.as_chunks::<3>().0 {
             let corner = [triangle[0], triangle[1], triangle[2]].map(|i| i as usize);
             let whole = [(corner.map(|i| mesh.positions[i]), corner.map(|i| uvs[i]))];
             let pieces = match cut {

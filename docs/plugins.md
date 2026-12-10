@@ -17,9 +17,10 @@ houses/
                   object a plugin's natives read; the city plugin's road presets
 ```
 
-Any top-level `.json` file of an enabled plugin is plugin data. Core merges
-the files of the same name across plugins (later plugins win) and scopes them
-to each op (`plugin::data_file(name)`) for the plugin's natives to read.
+Any top-level `.json` file of a plugin in use is plugin data. Core merges
+the files of the same name across the plugins in use, key by key (the earlier
+plugin wins, as it does for ops and kinds), and Luau reads them with
+`plugin.data(name)`.
 
 A project that enables the plugin can use road presets (the `roads.json` data
 file: name to the fields that differ from the default) by name in `road` and
@@ -165,14 +166,18 @@ only these: they are on in every project until it turns one off (the
 project file's `disabled` list; installed ones are off until its `plugins`
 list turns them on), they update with Mapper, and they cannot be removed.
 Settings → Plugins lists them as "preinstalled", with a checkbox like the
-rest, and `list_plugins` marks them `preinstalled: true`. A plugin installed
-in the library with a preinstalled one's id, and enabled, takes its place.
-Their files are embedded in the app, all but `tests/`.
+rest, and `list_plugins` marks them `preinstalled: true`. No installed
+plugin may take a preinstalled one's id (`install` refuses it). Their files
+are embedded in the app, all but `tests/`.
 
 The plugins a project uses give every op, hook, report, generator, kind,
-export and data file, in order: preinstalled first, then installed. While a
-map is open, its project's plugins are the ones in use; opening, saving
-elsewhere and changing the project's plugins update them.
+export and data file, in order: preinstalled first, then installed. Where two
+give the same op, kind, report or data key, the earlier one's is used; a kind
+an earlier plugin builds is not built by a later one. While a map is open,
+its project's plugins are the ones in use (they are set before the map is
+read, so its kinds are checked by them); opening, saving elsewhere and
+changing the project's plugins update them, and the editor redraws. Each
+edit, report and tool runs with the plugins of its own map's project.
 
 Parameter types are `number`, `integer`, `boolean`, `string`, `choice` (needs
 `options`) and `point` (`[x, z]`). Every parameter has a default. The script

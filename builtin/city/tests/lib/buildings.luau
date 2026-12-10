@@ -1,6 +1,7 @@
 -- Helpers for the building, garage and interior tests: putting a building,
 -- the triangles drawn in a material, the game data the generators publish,
 -- and walking that data's segments.
+local common = require("test/common")
 local M = {}
 
 -- Materials of the inside of a building (lib/interior/consts.luau).
@@ -22,13 +23,6 @@ function M.put(kind, id, group)
 	map.put({ id = id, name = id, group = group, kind = kind })
 end
 
--- Fails with the warnings when the generators warn.
-function M.no_warnings(context)
-	local warnings = generated.warnings()
-	assert(#warnings == 0, (context or "") .. " warnings: " .. table.concat(warnings, " | "))
-	return warnings
-end
-
 -- Whether any warning starts with `prefix` (or nil) and contains every text.
 function M.warned(warnings, prefix, ...)
 	local texts = { ... }
@@ -42,10 +36,6 @@ function M.warned(warnings, prefix, ...)
 		end
 	end
 	return false
-end
-
-function M.show(warnings)
-	return "[" .. table.concat(warnings, " | ") .. "]"
 end
 
 -- The generated mesh patches, or those given.
@@ -147,24 +137,6 @@ function M.on_foot(walks)
 	return out
 end
 
--- Whether two values are equal all the way down.
-function M.same(a, b)
-	if type(a) ~= "table" or type(b) ~= "table" then
-		return a == b
-	end
-	for k, v in a do
-		if not M.same(v, b[k]) then
-			return false
-		end
-	end
-	for k in b do
-		if a[k] == nil then
-			return false
-		end
-	end
-	return true
-end
-
 -- A short text of a value, for messages.
 function M.text(v, depth)
 	depth = depth or 0
@@ -197,102 +169,10 @@ function M.inside_ring(p, ring)
 	return inside
 end
 
--- A minimal JSON decoder, for the sheets in `surface:` materials.
-function M.decode(s)
-	local i = 1
-	local value
-	local function skip()
-		i = string.find(s, "[^ \t\r\n]", i) or #s + 1
-	end
-	local function str()
-		local out = {}
-		i += 1
-		while true do
-			local c = string.sub(s, i, i)
-			if c == '"' then
-				i += 1
-				return table.concat(out)
-			elseif c == "\\" then
-				local e = string.sub(s, i + 1, i + 1)
-				local map = { n = "\n", t = "\t", r = "\r", b = "\b", f = "\f" }
-				if e == "u" then
-					table.insert(out, utf8.char(tonumber(string.sub(s, i + 2, i + 5), 16)))
-					i += 6
-				else
-					table.insert(out, map[e] or e)
-					i += 2
-				end
-			elseif c == "" then
-				error("unterminated JSON string")
-			else
-				table.insert(out, c)
-				i += 1
-			end
-		end
-	end
-	function value()
-		skip()
-		local c = string.sub(s, i, i)
-		if c == "{" then
-			local out = {}
-			i += 1
-			skip()
-			if string.sub(s, i, i) == "}" then
-				i += 1
-				return out
-			end
-			while true do
-				skip()
-				local key = str()
-				skip()
-				assert(string.sub(s, i, i) == ":", "JSON: expected ':'")
-				i += 1
-				out[key] = value()
-				skip()
-				local d = string.sub(s, i, i)
-				i += 1
-				if d == "}" then
-					return out
-				end
-				assert(d == ",", "JSON: expected ','")
-			end
-		elseif c == "[" then
-			local out = {}
-			i += 1
-			skip()
-			if string.sub(s, i, i) == "]" then
-				i += 1
-				return out
-			end
-			while true do
-				table.insert(out, value())
-				skip()
-				local d = string.sub(s, i, i)
-				i += 1
-				if d == "]" then
-					return out
-				end
-				assert(d == ",", "JSON: expected ','")
-			end
-		elseif c == '"' then
-			return str()
-		elseif string.sub(s, i, i + 3) == "true" then
-			i += 4
-			return true
-		elseif string.sub(s, i, i + 4) == "false" then
-			i += 5
-			return false
-		elseif string.sub(s, i, i + 3) == "null" then
-			i += 4
-			return nil
-		else
-			local a, b = string.find(s, "^-?[%d%.eE+-]+", i)
-			assert(a, "JSON: unexpected " .. c)
-			i = b + 1
-			return tonumber(string.sub(s, a, b))
-		end
-	end
-	return value()
-end
+-- Shared with the other test helpers.
+M.show = common.show
+M.no_warnings = common.no_warnings
+M.same = common.same
+M.decode = json.decode
 
 return M

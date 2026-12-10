@@ -37,13 +37,13 @@ impl Host {
                 }
             });
         }
-        if let Ok(mut roster) = self.roster.lock() {
-            if let Some(active) = roster.connections.get_mut(&actor) {
-                *active -= 1;
-                if *active == 0 {
-                    roster.connections.remove(&actor);
-                    roster.participants.remove(&actor);
-                }
+        if let Ok(mut roster) = self.roster.lock()
+            && let Some(active) = roster.connections.get_mut(&actor)
+        {
+            *active -= 1;
+            if *active == 0 {
+                roster.connections.remove(&actor);
+                roster.participants.remove(&actor);
             }
         }
     }
@@ -248,17 +248,16 @@ impl Host {
                 receipts.entries.insert(key, (signature, response.clone()));
                 drop(workspace);
                 drop(receipts);
-                if let Some((action, selected)) = activity {
-                    if let Some(peer) = self
+                if let Some((action, selected)) = activity
+                    && let Some(peer) = self
                         .roster
                         .lock()
                         .map_err(display)?
                         .participants
                         .get_mut(actor)
-                    {
-                        peer.presence.action = Some(action);
-                        peer.presence.selected = selected;
-                    }
+                {
+                    peer.presence.action = Some(action);
+                    peer.presence.selected = selected;
                 }
                 Ok(Response::Edited(response))
             }

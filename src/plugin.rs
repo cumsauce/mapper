@@ -485,6 +485,12 @@ pub fn install(library: &Path, from: &Path) -> Result<Manifest, String> {
         return result;
     }
     let manifest = read(from)?;
+    if registry::preinstalled_plugin(&manifest.id).is_some() {
+        return Err(format!(
+            "`{}` is a preinstalled plugin's id; give the plugin another",
+            manifest.id
+        ));
+    }
     let staging = library.join(format!(".{}.{}", manifest.id, uuid::Uuid::new_v4()));
     let result = copy(from, &staging, &mut { SIZE }).and_then(|()| {
         read(&staging)?;
@@ -514,52 +520,12 @@ pub fn remove(library: &Path, id: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// The JSON files at the top of each plugin the project holding `folder`
-/// uses (all but the manifest), each an object, merged by file name and then
-/// by key with later plugins winning. A plugin's natives read their data
-/// this way: the `city` plugin's road presets take a `roads.json`'s.
-/// Files that do not parse as objects are left out.
-pub fn data_files(folder: Option<&Path>) -> BTreeMap<String, serde_json::Map<String, Value>> {
-    let mut found: BTreeMap<String, serde_json::Map<String, Value>> = BTreeMap::new();
-    for plugin in &registry::for_folder(folder).plugins {
-        for (name, text) in plugin.data() {
-            if let Ok(Value::Object(set)) = serde_json::from_str(text) {
-                found.entry(name.to_owned()).or_default().extend(set);
-            }
-        }
-    }
-    found
-}
-
-thread_local! {
-    /// Plugin data files scoped to the running operation; see [`with_data`].
-    static DATA: std::cell::RefCell<BTreeMap<String, serde_json::Map<String, Value>>> = Default::default();
-}
-
-/// Runs `work` with the data files of the plugins enabled in the project
-/// holding `folder` readable through [`data_file`].
-pub fn with_data<T>(folder: Option<&Path>, work: impl FnOnce() -> T) -> T {
-    let before = DATA.with(|d| d.replace(data_files(folder)));
-    let result = work();
-    DATA.with(|d| *d.borrow_mut() = before);
-    result
-}
-
-/// Runs `work` with `files` as the plugin data (for tests).
-pub fn with_data_files<T>(
-    files: BTreeMap<String, serde_json::Map<String, Value>>,
-    work: impl FnOnce() -> T,
-) -> T {
-    let before = DATA.with(|d| d.replace(files));
-    let result = work();
-    DATA.with(|d| *d.borrow_mut() = before);
-    result
-}
-
-/// The merged object of the plugin data file `name` scoped by [`with_data`]
-/// (empty outside one).
+/// The merged object of data file `name` (such as `roads.json`) of the
+/// plugins in use: each plugin's top-level JSON files but the manifest,
+/// merged by key, the earlier plugin winning. A plugin's natives read their
+/// data this way: the `city` plugin's road presets take a `roads.json`'s.
 pub fn data_file(name: &str) -> serde_json::Map<String, Value> {
-    DATA.with(|d| d.borrow().get(name).cloned().unwrap_or_default())
+    registry::active().data(name)
 }
 
 /// Where removed plugins wait; `installed` ignores it.
@@ -632,7 +598,7 @@ pub fn enable(library: &Path, folder: &Path, id: &str, on: bool) -> Result<Setti
 /// Whether the project with `settings` uses plugin `id`.
 pub fn is_enabled(settings: &Settings, id: &str) -> bool {
     match registry::preinstalled_plugin(id) {
-        Some(_) => !settings.disabled.contains(id) || settings.plugins.contains(id),
+        Some(_) => !settings.disabled.contains(id),
         None => settings.plugins.contains(id),
     }
 }
@@ -649,6 +615,9 @@ pub fn save(folder: &Path, mut settings: Settings) -> Result<Settings, String> {
     std::fs::write(root.join(PROJECT_FILE), text + "\n").map_err(|e| e.to_string())?;
     Ok(settings)
 }
+
+/// A plugin's `ui` script and the modules it may `require`.
+pub type UiScript = (String, BTreeMap<String, String>);
 
 /// A tool ready to run.
 pub struct Call {
@@ -680,29 +649,12 @@ pub fn call(
     })
 }
 
-/// A plugin's `ui` script and the modules it may `require`, if it has one:
-/// a preinstalled one, or one installed in `library`.
-pub fn ui_script(
-    library: Option<&Path>,
-    plugin: &str,
-) -> Result<Option<(String, BTreeMap<String, String>)>, String> {
-    if !plain_id(plugin) {
-        return Err(format!("`{plugin}` is not a plugin id"));
-    }
-    let read;
-    let found = match library.map(|l| l.join(plugin)).filter(|h| h.is_dir()) {
-        Some(home) => {
-            read = registry::Plugin::read(&home)?;
-            &read
-        }
-        None => registry::preinstalled_plugin(plugin)
-            .map(|p| p.as_ref())
-            .ok_or_else(|| format!("plugin `{plugin}` is not installed"))?,
-    };
-    let Some(script) = &found.manifest.ui else {
+/// A plugin's `ui` script and the modules it may `require`, if it has one.
+pub fn ui_script(plugin: &registry::Plugin) -> Result<Option<UiScript>, String> {
+    let Some(script) = &plugin.manifest.ui else {
         return Ok(None);
     };
-    Ok(Some((found.file(script)?.to_owned(), found.modules())))
+    Ok(Some((plugin.file(script)?.to_owned(), plugin.modules())))
 }
 
 /// The tool and its checked settings, with defaults for those not given.

@@ -1,4 +1,6 @@
 //! The Mapper editor window: a Bevy app over a shared workspace.
+// Bevy systems take their resources and queries as arguments.
+#![allow(clippy::too_many_arguments, clippy::type_complexity)]
 use crate::bridge::{Bridge, BridgeEvent};
 use actions::*;
 use bevy::{
@@ -412,7 +414,7 @@ pub fn run(workspace: SharedWorkspace, network: Option<mapper_network::Collabora
         ..default()
     })
     .add_systems(Startup, setup)
-    .add_systems(Update, materials::watch)
+    .add_systems(Update, (materials::watch, plugins_changed))
     .add_systems(Update, (selection::modifiers, selection::outlines))
     .add_systems(
         Update,
@@ -618,6 +620,18 @@ fn attach_shared_assets(
     for mut text in &mut fonts {
         text.font = font.clone().into();
     }
+}
+
+/// When the project's plugins change (opened elsewhere, turned on or off),
+/// the map and the tools are drawn again with the new ones.
+fn plugins_changed(mut view: ResMut<View>, mut seen: Local<u64>) {
+    let current = mapper::plugin::registry::changes();
+    if current == *seen {
+        return;
+    }
+    *seen = current;
+    view.scene_revision = None;
+    view.ui_generation = None;
 }
 
 fn reload_shared_assets(

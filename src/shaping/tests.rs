@@ -65,7 +65,9 @@ fn a_brush_becomes_a_mesh_that_extrudes_closed() {
     let scene = evaluate(&editor.project).unwrap();
     let volume: f32 = scene.meshes[0]
         .positions
-        .chunks_exact(3)
+        .as_chunks::<3>()
+        .0
+        .iter()
         .map(|t| {
             let [a, b, c] = [t[0], t[1], t[2]];
             (a[0] * (b[1] * c[2] - b[2] * c[1])

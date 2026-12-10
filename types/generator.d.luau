@@ -292,6 +292,12 @@ export type Out = {
 	--- A named result for exports, reports and `generated.data`, such as `lanes`.
 	data: (name: string, value: any) -> (),
 }
+declare json: {
+	--- The value JSON `text` holds; an error if it is not JSON.
+	decode: (text: string) -> any,
+	--- `value` as compact JSON text.
+	encode: (value: any) -> string,
+}
 declare curve: {
 	--- An alignment of straights, clothoids and arcs through plan points.
 	new: (points: {Vec2}, radius: number, spiral: number) -> Curve,

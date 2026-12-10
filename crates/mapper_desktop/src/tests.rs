@@ -928,7 +928,8 @@ fn flyout_edits_are_kept_and_only_toggles_redraw() {
 fn the_houses_example_describes_every_place() {
     let examples = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/plugins");
     let manifest = mapper::plugin::read(&examples.join("houses")).expect("houses");
-    let (source, modules) = mapper::plugin::ui_script(Some(&examples), "houses")
+    let houses = mapper::plugin::registry::Plugin::read(&examples.join("houses")).expect("houses");
+    let (source, modules) = mapper::plugin::ui_script(&houses)
         .expect("readable")
         .expect("a ui script");
     let entry = plugin_ui::Entry {
@@ -1102,7 +1103,6 @@ fn world_view(
         sunlit,
         inspector: serde_json::Value::Null,
         assets: serde_json::Value::Null,
-        ..Default::default()
     };
     plugin_view::described(
         &view,
@@ -1143,8 +1143,10 @@ fn the_world_tab_is_described_by_its_script() {
         found.contains(&"world:atmosphere:mars".to_owned()),
         "{found:?}"
     );
-    let mut world = mapper::World::default();
-    world.atmosphere = Some(mapper::Atmosphere::preset(Planet::Mars));
+    let world = mapper::World {
+        atmosphere: Some(mapper::Atmosphere::preset(Planet::Mars)),
+        ..Default::default()
+    };
     let mut found = Vec::new();
     binds(&world_view(world.clone(), false, &[]), &mut found);
     assert!(
@@ -1163,8 +1165,10 @@ fn the_world_tab_is_described_by_its_script() {
         "open: {found:?}"
     );
     // Every bind names a world setting.
-    let mut atmosphere = mapper::World::default();
-    atmosphere.atmosphere = Some(mapper::Atmosphere::preset(Planet::Earth));
+    let atmosphere = mapper::World {
+        atmosphere: Some(mapper::Atmosphere::preset(Planet::Earth)),
+        ..Default::default()
+    };
     for bind in found.iter().filter_map(|b| b.strip_prefix("world.")) {
         let at = plugin_view::effective(&atmosphere);
         let current = bind.split('.').fold(&at, |v, k| &v[k]).clone();
@@ -1174,8 +1178,10 @@ fn the_world_tab_is_described_by_its_script() {
 
 #[test]
 fn a_world_bind_fills_in_the_preset_it_changes() {
-    let mut world = mapper::World::default();
-    world.atmosphere = Some(mapper::Atmosphere::preset(Planet::Mars));
+    let world = mapper::World {
+        atmosphere: Some(mapper::Atmosphere::preset(Planet::Mars)),
+        ..Default::default()
+    };
     let set = plugin_view::set_world(
         &world,
         "atmosphere.air.dust_thickness",
@@ -1404,7 +1410,7 @@ fn another_object_with_the_same_sections_keeps_the_inspector_roots() {
     let markers = ["a", "b"].map(|id| Command::Put {
         entity: MapEntity::new(
             id,
-            &format!("Spawn {id}"),
+            format!("Spawn {id}"),
             EntityKind::Marker {
                 category: "spawn".into(),
             },
@@ -1549,9 +1555,9 @@ fn settings_open_from_a_button_and_describe() {
     let mut view = View::default();
     for page in ["project", "plugins"] {
         let action = editor_ui::action(&format!("settings:open:{page}")).expect("an action");
-        let mut world = World::new();
+        let world = World::new();
         let mut queue = bevy::ecs::world::CommandQueue::default();
-        let mut commands = Commands::new(&mut queue, &mut world);
+        let mut commands = Commands::new(&mut queue, &world);
         let done = actions::perform(&action, &session, None, &mut view, &mut commands);
         assert!(done.is_ok(), "{done:?}");
         assert!(view.settings.is_some(), "the dialog opens: {}", view.status);
@@ -1599,9 +1605,9 @@ fn a_plugin_with_world_sections_gets_its_own_tab() {
     )));
     for (name, tab) in [("tab:world", "world"), ("tab:plugin:city", "plugin:city")] {
         let action = editor_ui::action(name).expect("an action");
-        let mut world = World::new();
+        let world = World::new();
         let mut queue = bevy::ecs::world::CommandQueue::default();
-        let mut commands = Commands::new(&mut queue, &mut world);
+        let mut commands = Commands::new(&mut queue, &world);
         let done = actions::perform(&action, &session, None, &mut view, &mut commands);
         assert!(done.is_ok(), "{done:?}");
         assert_eq!(outline::tabs(&view)["tab"], tab);

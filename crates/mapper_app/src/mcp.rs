@@ -45,13 +45,17 @@ use describe::*;
 use params::*;
 use patch::*;
 
+/// A document ID and the heads it was inspected at.
+type Inspected = (u64, Vec<String>);
+
 #[derive(Clone)]
 pub struct Server {
     session: SharedWorkspace,
     tool_router: ToolRouter<Self>,
     actor: Uuid,
     collaboration: Arc<Mutex<Option<Collaboration>>>,
-    inspected: Arc<Mutex<Option<(u64, Vec<String>)>>>,
+    /// The document and heads last inspected.
+    inspected: Arc<Mutex<Option<Inspected>>>,
     /// This connection edits the map a person has open.
     window: bool,
 }

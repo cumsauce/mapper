@@ -152,7 +152,7 @@ return {
 		local ramp = ramp_line()
 		-- Within the ramp's 3.2 m carriageway.
 		local function on_ramp(q)
-			return t.to_line(ramp, q) < 1.55
+			return t.to_line(q, ramp) < 1.55
 		end
 		-- The host's carriageway, and the slip lane beside it.
 		local function on_host(q)
@@ -196,7 +196,7 @@ return {
 				if near(v[1]) and near(v[2]) and near(v[3]) then
 					local c = { (v[1][1] + v[2][1] + v[3][1]) / 3, (v[1][3] + v[2][3] + v[3][3]) / 3 }
 					-- No raised paving of the host's over the ramp or its slip lane.
-					assert(t.to_line(ramp, c) >= 1.55 and not on_slip(c), `{mesh.entity} over paving at {c[1]}, {c[2]}`)
+					assert(t.to_line(c, ramp) >= 1.55 and not on_slip(c), `{mesh.entity} over paving at {c[1]}, {c[2]}`)
 					for _, p in v do
 						table.insert(xs, p[1])
 					end

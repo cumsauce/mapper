@@ -414,21 +414,21 @@ impl Collaboration {
             if let Ok(mut current) = guest.presence.lock() {
                 *current = presence;
             }
-        } else if let Some(host) = &self.host {
-            if let Ok(mut roster) = host.roster.lock() {
-                let participant =
-                    roster
-                        .participants
-                        .entry("host".into())
-                        .or_insert_with(|| Participant {
-                            id: "host".into(),
-                            name: "Host".into(),
-                            agent: false,
-                            suggest: false,
-                            presence: Presence::default(),
-                        });
-                participant.presence = presence;
-            }
+        } else if let Some(host) = &self.host
+            && let Ok(mut roster) = host.roster.lock()
+        {
+            let participant =
+                roster
+                    .participants
+                    .entry("host".into())
+                    .or_insert_with(|| Participant {
+                        id: "host".into(),
+                        name: "Host".into(),
+                        agent: false,
+                        suggest: false,
+                        presence: Presence::default(),
+                    });
+            participant.presence = presence;
         }
     }
 
