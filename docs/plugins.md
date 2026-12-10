@@ -134,10 +134,10 @@ column alone. Tools placed with `place: "assets"` and `contributes.assets`
 sections appear in the Assets tab.
 
 The editor's own World tab, Inspector and Assets tab are scripts of this
-kind, in [`src/desktop/ui/`](../src/desktop/ui/): `world.luau` is a good
+kind, in [`crates/mapper_desktop/src/ui/`](../crates/mapper_desktop/src/ui/): `world.luau` is a good
 example of sliders, colours, dropdowns and a group that opens;
 `inspector.luau` of `vector` rows (`factor` shows radians as degrees). Their
-own binds and `editor:` actions are listed in `src/desktop/editor_ui.rs`.
+own binds and `editor:` actions are listed in `crates/mapper_desktop/src/editor_ui.rs`.
 
 The editor calls these functions when it redraws, never per frame, each in
 a fresh sandbox with `require` (the plugin's `lib`) and a limit of 250 ms;

@@ -576,5 +576,4 @@ async fn call_response(connection: &Connection, request: &Request) -> Result<Res
 }
 
 #[cfg(test)]
-#[path = "network_tests.rs"]
 mod tests;

@@ -85,7 +85,7 @@ pub const CTX: &[mapper::api::Luau] = &[
     mapper::api::luau(
         "UiCtx.inspector",
         "any",
-        "What the Inspector shows: `state` (`none`, `one`, `many`, `draft`) and its groups (see `src/desktop/editor_ui.rs`).",
+        "What the Inspector shows: `state` (`none`, `one`, `many`, `draft`) and its groups (see `crates/mapper_desktop/src/editor_ui.rs`).",
     ),
     mapper::api::luau(
         "UiCtx.assets",

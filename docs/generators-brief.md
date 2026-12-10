@@ -18,7 +18,7 @@ Read `docs/generators.md`, the header of `src/generate/mod.rs`, and
   those stay as the reference until the switch-over. If you truly need a change
   there, say so in your report instead.
 - Keep your Rust files compiling at every save (write a whole file in one go and
-  run `cargo check --features desktop --tests` straight after). If the build
+  run `cargo check --workspace --tests` straight after). If the build
   fails in someone else's file, wait a minute and retry; do not touch it.
 - Do **not** run the full test suite. Run only your own parity tests:
   `cargo test --lib generate::parity_tests::<area>` and `cargo test --lib generate::tests`.

@@ -1,3 +1,4 @@
+//! The Mapper editor window: a Bevy app over a shared workspace.
 use crate::bridge::{Bridge, BridgeEvent};
 use actions::*;
 use bevy::{
@@ -58,7 +59,7 @@ const HEADER: f32 = 48.;
 struct Session(SharedWorkspace);
 
 #[derive(Resource)]
-struct Network(crate::network::Collaboration);
+struct Network(mapper_network::Collaboration);
 
 #[derive(Resource)]
 struct Theme {
@@ -84,6 +85,7 @@ impl Theme {
 }
 
 mod actions;
+mod bridge;
 mod brush;
 mod camera;
 mod chrome;
@@ -144,7 +146,7 @@ struct View {
     light_type: LightType,
     brush: Option<BrushDraft>,
     pending_entity: Option<MapEntity>,
-    participants: Vec<crate::network::Participant>,
+    participants: Vec<mapper_network::Participant>,
     follow: Option<String>,
     menu: Option<DesktopMenu>,
     /// The brush face the Material section edits; `None` is all of them.
@@ -391,7 +393,7 @@ enum AddKind {
     Entity,
 }
 
-pub fn run(workspace: SharedWorkspace, network: Option<crate::network::Collaboration>) {
+pub fn run(workspace: SharedWorkspace, network: Option<mapper_network::Collaboration>) {
     let theme = Theme::shared();
     let background = theme.bg;
     let mut app = App::new();
@@ -563,7 +565,7 @@ struct MapperIcon(Handle<Image>);
 
 fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     let icon = Image::from_buffer(
-        include_bytes!("../assets/mapper-map.png"),
+        include_bytes!("../../../assets/mapper-map.png"),
         ImageType::Extension("png"),
         CompressedImageFormats::NONE,
         true,

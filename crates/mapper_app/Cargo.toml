@@ -1,0 +1,27 @@
+[package]
+name = "mapper_app"
+version = "0.1.0"
+edition = "2024"
+
+[[bin]]
+name = "mapper"
+path = "src/main.rs"
+
+[features]
+default = ["desktop"]
+# The editor window; without it the binary is the headless MCP service.
+desktop = ["dep:mapper_desktop"]
+
+[dependencies]
+mapper = { path = "../.." }
+mapper_desktop = { path = "../mapper_desktop", optional = true }
+mapper_network = { path = "../mapper_network" }
+base64 = "0.22"
+rmcp = { version = "1", features = ["server", "transport-io", "macros"] }
+schemars = "1"
+scene_raster = { path = "../../../modeler/crates/scene_raster" }
+scene_queries = { path = "../../../modeler/crates/scene_queries" }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "io-util", "io-std", "net"] }
+uuid = { version = "1", features = ["v4", "serde"] }

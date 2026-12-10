@@ -104,7 +104,7 @@ pub(super) fn sync_presence(
     session: Res<Session>,
     time: Res<Time>,
     mut elapsed: Local<f32>,
-    mut previous: Local<Option<crate::network::Presence>>,
+    mut previous: Local<Option<mapper_network::Presence>>,
     mut view: ResMut<View>,
     mut cameras: Query<&mut Transform, With<Camera3d>>,
 ) {
@@ -157,9 +157,9 @@ pub(super) fn sync_presence(
             }
         }
         let (yaw, pitch, _) = camera.rotation.to_euler(EulerRot::YXZ);
-        let presence = crate::network::Presence {
+        let presence = mapper_network::Presence {
             selected: view.selected.iter().cloned().collect(),
-            camera: Some(crate::network::CameraPresence {
+            camera: Some(mapper_network::CameraPresence {
                 position: camera.translation.to_array(),
                 yaw,
                 pitch,

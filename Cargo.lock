@@ -4523,15 +4523,11 @@ dependencies = [
  "base64 0.22.1",
  "bevy",
  "gltf",
- "iroh",
  "jackdaw_bsn",
  "manifold-csg",
  "mapper_terrain",
  "mlua",
  "modeler_material",
- "resvg",
- "rfd",
- "rmcp",
  "scene_queries",
  "scene_raster",
  "scene_solids",
@@ -4539,10 +4535,56 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
- "slopkit",
- "tokio",
  "uuid",
  "zip",
+]
+
+[[package]]
+name = "mapper_app"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "mapper",
+ "mapper_desktop",
+ "mapper_network",
+ "rmcp",
+ "scene_queries",
+ "scene_raster",
+ "schemars",
+ "serde",
+ "serde_json",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "mapper_desktop"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "mapper",
+ "mapper_network",
+ "mapper_terrain",
+ "mlua",
+ "resvg",
+ "rfd",
+ "schemars",
+ "serde",
+ "serde_json",
+ "slopkit",
+]
+
+[[package]]
+name = "mapper_network"
+version = "0.1.0"
+dependencies = [
+ "iroh",
+ "mapper",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tokio",
+ "uuid",
 ]
 
 [[package]]

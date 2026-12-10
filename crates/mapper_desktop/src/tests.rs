@@ -144,6 +144,7 @@ fn time_rebuilds_on_hilly_city() {
     workspace
         .open(
             std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../..")
                 .join("examples/hilly-city/hilly-city.map"),
         )
         .expect("open");
@@ -225,6 +226,7 @@ fn time_scene_edits_on_hilly_city() {
     workspace
         .open(
             std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../..")
                 .join("examples/hilly-city/hilly-city.map"),
         )
         .expect("open");
@@ -914,7 +916,7 @@ fn flyout_edits_are_kept_and_only_toggles_redraw() {
 
 #[test]
 fn the_houses_example_describes_every_place() {
-    let examples = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/plugins");
+    let examples = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/plugins");
     let manifest = mapper::plugin::read(&examples.join("houses")).expect("houses");
     let (source, modules) = mapper::plugin::ui_script(Some(&examples), "houses")
         .expect("readable")

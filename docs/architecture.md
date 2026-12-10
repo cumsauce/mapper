@@ -37,10 +37,11 @@ IDs `owner#part`, are rebuilt on demand and are never saved.
 | `src/procedural.rs` | Procedural surface materials (`surface:{json}`, formerly `road:`, a recipe over tiling materials) |
 | `src/geom/` | Generic natives every script and generator gets: `geo` (rings, paths, faces), `curve` (alignments), `terrain` (level, carve, route), `grid` (flood), and for generators `stone` (chipped stone courses); `simplify` (welding, quadric edge collapse) for export |
 | `builtin/city/` | The built-in `city` plugin: kind schemas (`plugin.json`), `validate.luau`, Luau generators for roads, buildings, interiors, grounds and stunts, and the ops that author them (`ops/`) |
-| `src/mcp.rs`, `src/mcp/` | MCP server; tools by job (`senses.rs` reads, `edits.rs` changes, the rest in `mcp.rs`), their `params.rs`, `describe.rs` (`describe_op` text), `patch.rs` (snapshots and patches) |
+| `crates/mapper_app/` | The `mapper` binary: arguments (`main.rs`), attaching to a running window (`attach.rs`), and the MCP server in `mcp.rs`, `mcp/`: tools by job (`senses.rs` reads, `edits.rs` changes, the rest in `mcp.rs`), their `params.rs`, `describe.rs` (`describe_op` text), `patch.rs` (snapshots and patches) |
 | `src/diagnostics/` | Headless senses: views, audit, probes |
 | `src/export.rs`, `src/export/` | BSN and the package (`export.rs`); `glb` (drawn geometry), `levels` (cells, near and far levels), `collision`, `heights`; `budget_tests` measure `examples/hilly-city` (ignored, run by hand) |
-| `src/desktop.rs`, `src/desktop/` | The editor window. `desktop.rs` holds the app setup, `View` and shared types; by job: `layout` (the window, rebuilt per change; the sidebar is kept unless what it shows changed), `chrome` (widgets, menus), `outline` (sidebar), `inspector`, `world` (World tab), `actions` (buttons, shortcuts), `camera`, `scene` (3D scene from the map), `brush` (drawing and dragging), `selection`, `materials`, `cuts`, `runs`, `settings`, `dialog`; `plugin_ui.rs` draws plugin tools from view state only, `plugins.rs` is the map's side (entity sections, bound fields, running tools) |
+| `crates/mapper_network/` | Collaboration over iroh: host, guest, invites and shared assets |
+| `crates/mapper_desktop/` | The editor window. `lib.rs` holds the app setup, `View` and shared types; by job: `layout` (the window, rebuilt per change; the sidebar is kept unless what it shows changed), `chrome` (widgets, menus), `outline` (sidebar), `inspector`, `world` (World tab), `actions` (buttons, shortcuts), `camera`, `scene` (3D scene from the map), `brush` (drawing and dragging), `selection`, `materials`, `cuts`, `runs`, `settings`, `dialog`; `plugin_ui.rs` draws plugin tools from view state only, `plugins.rs` is the map's side (entity sections, bound fields, running tools); `ui/*.luau` are the built-in panels and `editor_ui.rs` their data, binds and actions; `bridge.rs` lets a running window take MCP requests |
 | `crates/mapper_terrain/` | The Bevy plugin games use, and its shaders |
 | `../modeler/crates/` | Shared UI, rasterizer and walkability |
 
@@ -117,6 +118,13 @@ cargo test --lib generate
 ```sh
 cargo test
 ```
+
+The workspace is split so an edit rebuilds little: the core library is the
+root package (everything under `src/`), and it never depends on the crates
+under `crates/`. They depend on it one way: `mapper_network` on the core,
+`mapper_desktop` on both, and `mapper_app` (the binary) on all three. A UI
+edit rebuilds `mapper_desktop` and relinks the binary. `cargo test -p
+mapper_desktop` runs the editor's tests alone.
 
 The full suite takes over ten minutes. Then run the three smoke tests in
 `tests/` against a release build. The tests parse the operations shown in

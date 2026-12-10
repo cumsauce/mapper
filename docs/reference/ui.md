@@ -51,7 +51,7 @@ Definitions for editors: [`types/ui.d.luau`](../../types/ui.d.luau).
 | `UiCtx.selected` | `Entity?` | The selected entity. |
 | `UiCtx.world` | `World` | The map's world settings, with any preset the map has not changed filled in (the air and sun of its planet). `world.<path>` binds set them. |
 | `UiCtx.sunlit` | `boolean` | Whether the map has a sun (a directional light). |
-| `UiCtx.inspector` | `any` | What the Inspector shows: `state` (`none`, `one`, `many`, `draft`) and its groups (see `src/desktop/editor_ui.rs`). |
+| `UiCtx.inspector` | `any` | What the Inspector shows: `state` (`none`, `one`, `many`, `draft`) and its groups (see `crates/mapper_desktop/src/editor_ui.rs`). |
 | `UiCtx.assets` | `{ search: string, files: { string }, saved: boolean }` | The Assets tab: the search typed, the project's model files matching it, and whether the map is saved in a project. |
 | `UiCtx.flags` | `{[string]: boolean}` | The UI's own flags that are on (`toggle:<flag>` flips one): a group that is open. |
 | `UiCtx.setting` | `(bind: string) -> Element` | The usual control of a tool setting, by bind (`<tool>.<param>`). |

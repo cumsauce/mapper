@@ -420,7 +420,7 @@ export type UiCtx = {
 	world: World,
 	--- Whether the map has a sun (a directional light).
 	sunlit: boolean,
-	--- What the Inspector shows: `state` (`none`, `one`, `many`, `draft`) and its groups (see `src/desktop/editor_ui.rs`).
+	--- What the Inspector shows: `state` (`none`, `one`, `many`, `draft`) and its groups (see `crates/mapper_desktop/src/editor_ui.rs`).
 	inspector: any,
 	--- The Assets tab: the search typed, the project's model files matching it, and whether the map is saved in a project.
 	assets: { search: string, files: { string }, saved: boolean },

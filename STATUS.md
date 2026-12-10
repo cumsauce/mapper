@@ -58,18 +58,26 @@ script, and by hand in a dev build: colour sliders, the Add atmosphere and
 Rendering dropdowns, closing popups by clicking outside. Next: step 4, the
 other panels.
 
-Step 4 (uncommitted): the Inspector and the Assets tab are built-in Luau ui
-scripts (`src/desktop/ui/inspector.luau`, `assets.luau`, required by
+Step 4: the Inspector and the Assets tab are built-in Luau ui
+scripts (`crates/mapper_desktop/src/ui/inspector.luau`, `assets.luau`, required by
 `editor.luau`). Rust gives them plain data (`ctx.inspector`, `ctx.assets`)
 and takes back generic binds (`selected.<path>` with carried children,
 `component.`, `skin.`, `cut_target.`, `run.`, `assets.search`) and
-`editor:` actions (`src/desktop/editor_ui.rs`); the old Rust field widgets
+`editor:` actions (`crates/mapper_desktop/src/editor_ui.rs`); the old Rust field widgets
 are gone. slopkit gained a `vector` kind. `Place::Assets` lets plugins add
 sections to the Assets tab. ⌘S/⌘O and described-UI actions now run on the
 main thread: a native file dialog from a worker thread deadlocked on macOS.
 Checked by unit tests and `luau-lsp`; seen in a dev build: the Inspector
 for a brush. Open: the Settings pages and the Scene outline stay in Rust;
 they need selectable list and tree widgets in slopkit first.
+
+Workspace split: the `mapper` binary is `crates/mapper_app`, the editor
+window `crates/mapper_desktop` (with the bridge), and collaboration
+`crates/mapper_network`; the core library stays the root package and depends
+on none of them. A UI-only edit rebuilds `mapper_desktop` and relinks the
+binary, instead of rebuilding MCP and network with it. `src/geom/` stays in
+core: it uses `Project`, `EntityKind`, the script state and `generate::draw`,
+so it needs those split out first.
 
 ## Cities and buildings (December 8, 2026)
 

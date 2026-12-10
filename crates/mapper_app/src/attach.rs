@@ -41,7 +41,7 @@ fn same_file(a: &Path, b: &Path) -> bool {
 }
 
 /// Offers `session` to local agents for as long as this process runs.
-pub fn offer(session: SharedWorkspace, collaboration: Option<crate::network::Collaboration>) {
+pub fn offer(session: SharedWorkspace, collaboration: Option<mapper_network::Collaboration>) {
     std::thread::spawn(move || {
         if let Err(error) = listen(session, collaboration) {
             eprintln!("Mapper local agents unavailable: {error}");
@@ -51,7 +51,7 @@ pub fn offer(session: SharedWorkspace, collaboration: Option<crate::network::Col
 
 fn listen(
     session: SharedWorkspace,
-    collaboration: Option<crate::network::Collaboration>,
+    collaboration: Option<mapper_network::Collaboration>,
 ) -> io::Result<()> {
     let directory = directory().ok_or_else(|| io::Error::other("no home directory"))?;
     fs::DirBuilder::new()

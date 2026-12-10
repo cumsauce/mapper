@@ -82,11 +82,11 @@ pub(super) fn describe_plugin_kind(
 
 /// Reference pages generated from the source (`src/api`), by topic.
 const TOPICS: &[(&str, &str)] = &[
-    ("luau", include_str!("../../docs/reference/luau.md")),
-    ("ui", include_str!("../../docs/reference/ui.md")),
+    ("luau", include_str!("../../../../docs/reference/luau.md")),
+    ("ui", include_str!("../../../../docs/reference/ui.md")),
     (
         "plugin.json",
-        include_str!("../../docs/reference/plugin-json.md"),
+        include_str!("../../../../docs/reference/plugin-json.md"),
     ),
 ];
 

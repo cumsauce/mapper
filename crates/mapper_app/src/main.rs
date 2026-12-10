@@ -1,15 +1,9 @@
 #[cfg(unix)]
 mod attach;
 mod mcp;
-mod network;
-
-#[cfg(feature = "desktop")]
-mod bridge;
-#[cfg(feature = "desktop")]
-mod desktop;
 
 use mapper::workspace::{SharedWorkspace, Workspace};
-use network::Collaboration;
+use mapper_network::Collaboration;
 use std::{
     path::PathBuf,
     sync::{Arc, Mutex},
@@ -126,7 +120,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         #[cfg(unix)]
         attach::offer(session.clone(), collaboration.clone());
         let _ = offer;
-        desktop::run(session, collaboration);
+        mapper_desktop::run(session, collaboration);
         Ok(())
     }
 

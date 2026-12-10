@@ -1,5 +1,4 @@
 //! Stdio MCP adapter for the same session used by the native editor.
-use crate::network::{Collaboration, Presence};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use mapper::{
     Command, Project,
@@ -13,6 +12,7 @@ use mapper::{
     },
     workspace::{RemoteEdit, RemoteResponse, SharedWorkspace, Workspace},
 };
+use mapper_network::{Collaboration, Presence};
 use rmcp::{
     ErrorData, ServiceExt,
     handler::server::{router::tool::ToolRouter, wrapper::Parameters},

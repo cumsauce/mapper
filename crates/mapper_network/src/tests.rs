@@ -221,7 +221,7 @@ fn loopback_retry_reconnect_review_and_revoke() {
         .unwrap()
         .save(Some(dir.join("shared.map")))
         .unwrap();
-    let glb = include_bytes!("../examples/courtyard/assets/yard-crate.glb");
+    let glb = include_bytes!("../../../examples/courtyard/assets/yard-crate.glb");
     let digest = {
         let mut hash = Sha256::new();
         hash.update(glb);

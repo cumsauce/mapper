@@ -103,7 +103,7 @@ pub(super) fn activate(
     view.status.clear();
     // Inviting is what starts sharing; a map is private until then.
     let started = if network.is_none() && matches!(action, Action::Invite(_)) {
-        match crate::network::Collaboration::host(session.0.clone()) {
+        match mapper_network::Collaboration::host(session.0.clone()) {
             Ok(host) => Some(Network(host)),
             Err(error) => {
                 view.status = error;
