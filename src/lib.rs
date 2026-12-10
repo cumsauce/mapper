@@ -1,4 +1,5 @@
 //! Authoritative, renderer-independent Mapper project and editing model.
+pub mod api;
 pub mod collab;
 pub mod definitions;
 pub mod diagnostics;

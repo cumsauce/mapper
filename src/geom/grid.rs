@@ -53,6 +53,20 @@ struct Spec {
     bounds: bool,
 }
 
+/// The `grid` natives (see [`crate::api`]).
+pub(crate) const LUAU: &[crate::api::Luau] = &[crate::api::luau(
+    "grid.flood",
+    "(spec: GridSpec) -> { reached: {boolean}, bounds: {number}? }",
+    "Where a body can walk on a plan: which targets it reaches from the starts, and the area the reached cells cover.",
+)];
+
+/// Shapes the `grid` natives take.
+pub(crate) const SHAPES: &[crate::api::Shape] = &[crate::api::shape(
+    "GridSpec",
+    "{ width: number, depth: number, cell: number, edge: number, clear: number, margin: number, segments: {{Vec2}}?, boxes: {{number}}?, starts: {Vec2}?, targets: {Vec2}?, bounds: boolean? }",
+    "A plan of `width` by `depth` meters in cells; walls as `segments`, blocks as `boxes` `[x0, z0, x1, z1]`.",
+)];
+
 fn dot(a: V2, b: V2) -> f32 {
     a[0] * b[0] + a[1] * b[1]
 }

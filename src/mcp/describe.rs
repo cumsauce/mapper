@@ -80,6 +80,24 @@ pub(super) fn describe_plugin_kind(
     })
 }
 
+/// Reference pages generated from the source (`src/api`), by topic.
+const TOPICS: &[(&str, &str)] = &[
+    ("luau", include_str!("../../docs/reference/luau.md")),
+    ("ui", include_str!("../../docs/reference/ui.md")),
+    (
+        "plugin.json",
+        include_str!("../../docs/reference/plugin-json.md"),
+    ),
+];
+
+fn topic_names() -> String {
+    TOPICS
+        .iter()
+        .map(|(name, _)| format!("topic:{name}"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 pub(super) fn describe_operation(kind: Option<&str>) -> Result<Value, String> {
     use mapper::{BrushOperation, ColliderShape, Entity, EntityKind};
 
@@ -100,6 +118,13 @@ pub(super) fn describe_operation(kind: Option<&str>) -> Result<Value, String> {
         .chain(plugin_kinds.iter().map(|(kind, _)| *kind))
         .collect();
     let plugin_ops = mapper::generate::builtin_ops();
+    if let Some(topic) = kind.and_then(|k| k.strip_prefix("topic:")) {
+        let (_, text) = TOPICS
+            .iter()
+            .find(|(name, _)| *name == topic)
+            .ok_or_else(|| format!("no topic `{topic}`; the topics are {}", topic_names()))?;
+        return Ok(json!({ "topic": topic, "text": text }));
+    }
     let Some(kind) = kind else {
         let ops: Vec<&str> = plugin_ops.iter().map(|o| o.decl.id.as_str()).collect();
         return Ok(json!({
@@ -108,7 +133,8 @@ pub(super) fn describe_operation(kind: Option<&str>) -> Result<Value, String> {
             "entity_kinds": entity_kinds,
             "shape_ops": mapper::shaping::core_ops(),
             "plugin_ops": ops,
-            "usage": "Call describe_op with a command, entity kind or plugin op for a complete example and schema. Pass returned command objects in edit_map.commands, and ops in shape_map.ops.",
+            "topics": TOPICS.iter().map(|(name, _)| format!("topic:{name}")).collect::<Vec<_>>(),
+            "usage": "Call describe_op with a command, entity kind or plugin op for a complete example and schema, or with a topic for a reference page (`topic:luau` is every Luau function scripts and generators can call). Pass returned command objects in edit_map.commands, and ops in shape_map.ops.",
         }));
     };
     let plugin_op = plugin_ops.iter().find(|o| o.decl.id == kind);

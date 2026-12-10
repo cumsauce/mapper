@@ -15,6 +15,7 @@
 //! The editor calls a place's function when it redraws, never per frame, in
 //! a fresh sandbox with a small time and memory budget. What it returns is
 //! plain data; the editor draws it and turns its actions into edits.
+use mapper::api::{Luau, Sandbox, Shape, luau, shape};
 use mapper::plugin;
 use mlua::{Function, Lua, LuaSerdeExt, Table, Value, VmState, serde::SerializeOptions};
 use slopkit::element::{self, Element};
@@ -22,6 +23,99 @@ use std::{
     collections::BTreeMap,
     time::{Duration, Instant},
 };
+
+#[cfg_attr(not(test), allow(dead_code))] // Read by the reference tests.
+/// What a `ui` script finds besides `ui.<kind>` for each element kind (see
+/// [`mapper::api`]).
+pub const LUAU: &[Luau] = &[
+    luau(
+        "ui.element",
+        "(kind: string, props: {[string]: any}) -> Element",
+        "An element of a kind by name, for a kind whose name is not a valid field.",
+    ),
+    luau(
+        "require",
+        "(name: string) -> any",
+        "A module from the plugin's `lib` folder, loaded once.",
+    ),
+];
+
+#[cfg_attr(not(test), allow(dead_code))] // Read by the reference tests.
+/// Shapes `ui` scripts take and give.
+pub const SHAPES: &[Shape] = &[
+    shape(
+        "Element",
+        "{ type: string, key: string?, children: {Element}?, [string]: any }",
+        "Described UI: a kind, its props and its children.",
+    ),
+    shape(
+        "Children",
+        "{ [number]: (Element | {Element} | false)? }",
+        "An element's list part: its children. `nil` and `false` are skipped; a list counts as its items.",
+    ),
+    shape(
+        "Made",
+        "Element | {Element} | nil",
+        "What a place's function returns.",
+    ),
+    shape(
+        "UiScript",
+        "{ toolbar: ((ctx: UiCtx) -> Made)?, inspector: ((entity: Entity, ctx: UiCtx) -> Made)?, world: ((ctx: UiCtx) -> Made)?, menus: { file: ((ctx: UiCtx) -> Made)?, view: ((ctx: UiCtx) -> Made)? }?, modes: {{ id: string, name: string }}? }",
+        "What a `ui` script returns: a function per place. Annotate it (`local places: UiScript = {...}`) to have it checked.",
+    ),
+];
+
+#[cfg_attr(not(test), allow(dead_code))] // Read by the reference tests.
+/// The `ui` sandbox, with a constructor per element kind of `widgets`.
+pub fn sandbox(widgets: &slopkit::element::Widgets) -> Sandbox {
+    let leak = |s: String| -> &'static str { Box::leak(s.into_boxed_str()) };
+    let mut items = Vec::new();
+    let mut schemas = vec![mapper::api::schema::<mapper::Entity>("Entity")];
+    for (kind, schema) in widgets.schemas() {
+        let schema = serde_json::to_value(schema).unwrap_or_default();
+        let name = format!("{}{}Props", kind[..1].to_uppercase(), &kind[1..]);
+        let doc = mapper::api::luau_type::doc_of(&schema);
+        items.push(luau(
+            leak(format!("ui.{kind}")),
+            leak(format!("(props: {name} & Children) -> Element")),
+            leak(doc.lines().next().unwrap_or_default().to_owned()),
+        ));
+        schemas.push((name, schema));
+    }
+    items.extend_from_slice(LUAU);
+    items.extend_from_slice(super::plugin_view::CTX);
+    let mut shapes = mapper::api::COMMON.to_vec();
+    shapes.extend_from_slice(SHAPES);
+    Sandbox {
+        id: "ui",
+        title: "Plugin ui scripts",
+        about: "A plugin's `ui` script returns a function per place of the editor \
+                (`UiScript`). The editor calls them when it redraws, each in a fresh \
+                sandbox with a 250 ms limit; they describe UI and cannot change the \
+                map. `require` reaches only the plugin's `lib` folder.",
+        items,
+        shapes,
+        schemas,
+    }
+}
+
+#[cfg_attr(not(test), allow(dead_code))] // Read by the reference tests.
+/// The UI reference page: the sandbox and every element kind's props.
+pub fn reference(widgets: &slopkit::element::Widgets) -> String {
+    use mapper::api::reference;
+    let mut out = format!(
+        "# UI reference\n\n<!-- {} -->\n\nDescribed UI for plugin `ui` scripts. \
+         The [plugins guide](../plugins.md#ui-scripts) explains places, actions and binds.\n\n",
+        reference::GENERATED
+    );
+    out += &reference::sandbox_markdown(&sandbox(widgets));
+    out += "## Elements\n\nEach `ui.<kind>{...}` takes these fields; its list part is its children.\n\n";
+    for (kind, schema) in widgets.schemas() {
+        let schema = serde_json::to_value(schema).unwrap_or_default();
+        out += &format!("### `{kind}`\n\n{}", reference::fields_markdown(&schema));
+    }
+    out
+}
 
 const TIME: Duration = Duration::from_millis(250);
 const MEMORY: usize = 64 << 20;

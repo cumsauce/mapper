@@ -273,6 +273,59 @@ impl Curve {
     }
 }
 
+/// The `curve` natives (see [`crate::api`]).
+pub(crate) const LUAU: &[crate::api::Luau] = &[
+    crate::api::luau(
+        "curve.new",
+        "(points: {Vec2}, radius: number, spiral: number) -> Curve",
+        "An alignment of straights, clothoids and arcs through plan points.",
+    ),
+    crate::api::luau(
+        "curve.sample",
+        "(axis: Curve, s: number) -> Station",
+        "The alignment at a distance along it.",
+    ),
+    crate::api::luau(
+        "curve.span",
+        "(axis: Curve, from: number, to: number) -> {Station}",
+        "The stations between two distances, with both ends.",
+    ),
+    crate::api::luau(
+        "curve.grade",
+        "(axis: Curve, heights: {number}, ends: {number}) -> ()",
+        "Give the alignment heights at its points, easing over `ends` meters at each end.",
+    ),
+    crate::api::luau(
+        "curve.bank",
+        "(axis: Curve, degrees: number, reach: number, ends: {number}) -> ()",
+        "Bank the alignment into its curves.",
+    ),
+    crate::api::luau(
+        "curve.clone",
+        "(axis: Curve) -> Curve",
+        "A copy to change on its own.",
+    ),
+    crate::api::luau(
+        "curve.max_grade",
+        "(axis: Curve) -> number",
+        "The steepest grade along the alignment, as rise over run.",
+    ),
+];
+
+/// Shapes the `curve` natives take and give.
+pub(crate) const SHAPES: &[crate::api::Shape] = &[
+    crate::api::shape(
+        "Station",
+        "{ s: number, p: Vec2, y: number, d: Vec2, tilt: number, lift: number }",
+        "A point of an alignment: distance along it, plan point, height, direction, bank and lift.",
+    ),
+    crate::api::shape(
+        "Curve",
+        "{ stations: {Station}, length: number, min_radius: number, pi: {number} }",
+        "An alignment from `curve.new`; pass it back to the other `curve` functions.",
+    ),
+];
+
 fn station(lua: &Lua, x: &Station) -> mlua::Result<Table> {
     let t = lua.create_table()?;
     t.set("s", x.s)?;

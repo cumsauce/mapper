@@ -46,6 +46,67 @@ pub(crate) fn give<T: serde::Serialize + ?Sized>(lua: &Lua, value: &T) -> mlua::
     lua.to_value_with(&json, options)
 }
 
+/// What a script, plugin tool, op or report finds besides the shared
+/// natives (see [`crate::api`]).
+pub(crate) const LUAU: &[crate::api::Luau] = &[
+    crate::api::luau("map.get", "(id: string) -> Entity?", "One entity, or nil."),
+    crate::api::luau(
+        "map.has",
+        "(id: string) -> boolean",
+        "Whether an entity exists, without reading it.",
+    ),
+    crate::api::luau(
+        "map.list",
+        "(kind: string?) -> {Entity}",
+        "All entities, or those of one kind such as `\"road\"`.",
+    ),
+    crate::api::luau(
+        "map.put",
+        "(entity: NewEntity) -> ()",
+        "Add or replace. `id` and `kind` are required; `name`, `revision` and transform fields may be left out.",
+    ),
+    crate::api::luau(
+        "map.delete",
+        "(id: string) -> boolean",
+        "Remove an entity; whether it existed.",
+    ),
+    crate::api::luau(
+        "map.shape",
+        "(op: ShapeOp) -> ()",
+        "Run one shaping op (not `drop` or `script`).",
+    ),
+    crate::api::luau(
+        "plugin.data",
+        "(name: string) -> {[string]: any}",
+        "The merged object of the plugins' JSON data file `name` (such as `roads.json`), or empty.",
+    ),
+    crate::api::luau(
+        "generated.data",
+        "(name: string) -> any",
+        "A named result of the generators for the map as it stands, such as `lanes`.",
+    ),
+    crate::api::luau(
+        "generated.warnings",
+        "() -> {string}",
+        "What the generators warn about for the map as it stands.",
+    ),
+    crate::api::luau(
+        "require",
+        "(name: string) -> any",
+        "A module from the plugin's `lib` folder, loaded once.",
+    ),
+    crate::api::luau(
+        "args",
+        "{[string]: any}",
+        "The op's or tool's arguments, checked.",
+    ),
+    crate::api::luau(
+        "run",
+        "string?",
+        "In a plugin tool, the name of the run; otherwise nil.",
+    ),
+];
+
 /// An entity from a table that may leave out what has a usual value.
 fn entity(project: &Project, mut json: serde_json::Value) -> Result<Entity, String> {
     let map = json.as_object_mut().ok_or("an entity is a table")?;

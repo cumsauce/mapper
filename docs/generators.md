@@ -58,17 +58,15 @@ they call for heavy loops is generic and lives in `src/geom/`.
 
 ## Luau API for generators
 
-Everything is plain data in and out. Vectors are `{x, y, z}` / `{x, z}`
-tables or arrays; the host copies, never aliases.
-
-| Area | Calls |
-| --- | --- |
-| Input | `ctx.entities(kind)`, `ctx.get(id)`, `ctx.args`, `ctx.seed(id)` |
-| Mesh | `draw.new()`, `d:triangle`, `d:quad`, `d:textured`, `d:floor(ring, y)`, `d:wall`, `d:weather(seed, amount, grain, clean)`, `d:emit(owner, name, group, detail)` (`detail` `all`, `near` or `far`) |
-| Geometry | `geo.triangulate(ring)`, `geo.area(ring)`, `geo.offset(line, d)`, `geo.fillet(a, corner, b, r)`, `geo.curve(points, radius, spiral)` (sampled axis), `geo.sweep(profile, path)` |
-| Place | `out.model{...}`, `out.light{...}`, `out.prefab{...}` |
-| Paint | `paint.sheet(material, recipe)` returning a generated material name |
-| Results | `out.warn(text)`, `out.data(name, value)` (lanes, signals, blocks...) |
+Everything is plain data in and out. Vectors are `[x, y, z]` / `[x, z]`
+arrays; the host copies, never aliases. A generator's function gets `ctx`:
+it reads the map with `ctx.entities(kind)` and `ctx.get(id)`, and adds what
+it makes through `ctx.out` (`entity`, `place`, `warn`, `stand_in`, `data`)
+and `draw.new()` meshes (`d:quad`, `d:wall`, `d:floor`, … then `d:emit`).
+Every function, with its Luau type, is in the
+[Luau reference](reference/luau.md#generators), generated from the source;
+[`types/generator.d.luau`](../types/generator.d.luau) is the same for
+editors and type checkers.
 
 Heavy loops (curve sampling, offsetting, triangulation, ground height queries,
 the walk-grid flood) are Rust functions. Decisions are Luau.

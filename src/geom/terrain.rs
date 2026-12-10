@@ -577,6 +577,49 @@ pub(crate) fn under(
     Ok(moved)
 }
 
+/// The `terrain` natives of scripts (see [`crate::api`]).
+pub(crate) const LUAU: &[crate::api::Luau] = &[
+    crate::api::luau(
+        "terrain.ground",
+        "(x: number, z: number) -> number?",
+        "The terrain height under a plan point, or nil.",
+    ),
+    crate::api::luau(
+        "terrain.route",
+        "(terrain: string, from: Vec2, to: Vec2, max_grade: number, water: number?, favored: {Vec2}?) -> {Vec3}",
+        "A gentle way over a terrain; ground near `favored` points is cheaper.",
+    ),
+    crate::api::luau(
+        "terrain.level",
+        "(terrain: string, spec: Level) -> ()",
+        "Level a terrain under capsules, tunnelling under deep corridors.",
+    ),
+    crate::api::luau(
+        "terrain.carve",
+        "(terrain: string, points: {Vec3}, width: number, depth: number) -> ()",
+        "Cut a channel along points whose heights are the surface.",
+    ),
+    crate::api::luau(
+        "terrain.under",
+        "(terrain: string, surfaces: {{Vec3}}, drop: number?) -> number",
+        "Sink a terrain under surfaces so none shows through; how many samples moved.",
+    ),
+];
+
+/// Shapes the `terrain` natives take.
+pub(crate) const SHAPES: &[crate::api::Shape] = &[
+    crate::api::shape(
+        "Capsule",
+        "{ a: Vec3, b: Vec3, half: number }",
+        "A piece of levelled ground: end points and half width.",
+    ),
+    crate::api::shape(
+        "Level",
+        "{ margin: number, pieces: {Capsule}, corridors: {{Capsule}}?, clear: number?, tunnel: number?, bore: number? }",
+        "How to level: ease back over `margin` m; corridors tunnel where deeper than `tunnel` m, with `bore` m of headroom.",
+    ),
+];
+
 pub(crate) fn install<'scope, 'env, 'p>(
     lua: &Lua,
     scope: &'scope Scope<'scope, 'env>,

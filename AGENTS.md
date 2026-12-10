@@ -9,7 +9,8 @@ meters, Y up, and ground at y = 0.
 | [MCP reference](docs/mcp.md) | Calling tools |
 | [City guide](docs/cities.md) | Roads, buildings, districts, water |
 | [Plugins](docs/plugins.md) | Installing, enabling and writing plugins |
-| [Scripting](docs/scripting.md) | The Luau API |
+| [Scripting](docs/scripting.md) | Writing Luau scripts |
+| [Reference](docs/reference/luau.md) | Every Luau function and type, generated |
 | [Architecture](docs/architecture.md) | Changing the code |
 | [Terrain research](docs/terrain-research.md) | Deciding how terrain grows |
 
@@ -45,7 +46,9 @@ meters, Y up, and ground at y = 0.
   types, names or checks anywhere else in core; extend the plugin, or give
   core a generic hook.
 - Keep it maintainable: update the guide, `describe_op` text and tests in the
-  same change as the behavior. A plugin op's `describe_op` text is its
+  same change as the behavior. Declare a new Luau function in its module's
+  `LUAU` list and regenerate the reference (`MAPPER_BLESS=1 cargo test
+  reference`). A plugin op's `describe_op` text is its
   `about` and `params_schema` in `plugin.json`, and a plugin kind's its
   `kind_docs` there. One module has one job; when a file passes about
   800 lines, split it by job before adding to it (the editor window is split

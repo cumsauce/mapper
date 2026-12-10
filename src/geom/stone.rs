@@ -102,6 +102,20 @@ fn course(drawing: &mut Drawing, material: &str, rails: &[Rail], weather: f32, s
     }
 }
 
+/// The `stone` natives of generators (see [`crate::api`]).
+pub(crate) const LUAU: &[crate::api::Luau] = &[crate::api::luau(
+    "stone.course",
+    "(d: Draw, material: string, rails: {Rail}, weather: number, seed: number) -> ()",
+    "A course of chipped stones along rails, drawn into `d`.",
+)];
+
+/// Shapes the `stone` natives take.
+pub(crate) const SHAPES: &[crate::api::Shape] = &[crate::api::shape(
+    "Rail",
+    "{ s: number, foot: Vec3, top: Vec3, back: Vec3 }",
+    "A cross-section of a stone course at distance `s`.",
+)];
+
 pub(crate) fn install(lua: &Lua) -> mlua::Result<()> {
     let stone = lua.create_table()?;
     stone.set(

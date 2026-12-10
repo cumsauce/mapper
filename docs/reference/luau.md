@@ -1,0 +1,223 @@
+# Luau reference
+
+<!-- Generated from Mapper's source (src/api); do not edit. Regenerate with `MAPPER_BLESS=1 cargo test reference`. -->
+
+What each Luau sandbox offers beyond the standard library. The guides explain how to use it: [scripting](../scripting.md), [generators](../generators.md), [plugins](../plugins.md).
+
+## Scripts, tools, ops and reports
+
+A `script` shaping op, a plugin tool, a plugin op or a plugin report. It may change the map through `map` (a report's changes are thrown away). No files, network or processes; `require` reaches only a plugin's `lib` folder. A run stops after 20 seconds or 256 MB.
+
+Definitions for editors: [`types/script.d.luau`](../../types/script.d.luau).
+
+### `map`
+
+| Name | Type | |
+| --- | --- | --- |
+| `map.get` | `(id: string) -> Entity?` | One entity, or nil. |
+| `map.has` | `(id: string) -> boolean` | Whether an entity exists, without reading it. |
+| `map.list` | `(kind: string?) -> {Entity}` | All entities, or those of one kind such as `"road"`. |
+| `map.put` | `(entity: NewEntity) -> ()` | Add or replace. `id` and `kind` are required; `name`, `revision` and transform fields may be left out. |
+| `map.delete` | `(id: string) -> boolean` | Remove an entity; whether it existed. |
+| `map.shape` | `(op: ShapeOp) -> ()` | Run one shaping op (not `drop` or `script`). |
+
+### `plugin`
+
+| Name | Type | |
+| --- | --- | --- |
+| `plugin.data` | `(name: string) -> {[string]: any}` | The merged object of the plugins' JSON data file `name` (such as `roads.json`), or empty. |
+
+### `generated`
+
+| Name | Type | |
+| --- | --- | --- |
+| `generated.data` | `(name: string) -> any` | A named result of the generators for the map as it stands, such as `lanes`. |
+| `generated.warnings` | `() -> {string}` | What the generators warn about for the map as it stands. |
+
+### Globals
+
+| Name | Type | |
+| --- | --- | --- |
+| `require` | `(name: string) -> any` | A module from the plugin's `lib` folder, loaded once. |
+| `args` | `{[string]: any}` | The op's or tool's arguments, checked. |
+| `run` | `string?` | In a plugin tool, the name of the run; otherwise nil. |
+
+### `geo`
+
+| Name | Type | |
+| --- | --- | --- |
+| `geo.transform` | `(p: Vec3, t: Transform) -> Vec3` | A point moved by a transform. |
+| `geo.area` | `(ring: Ring) -> number` | The plan area of a ring, in square meters. |
+| `geo.inside` | `(p: Vec2, ring: Ring) -> boolean` | Whether a plan point is inside a ring. |
+| `geo.length` | `(a: Vec2, b: Vec2) -> number` | The plan distance between two points. |
+| `geo.longest` | `(ring: Ring) -> number` | The one-based corner that starts the ring's longest side. |
+| `geo.inset` | `(ring: Ring, by: number) -> Ring?` | The ring moved inwards by `by` meters, or nil if it loses its shape. |
+| `geo.nearest` | `(points: {Vec3}, p: Vec2) -> (number, number, Vec3)` | The distance, segment plus fraction (from 0) and point of a path nearest a plan point. |
+| `geo.faces` | `(edges: {FaceEdge}) -> {Face}` | The faces a planar graph encloses, largest first. |
+
+### `curve`
+
+| Name | Type | |
+| --- | --- | --- |
+| `curve.new` | `(points: {Vec2}, radius: number, spiral: number) -> Curve` | An alignment of straights, clothoids and arcs through plan points. |
+| `curve.sample` | `(axis: Curve, s: number) -> Station` | The alignment at a distance along it. |
+| `curve.span` | `(axis: Curve, from: number, to: number) -> {Station}` | The stations between two distances, with both ends. |
+| `curve.grade` | `(axis: Curve, heights: {number}, ends: {number}) -> ()` | Give the alignment heights at its points, easing over `ends` meters at each end. |
+| `curve.bank` | `(axis: Curve, degrees: number, reach: number, ends: {number}) -> ()` | Bank the alignment into its curves. |
+| `curve.clone` | `(axis: Curve) -> Curve` | A copy to change on its own. |
+| `curve.max_grade` | `(axis: Curve) -> number` | The steepest grade along the alignment, as rise over run. |
+
+### `grid`
+
+| Name | Type | |
+| --- | --- | --- |
+| `grid.flood` | `(spec: GridSpec) -> { reached: {boolean}, bounds: {number}? }` | Where a body can walk on a plan: which targets it reaches from the starts, and the area the reached cells cover. |
+
+### `terrain`
+
+| Name | Type | |
+| --- | --- | --- |
+| `terrain.ground` | `(x: number, z: number) -> number?` | The terrain height under a plan point, or nil. |
+| `terrain.route` | `(terrain: string, from: Vec2, to: Vec2, max_grade: number, water: number?, favored: {Vec2}?) -> {Vec3}` | A gentle way over a terrain; ground near `favored` points is cheaper. |
+| `terrain.level` | `(terrain: string, spec: Level) -> ()` | Level a terrain under capsules, tunnelling under deep corridors. |
+| `terrain.carve` | `(terrain: string, points: {Vec3}, width: number, depth: number) -> ()` | Cut a channel along points whose heights are the surface. |
+| `terrain.under` | `(terrain: string, surfaces: {{Vec3}}, drop: number?) -> number` | Sink a terrain under surfaces so none shows through; how many samples moved. |
+
+### Types
+
+| Type | Luau | |
+| --- | --- | --- |
+| `Vec2` | `{number}` | A plan point `[x, z]` in meters. |
+| `Vec3` | `{number}` | A point `[x, y, z]` in meters, Y up. |
+| `Ring` | `{Vec2}` | A closed outline of plan points. |
+| `FaceEdge` | `{ id: string, a: string, b: string, points: {Vec3}, inset: number? }` | An edge of a planar graph between nodes `a` and `b`, pulled in by `inset` on each side. |
+| `Face` | `{ corners: Ring, area_m2: number, y: number, ids: {string} }` | A face of a planar graph: its corners, area, height and the edges around it. |
+| `Station` | `{ s: number, p: Vec2, y: number, d: Vec2, tilt: number, lift: number }` | A point of an alignment: distance along it, plan point, height, direction, bank and lift. |
+| `Curve` | `{ stations: {Station}, length: number, min_radius: number, pi: {number} }` | An alignment from `curve.new`; pass it back to the other `curve` functions. |
+| `GridSpec` | `{ width: number, depth: number, cell: number, edge: number, clear: number, margin: number, segments: {{Vec2}}?, boxes: {{number}}?, starts: {Vec2}?, targets: {Vec2}?, bounds: boolean? }` | A plan of `width` by `depth` meters in cells; walls as `segments`, blocks as `boxes` `[x0, z0, x1, z1]`. |
+| `Capsule` | `{ a: Vec3, b: Vec3, half: number }` | A piece of levelled ground: end points and half width. |
+| `Level` | `{ margin: number, pieces: {Capsule}, corridors: {{Capsule}}?, clear: number?, tunnel: number?, bore: number? }` | How to level: ease back over `margin` m; corridors tunnel where deeper than `tunnel` m, with `bore` m of headroom. |
+| `Entity` | from the JSON schema |  See `describe_op`. |
+| `NewEntity` | from the JSON schema | An entity to write: `name`, `revision` and transform fields may be left out. See `describe_op`. |
+| `ShapeOp` | from the JSON schema |  See `describe_op`. |
+| `Transform` | from the JSON schema |  See `describe_op`. |
+
+## Generators
+
+A plugin generator's entry returns `function(ctx)`, run when the map lowers its plugin kinds. It reads the map through `ctx` and adds what it makes through `ctx.out` and `draw`; it cannot change the map. Globals are read-only; `require` reaches only the plugin's `lib`.
+
+Definitions for editors: [`types/generator.d.luau`](../../types/generator.d.luau).
+
+### `draw`
+
+| Name | Type | |
+| --- | --- | --- |
+| `draw.new` | `() -> Draw` | A mesh to draw into; `d:emit` turns it into entities. |
+
+### `Draw`
+
+| Name | Type | |
+| --- | --- | --- |
+| `Draw:triangle` | `(self: Draw, material: string, p: {Vec3}, toward: Vec3) -> ()` | A triangle facing `toward`. |
+| `Draw:quad` | `(self: Draw, material: string, p: {Vec3}, toward: Vec3) -> ()` | A quad of four corners facing `toward`. |
+| `Draw:textured` | `(self: Draw, material: string, p: {Vec3}, uvs: {Vec2}, toward: Vec3) -> ()` | A quad with its own texture coordinates. |
+| `Draw:floor` | `(self: Draw, material: string, ring: Ring, y: number) -> ()` | A flat floor filling a ring at height `y`. |
+| `Draw:wall` | `(self: Draw, material: string, a: Vec2, b: Vec2, bottom: number, top: number, toward: Vec2) -> ()` | A wall from `a` to `b` between two heights, facing `toward`. |
+| `Draw:weather` | `(self: Draw, seed: string, amount: number, grain: number, clean: {string}?) -> ()` | Weather what is drawn so far, except the `clean` materials. |
+| `Draw:emit` | `(self: Draw, owner: string, name: string?, group: string?, detail: ("all" \| "near" \| "far")?) -> ()` | Turn what is drawn into mesh patches `owner#n`, at a level of detail. |
+
+### `geo`
+
+| Name | Type | |
+| --- | --- | --- |
+| `geo.triangulate` | `(ring: Ring) -> {{number}}` | Triangles filling a ring, as one-based corner indices. |
+| `geo.seed` | `(name: string) -> number` | A repeatable seed from a name. |
+| `geo.transform` | `(p: Vec3, t: Transform) -> Vec3` | A point moved by a transform. |
+| `geo.area` | `(ring: Ring) -> number` | The plan area of a ring, in square meters. |
+| `geo.inside` | `(p: Vec2, ring: Ring) -> boolean` | Whether a plan point is inside a ring. |
+| `geo.length` | `(a: Vec2, b: Vec2) -> number` | The plan distance between two points. |
+| `geo.longest` | `(ring: Ring) -> number` | The one-based corner that starts the ring's longest side. |
+| `geo.inset` | `(ring: Ring, by: number) -> Ring?` | The ring moved inwards by `by` meters, or nil if it loses its shape. |
+| `geo.nearest` | `(points: {Vec3}, p: Vec2) -> (number, number, Vec3)` | The distance, segment plus fraction (from 0) and point of a path nearest a plan point. |
+| `geo.faces` | `(edges: {FaceEdge}) -> {Face}` | The faces a planar graph encloses, largest first. |
+
+### `paint`
+
+| Name | Type | |
+| --- | --- | --- |
+| `paint.material` | `(sheet: {[string]: any}) -> string` | The name of a generated shader material for a paint sheet. |
+
+### Globals
+
+| Name | Type | |
+| --- | --- | --- |
+| `noise` | `(p: Vec2, size: Vec2, seed: number) -> number` | Smooth repeatable noise at a plan point, with features `size` meters apart. |
+| `require` | `(name: string) -> any` | A module from the plugin's `lib` folder, loaded once. |
+
+### `terrain`
+
+| Name | Type | |
+| --- | --- | --- |
+| `terrain.ground` | `(x: number, z: number) -> number?` | The terrain height under a plan point, or nil. |
+
+### `Ctx`
+
+| Name | Type | |
+| --- | --- | --- |
+| `Ctx.entities` | `(kind: string?) -> {Entity}` | Entities of a kind (or all). For the generator's own kinds, one entity at a time when it builds per entity. |
+| `Ctx.get` | `(id: string) -> Entity?` | One entity, or nil. |
+| `Ctx.seed` | `(name: string) -> number` | A repeatable seed from a name. |
+| `Ctx.out` | `Out` | Where the generator puts what it makes. |
+
+### `Out`
+
+| Name | Type | |
+| --- | --- | --- |
+| `Out.entity` | `(entity: NewEntity) -> ()` | Add an entity; `name`, `revision` and transform fields may be left out. |
+| `Out.place` | `(placement: Placement) -> ()` | Place a prefab. |
+| `Out.warn` | `(text: string) -> ()` | A warning shown with the map. |
+| `Out.stand_in` | `(kind: string) -> ()` | Say that entities of `kind` are drawn as plain stand-ins. |
+| `Out.data` | `(name: string, value: any) -> ()` | A named result for exports, reports and `generated.data`, such as `lanes`. |
+
+### `curve`
+
+| Name | Type | |
+| --- | --- | --- |
+| `curve.new` | `(points: {Vec2}, radius: number, spiral: number) -> Curve` | An alignment of straights, clothoids and arcs through plan points. |
+| `curve.sample` | `(axis: Curve, s: number) -> Station` | The alignment at a distance along it. |
+| `curve.span` | `(axis: Curve, from: number, to: number) -> {Station}` | The stations between two distances, with both ends. |
+| `curve.grade` | `(axis: Curve, heights: {number}, ends: {number}) -> ()` | Give the alignment heights at its points, easing over `ends` meters at each end. |
+| `curve.bank` | `(axis: Curve, degrees: number, reach: number, ends: {number}) -> ()` | Bank the alignment into its curves. |
+| `curve.clone` | `(axis: Curve) -> Curve` | A copy to change on its own. |
+| `curve.max_grade` | `(axis: Curve) -> number` | The steepest grade along the alignment, as rise over run. |
+
+### `grid`
+
+| Name | Type | |
+| --- | --- | --- |
+| `grid.flood` | `(spec: GridSpec) -> { reached: {boolean}, bounds: {number}? }` | Where a body can walk on a plan: which targets it reaches from the starts, and the area the reached cells cover. |
+
+### `stone`
+
+| Name | Type | |
+| --- | --- | --- |
+| `stone.course` | `(d: Draw, material: string, rails: {Rail}, weather: number, seed: number) -> ()` | A course of chipped stones along rails, drawn into `d`. |
+
+### Types
+
+| Type | Luau | |
+| --- | --- | --- |
+| `Vec2` | `{number}` | A plan point `[x, z]` in meters. |
+| `Vec3` | `{number}` | A point `[x, y, z]` in meters, Y up. |
+| `Ring` | `{Vec2}` | A closed outline of plan points. |
+| `FaceEdge` | `{ id: string, a: string, b: string, points: {Vec3}, inset: number? }` | An edge of a planar graph between nodes `a` and `b`, pulled in by `inset` on each side. |
+| `Face` | `{ corners: Ring, area_m2: number, y: number, ids: {string} }` | A face of a planar graph: its corners, area, height and the edges around it. |
+| `Station` | `{ s: number, p: Vec2, y: number, d: Vec2, tilt: number, lift: number }` | A point of an alignment: distance along it, plan point, height, direction, bank and lift. |
+| `Curve` | `{ stations: {Station}, length: number, min_radius: number, pi: {number} }` | An alignment from `curve.new`; pass it back to the other `curve` functions. |
+| `GridSpec` | `{ width: number, depth: number, cell: number, edge: number, clear: number, margin: number, segments: {{Vec2}}?, boxes: {{number}}?, starts: {Vec2}?, targets: {Vec2}?, bounds: boolean? }` | A plan of `width` by `depth` meters in cells; walls as `segments`, blocks as `boxes` `[x0, z0, x1, z1]`. |
+| `Rail` | `{ s: number, foot: Vec3, top: Vec3, back: Vec3 }` | A cross-section of a stone course at distance `s`. |
+| `Placement` | `{ id: string, prefab: string, pivot: Vec3?, transform: Transform?, hidden: boolean?, group: string? }` | A prefab placed in the map. |
+| `Entity` | from the JSON schema |  See `describe_op`. |
+| `NewEntity` | from the JSON schema | An entity to write: `name`, `revision` and transform fields may be left out. See `describe_op`. |
+| `Transform` | from the JSON schema |  See `describe_op`. |
+

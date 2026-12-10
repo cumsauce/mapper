@@ -105,6 +105,124 @@ impl UserData for Draw {
     }
 }
 
+/// What a generator finds besides the shared natives (see [`crate::api`]).
+pub(crate) const LUAU: &[crate::api::Luau] = &[
+    crate::api::luau(
+        "draw.new",
+        "() -> Draw",
+        "A mesh to draw into; `d:emit` turns it into entities.",
+    ),
+    crate::api::luau(
+        "Draw:triangle",
+        "(self: Draw, material: string, p: {Vec3}, toward: Vec3) -> ()",
+        "A triangle facing `toward`.",
+    ),
+    crate::api::luau(
+        "Draw:quad",
+        "(self: Draw, material: string, p: {Vec3}, toward: Vec3) -> ()",
+        "A quad of four corners facing `toward`.",
+    ),
+    crate::api::luau(
+        "Draw:textured",
+        "(self: Draw, material: string, p: {Vec3}, uvs: {Vec2}, toward: Vec3) -> ()",
+        "A quad with its own texture coordinates.",
+    ),
+    crate::api::luau(
+        "Draw:floor",
+        "(self: Draw, material: string, ring: Ring, y: number) -> ()",
+        "A flat floor filling a ring at height `y`.",
+    ),
+    crate::api::luau(
+        "Draw:wall",
+        "(self: Draw, material: string, a: Vec2, b: Vec2, bottom: number, top: number, toward: Vec2) -> ()",
+        "A wall from `a` to `b` between two heights, facing `toward`.",
+    ),
+    crate::api::luau(
+        "Draw:weather",
+        "(self: Draw, seed: string, amount: number, grain: number, clean: {string}?) -> ()",
+        "Weather what is drawn so far, except the `clean` materials.",
+    ),
+    crate::api::luau(
+        "Draw:emit",
+        "(self: Draw, owner: string, name: string?, group: string?, detail: (\"all\" | \"near\" | \"far\")?) -> ()",
+        "Turn what is drawn into mesh patches `owner#n`, at a level of detail.",
+    ),
+    crate::api::luau(
+        "geo.triangulate",
+        "(ring: Ring) -> {{number}}",
+        "Triangles filling a ring, as one-based corner indices.",
+    ),
+    crate::api::luau(
+        "geo.seed",
+        "(name: string) -> number",
+        "A repeatable seed from a name.",
+    ),
+    crate::api::luau(
+        "paint.material",
+        "(sheet: {[string]: any}) -> string",
+        "The name of a generated shader material for a paint sheet.",
+    ),
+    crate::api::luau(
+        "noise",
+        "(p: Vec2, size: Vec2, seed: number) -> number",
+        "Smooth repeatable noise at a plan point, with features `size` meters apart.",
+    ),
+    crate::api::luau(
+        "terrain.ground",
+        "(x: number, z: number) -> number?",
+        "The terrain height under a plan point, or nil.",
+    ),
+    crate::api::luau(
+        "require",
+        "(name: string) -> any",
+        "A module from the plugin's `lib` folder, loaded once.",
+    ),
+    crate::api::luau(
+        "Ctx.entities",
+        "(kind: string?) -> {Entity}",
+        "Entities of a kind (or all). For the generator's own kinds, one entity at a time when it builds per entity.",
+    ),
+    crate::api::luau("Ctx.get", "(id: string) -> Entity?", "One entity, or nil."),
+    crate::api::luau(
+        "Ctx.seed",
+        "(name: string) -> number",
+        "A repeatable seed from a name.",
+    ),
+    crate::api::luau("Ctx.out", "Out", "Where the generator puts what it makes."),
+    crate::api::luau(
+        "Out.entity",
+        "(entity: NewEntity) -> ()",
+        "Add an entity; `name`, `revision` and transform fields may be left out.",
+    ),
+    crate::api::luau(
+        "Out.place",
+        "(placement: Placement) -> ()",
+        "Place a prefab.",
+    ),
+    crate::api::luau(
+        "Out.warn",
+        "(text: string) -> ()",
+        "A warning shown with the map.",
+    ),
+    crate::api::luau(
+        "Out.stand_in",
+        "(kind: string) -> ()",
+        "Say that entities of `kind` are drawn as plain stand-ins.",
+    ),
+    crate::api::luau(
+        "Out.data",
+        "(name: string, value: any) -> ()",
+        "A named result for exports, reports and `generated.data`, such as `lanes`.",
+    ),
+];
+
+/// Shapes generators take and give.
+pub(crate) const SHAPES: &[crate::api::Shape] = &[crate::api::shape(
+    "Placement",
+    "{ id: string, prefab: string, pivot: Vec3?, transform: Transform?, hidden: boolean?, group: string? }",
+    "A prefab placed in the map.",
+)];
+
 /// An entity from a table that may leave out what has a usual value.
 fn entity(mut json: serde_json::Value) -> Result<Entity, String> {
     let map = json.as_object_mut().ok_or("an entity is a table")?;

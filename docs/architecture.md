@@ -30,6 +30,7 @@ IDs `owner#part`, are rebuilt on demand and are never saved.
 | `src/lib.rs`, `src/world.rs`, `src/editor.rs` | Entity types and validation (plugin kinds through `generate::check`); world settings; commands and the editor |
 | `src/shaping.rs`, `src/shaping/` | `ShapeOp` (`op.rs`): operations that write entities, each core op's work in `run.rs`, shared helpers in `surface.rs`; plugin ops run as `Custom` |
 | `src/script.rs` | Sandboxed Luau over the same operations |
+| `src/api/` | What Luau and plugin authors get, declared once: renders `docs/reference/`, `types/*.d.luau` and the `describe_op` topics |
 | `src/plugin.rs`, `src/plugin/` | Plugin format (generators with `kind_docs` and `validate`, ops, tools), installing, project settings, the JSON Schema subset (`schema.rs`); `ui.rs` is the map-free UI schema (tools, `contributes`), meant to move to slopkit |
 | `src/generate/` | The generator runtime: `lower` (`lower.rs`), the Luau API (`api.rs`), the `draw` mesh builder, the cache, and kind checks and defaults (`check.rs`) |
 | `src/instance.rs` | Prefab instances: placing copies of a group, pivots, `owner` |
@@ -67,6 +68,14 @@ IDs `owner#part`, are rebuilt on demand and are never saved.
   its generators declare in `exports`.
 
 ## Adding things
+
+**A Luau function** is declared beside the code that registers it, in that
+module's `LUAU` list (name, Luau type, one line of doc), with any table
+shape it takes in `SHAPES`. Tests walk each sandbox's globals and fail on
+anything undeclared or stale; then `MAPPER_BLESS=1 cargo test reference`
+regenerates `docs/reference/` and `types/`, and `scripts/check-luau.sh`
+type-checks the shipped Luau against them. Shapes Rust already describes
+(entities, ops, `plugin.json`, element props) come from their schemas.
 
 **An entity kind:** prefer a generator kind in a plugin (`plugin.json`
 `generators`, with `kind_docs` for its `describe_op` text, schema, example and

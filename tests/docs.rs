@@ -31,8 +31,8 @@ fn operations_in_the_guides_parse() {
     let mut seen = 0;
     for entry in std::fs::read_dir(root.join("docs")).unwrap() {
         let path = entry.unwrap().path();
-        // The history records how things used to be.
-        if path.ends_with("history.md") {
+        // The history records how things used to be; `reference/` is generated.
+        if path.ends_with("history.md") || path.is_dir() {
             continue;
         }
         let text = std::fs::read_to_string(&path).unwrap();

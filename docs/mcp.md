@@ -18,7 +18,10 @@ is `/Applications/Mapper.app/Contents/MacOS/mapper`.
    unsaved work and resolve pending proposals before switching maps.
 2. Call `describe_op { }` to list edit operations and entity kinds. Use
    `describe_op {"kind":"put"}`, `{"kind":"delete"}`, or
-   `{"kind":"brush"}` for the runtime reference.
+   `{"kind":"brush"}` for the runtime reference. `describe_op
+   {"kind":"topic:luau"}` gives every Luau function scripts and generators
+   can call; `topic:ui` and `topic:plugin.json` cover plugin UI and
+   manifests. They are generated from the source.
 3. Pass the current `doc` and the snapshot's `heads` as `base_heads` when
    sending an `edit_map` batch. Supply a UUID as `operation_id`. Keep the
    same operation ID, base heads, and command payload for a retry. Use a

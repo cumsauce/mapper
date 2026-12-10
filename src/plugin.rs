@@ -17,7 +17,7 @@ pub const ICON_SIZE: u64 = 256 << 10;
 /// The registration format this build reads.
 pub const API: u32 = 1;
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Manifest {
     /// Names the install folder and is what projects record.
@@ -69,7 +69,7 @@ impl Manifest {
 /// A report written in Luau: `script` returns `function(args)`, which reads
 /// the map through `map` and the generators' results through `generated`,
 /// and returns a table.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ReportDecl {
     /// Its name, as `report` in `plugin_report`.
@@ -83,7 +83,7 @@ pub struct ReportDecl {
 
 /// A shaping op written in Luau: `{"op": id, ...args}` runs `script`, which
 /// returns `function(args)` and edits the map through `map`.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct OpDecl {
     /// The op's name, as `op` in `shape_map`. Core ops keep theirs.
@@ -100,7 +100,7 @@ pub struct OpDecl {
 }
 
 /// A script that builds entities of some kinds; see `docs/generators.md`.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GeneratorDecl {
     /// A `.luau` file in the plugin folder returning `function(ctx)`.
@@ -125,7 +125,7 @@ pub struct GeneratorDecl {
 }
 
 /// A file of generated data that export writes beside the map.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ExportDecl {
     /// The file's name after the map's: `lanes.json` becomes `city.lanes.json`.
@@ -136,7 +136,7 @@ pub struct ExportDecl {
 }
 
 /// What a plugin says about one of its entity kinds.
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct KindDoc {
     /// What it is and how to use it, for `describe_op`.
@@ -163,7 +163,7 @@ pub struct KindDoc {
 /// `from_m` meters from the middle of what one entity builds: the patches its
 /// generator emitted with detail `far`, and the rest but `near` ones,
 /// simplified.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Far {
     /// Distance, in meters, from which the simpler level is drawn.
@@ -562,7 +562,7 @@ pub fn restore(library: &Path, id: &str) -> Result<(), String> {
 }
 
 /// What a project folder says about itself. Maps in it and below share this.
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Settings {
     #[serde(default)]
     pub name: String,

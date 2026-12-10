@@ -34,6 +34,35 @@ pub fn action_of(plugin: &str, action: &str) -> Result<Action, String> {
     }
 }
 
+#[cfg_attr(not(test), allow(dead_code))] // Read by the reference tests.
+/// The fields of [`context`] as a `ui` script sees them (see [`mapper::api`]).
+pub const CTX: &[mapper::api::Luau] = &[
+    mapper::api::luau("UiCtx.plugin", "string", "The plugin's id."),
+    mapper::api::luau(
+        "UiCtx.params",
+        "{[string]: {[string]: any}}",
+        "Every tool setting's value now, by tool and setting.",
+    ),
+    mapper::api::luau(
+        "UiCtx.icons",
+        "{[string]: string}",
+        "Each tool's icon name, by tool.",
+    ),
+    mapper::api::luau("UiCtx.open", "string?", "The tool whose flyout is open."),
+    mapper::api::luau("UiCtx.active", "string?", "The mode tool picked."),
+    mapper::api::luau(
+        "UiCtx.mode",
+        "string?",
+        "The plugin's mode, while one is chosen.",
+    ),
+    mapper::api::luau("UiCtx.selected", "Entity?", "The selected entity."),
+    mapper::api::luau(
+        "UiCtx.setting",
+        "(bind: string) -> Element",
+        "The usual control of a tool setting, by bind (`<tool>.<param>`).",
+    ),
+];
+
 /// What a `ui` script sees: the plugin's settings, its open flyout, its
 /// picked tool and mode, and the selection.
 pub fn context(

@@ -1,0 +1,208 @@
+# plugin.json reference
+
+<!-- Generated from Mapper's source (src/api); do not edit. Regenerate with `MAPPER_BLESS=1 cargo test reference`. -->
+
+Every field of a plugin's manifest. Types are written as Luau types: `{T}` is a list, `T?` may be left out. See [the plugins guide](../plugins.md) for how the parts fit.
+
+## `Manifest`
+
+| Field | Type | |
+| --- | --- | --- |
+| `about`? | `string` |  |
+| `api`? | `number` | The registration format (`contributes`) the plugin is written for. |
+| `contributes`? | `Contributes` | Where the editor offers the tools: buttons, strips, sections, menus. |
+| `generators`? | `{GeneratorDecl}` | Scripts that build the entity kinds this plugin defines. |
+| `icon`? | `string?` | A PNG or SVG file in the plugin folder, shown in Settings. |
+| `id` | `string` | Names the install folder and is what projects record. |
+| `name` | `string` |  |
+| `ops`? | `{OpDecl}` | Shaping ops this plugin adds, run with `shape_map` like core ones. |
+| `reports`? | `{ReportDecl}` | Read-only reports on the map in this plugin's terms, run with `plugin_report`. |
+| `tools`? | `{Tool}` |  |
+| `ui`? | `string?` | A `.luau` file returning the plugin's UI instead: a function per place (toolbar, inspector, world, menus, modes) that returns described UI (see the plugins guide). It runs only in the editor window, when the editor redraws. |
+| `version` | `string` |  |
+
+## `Bound`
+
+A control for one value of the selected entity's `kind`.
+
+| Field | Type | |
+| --- | --- | --- |
+| `label` | `string` |  |
+| `max`? | `number?` |  |
+| `min`? | `number?` |  |
+| `options`? | `{string}` |  |
+| `path` | `string` | Where the value is in the kind: `facade.floors`. |
+| `type` | `ParamKind` |  |
+
+## `Contributes`
+
+Where a plugin puts its tools in the editor. Each entry names tools of the manifest by id; a tool's own `place` is a shorthand for one entry here. Everything is data, so nothing runs until a person uses it, and it all goes away when the project stops using the plugin.
+
+| Field | Type | |
+| --- | --- | --- |
+| `inspector`? | `{Section}` | Sections of the Inspector, for selections of some kinds. |
+| `menus`? | `{MenuItem}` | Entries in the menus. |
+| `modes`? | `{Mode}` | Edit modes: a choice in the mode menu that swaps the tool column for the mode's own tools. |
+| `strips`? | `{Strip}` | Named groups of tools, each its own strip in the tool column. |
+| `toolbar`? | `{ToolbarEntry}` | Buttons in the tool column. |
+| `world`? | `{Section}` | Sections of the World tab. |
+
+## `ExportDecl`
+
+A file of generated data that export writes beside the map.
+
+| Field | Type | |
+| --- | --- | --- |
+| `data` | `{string}` | The results it holds, each a key of the JSON object written. A missing one is an empty list. Nothing is written when the first is empty. |
+| `file` | `string` | The file's name after the map's: `lanes.json` becomes `city.lanes.json`. |
+
+## `Far`
+
+The distant level of detail of what a kind builds. Export draws it past `from_m` meters from the middle of what one entity builds: the patches its generator emitted with detail `far`, and the rest but `near` ones, simplified.
+
+| Field | Type | |
+| --- | --- | --- |
+| `error_m` | `number` | How far, in meters, a corner may move from the surface it was on. |
+| `from_m` | `number` | Distance, in meters, from which the simpler level is drawn. |
+| `smallest_m`? | `number` | Pieces whose bounding box is smaller across than this are left out. |
+
+## `FieldRef`
+
+One setting of a tool shown as a control; with no `param`, all of the tool's settings.
+
+| Field | Type | |
+| --- | --- | --- |
+| `param`? | `string?` |  |
+| `tool` | `string` |  |
+
+## `GeneratorDecl`
+
+A script that builds entities of some kinds; see `docs/generators.md`.
+
+| Field | Type | |
+| --- | --- | --- |
+| `exports`? | `{ExportDecl}` | Files export writes from the named results the generator publishes with `ctx.out.data`. |
+| `kind_docs`? | `{[string]: KindDoc}` | What each kind is, for `describe_op`, checks and export. |
+| `kinds` | `{string}` | The `type` values it builds. |
+| `per_entity`? | `boolean` | Each entity builds on its own, so it runs (and is cached) per entity. |
+| `script` | `string` | A `.luau` file in the plugin folder returning `function(ctx)`. |
+| `validate`? | `string?` | A `.luau` file returning `function(kind, data)`, which returns what is wrong with an entity's data or nil. It runs after the kind's schema, for what a schema cannot say, sandboxed and with no map access. |
+
+## `KindDoc`
+
+What a plugin says about one of its entity kinds.
+
+| Field | Type | |
+| --- | --- | --- |
+| `about`? | `string` | What it is and how to use it, for `describe_op`. |
+| `example`? | `any` | The fields of an example entity, for `describe_op`. |
+| `far`? | `Far?` | A simpler level export draws from this far away (see [`Far`]). |
+| `schema`? | `any` | A JSON Schema object for the entity's fields (all but `type`). Every entity written is checked against it, and the `default` of each field left out is filled in when an entity is read. |
+| `solid`? | `boolean` | Solid in a game without colliders of its own: export adds what it builds to the collision mesh. |
+
+## `MenuItem`
+
+An entry in a menu that runs a tool.
+
+| Field | Type | |
+| --- | --- | --- |
+| `label` | `string` |  |
+| `menu` | `string` | `file` or `view`. |
+| `tool` | `string` |  |
+
+## `Mode`
+
+A mode of its own. While it is chosen the core tools (move, brush, add entity) are off and the tool column holds `tools`; the Inspector keeps its sections.
+
+| Field | Type | |
+| --- | --- | --- |
+| `id` | `string` |  |
+| `name` | `string` |  |
+| `tools` | `{string}` |  |
+
+## `OpDecl`
+
+A shaping op written in Luau: `{"op": id, ...args}` runs `script`, which returns `function(args)` and edits the map through `map`.
+
+| Field | Type | |
+| --- | --- | --- |
+| `about`? | `string` | What it does, for `describe_op`. |
+| `id` | `string` | The op's name, as `op` in `shape_map`. Core ops keep theirs. |
+| `params_schema`? | `any` | A JSON Schema object for its arguments, used by `describe_op`, the `shape_map` schema and to check calls. |
+| `script` | `string` | A `.luau` file in the plugin folder returning `function(args)`. |
+
+## `Param`
+
+| Field | Type | |
+| --- | --- | --- |
+| `default` | `any` |  |
+| `id` | `string` |  |
+| `label` | `string` |  |
+| `max`? | `number?` |  |
+| `min`? | `number?` |  |
+| `options`? | `{string}` |  |
+| `type` | `ParamKind` |  |
+
+## `ParamKind`
+
+`"number" \| "integer" \| "boolean" \| "string" \| "choice" \| "point"`
+
+## `Place`
+
+A part of the editor that can hold a plugin tool.
+
+`"toolbar" \| "inspector" \| "world" \| "menu"`
+
+## `ReportDecl`
+
+A report written in Luau: `script` returns `function(args)`, which reads the map through `map` and the generators' results through `generated`, and returns a table.
+
+| Field | Type | |
+| --- | --- | --- |
+| `about`? | `string` | What it tells, for `describe_op`. |
+| `id` | `string` | Its name, as `report` in `plugin_report`. |
+| `script` | `string` | A `.luau` file in the plugin folder. |
+
+## `Section`
+
+A titled group of tool buttons in the Inspector or the World tab.
+
+| Field | Type | |
+| --- | --- | --- |
+| `applies_to`? | `{string}` | Entity kinds this section is for (Inspector only); empty means any. |
+| `bound`? | `{Bound}` | Controls that edit the selected entity itself (Inspector only), each an ordinary edit of one value in its `kind`. |
+| `fields`? | `{FieldRef}` | Controls for tool settings, shown above the buttons. A tool run from anywhere in the editor uses the values set here. |
+| `id` | `string` |  |
+| `title` | `string` |  |
+| `tools`? | `{string}` |  |
+
+## `Strip`
+
+| Field | Type | |
+| --- | --- | --- |
+| `id` | `string` |  |
+| `name` | `string` |  |
+| `tools` | `{string}` |  |
+
+## `Tool`
+
+| Field | Type | |
+| --- | --- | --- |
+| `about`? | `string` |  |
+| `icon`? | `string?` | Its button's icon: the name of an editor icon (`house`, `route`) or a PNG or SVG file in the plugin. |
+| `id` | `string` |  |
+| `name` | `string` |  |
+| `params`? | `{Param}` |  |
+| `place`? | `Place?` | Where the editor offers the tool, when `contributes` does not place it: the World tab if left out. |
+| `script` | `string` | A `.luau` file in the plugin folder. |
+
+## `ToolbarEntry`
+
+One button in the tool column. `subtools` are tools a flyout under it offers (one level).
+
+| Field | Type | |
+| --- | --- | --- |
+| `fields`? | `{string}` | Settings of the tool (by id) shown as controls in the button's flyout. |
+| `subtools`? | `{string}` |  |
+| `tool` | `string` |  |
+

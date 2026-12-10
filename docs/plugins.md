@@ -31,6 +31,9 @@ many tools, which is how to ship a pack.
 
 ## plugin.json
 
+Every field, with its type, is in the [plugin.json reference](reference/plugin-json.md),
+generated from the source. In short:
+
 | Field | Meaning |
 | --- | --- |
 | `id` | Lowercase letters, digits, `-`, `_`, `.`. Projects record this. |
@@ -104,10 +107,11 @@ return {
 
 `ui.<kind>{ ... }` makes an element: named fields are its properties and the
 list part its children (`nil` and `false` are skipped, and a list counts as
-its items). The kinds are `popover`, `section`, `row`, `strip`, `tool`,
-`button`, `number`, `text`, `toggle`, `choice`, `note` and `hint`; their
-properties are slopkit's element props (`label`, `bind`, `value`, `min`,
-`max`, `options`, `action`, `variant`, `icon`, `on`, `menu`, `commit`).
+its items). Every kind and its fields, and `ctx`, are in the
+[UI reference](reference/ui.md), generated from the source. With
+[`types/ui.d.luau`](../types/ui.d.luau) an editor or type checker catches a
+misspelled field: annotate the table (`local places: UiScript = {...}`), as
+the houses example does.
 
 | Strings | Meaning |
 | --- | --- |

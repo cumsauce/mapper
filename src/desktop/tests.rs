@@ -1036,3 +1036,88 @@ fn the_houses_example_describes_every_place() {
         "Build houses"
     );
 }
+
+#[test]
+fn ui_reference_is_current() {
+    let widgets = slopkit::element::Widgets::builtin();
+    let sandbox = plugin_script::sandbox(&widgets);
+    for (path, text) in [
+        (
+            "types/ui.d.luau",
+            mapper::api::reference::definitions(&sandbox),
+        ),
+        ("docs/reference/ui.md", plugin_script::reference(&widgets)),
+    ] {
+        if let Err(error) = mapper::api::reference::current(path, &text) {
+            panic!("{error}");
+        }
+    }
+}
+
+#[test]
+fn ui_globals_and_ctx_are_all_declared() {
+    // Lists what the sandbox adds to the standard library, and the fields of
+    // `ctx`, as its error.
+    let lua = mlua::Lua::new();
+    let standard: Vec<String> = lua
+        .globals()
+        .pairs::<String, mlua::Value>()
+        .filter_map(|p| p.ok().map(|(k, _)| k))
+        .filter(|k| k != "require")
+        .map(|k| format!("{k:?}"))
+        .collect();
+    let source = format!(
+        r#"return {{ inspector = function(entity, ctx)
+  local base, found = {{}}, {{}}
+  for _, n in {{ {} }} do base[n] = true end
+  for k, v in _G do
+    if not base[k] then
+      if type(v) == "table" then
+        for m in v do table.insert(found, k .. "." .. m) end
+      else table.insert(found, k) end
+    end
+  end
+  for k in ctx do table.insert(found, "UiCtx." .. k) end
+  table.sort(found)
+  error("<<" .. table.concat(found, ",") .. ">>", 0)
+end }}"#,
+        standard.join(", ")
+    );
+    let entry = scripted(&source);
+    // Every optional field set, so each shows.
+    let key = || Some(("city".to_owned(), "town".to_owned()));
+    let view = View {
+        plugin_flyout: key(),
+        plugin_active: key(),
+        plugin_mode: key(),
+        ..default()
+    };
+    let marker = MapEntity::new(
+        "m",
+        "m",
+        mapper::EntityKind::Marker {
+            category: "spawn".into(),
+        },
+    );
+    let made = plugin_view::described(
+        &view,
+        &entry,
+        mapper::plugin::Place::Inspector,
+        Some(&marker),
+    );
+    let text = made[0].props["text"].as_str().unwrap_or_default();
+    let found: std::collections::BTreeSet<String> = text
+        .split_once("<<")
+        .and_then(|(_, rest)| rest.split_once(">>"))
+        .map_or("", |(list, _)| list)
+        .split(',')
+        .map(str::to_owned)
+        .collect();
+    // `ui.<kind>` comes from `ui`'s metatable, so only `ui.element` is a field.
+    let declared: std::collections::BTreeSet<String> = plugin_script::LUAU
+        .iter()
+        .chain(plugin_view::CTX)
+        .map(|i| i.name.to_owned())
+        .collect();
+    assert_eq!(found, declared, "{text}");
+}

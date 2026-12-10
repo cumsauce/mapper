@@ -14,7 +14,7 @@ pub const MENUS: [&str; 2] = ["file", "view"];
 /// manifest by id; a tool's own `place` is a shorthand for one entry here.
 /// Everything is data, so nothing runs until a person uses it, and it all
 /// goes away when the project stops using the plugin.
-#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Contributes {
     /// Buttons in the tool column.
@@ -41,7 +41,7 @@ pub struct Contributes {
 /// A mode of its own. While it is chosen the core tools (move, brush, add
 /// entity) are off and the tool column holds `tools`; the Inspector keeps
 /// its sections.
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Mode {
     pub id: String,
@@ -120,7 +120,7 @@ pub fn placements(tools: &[Tool], contributes: &Contributes) -> Contributes {
 
 /// One button in the tool column. `subtools` are tools a flyout under it
 /// offers (one level).
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ToolbarEntry {
     pub tool: String,
@@ -131,7 +131,7 @@ pub struct ToolbarEntry {
     pub subtools: Vec<String>,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Strip {
     pub id: String,
@@ -140,7 +140,7 @@ pub struct Strip {
 }
 
 /// A titled group of tool buttons in the Inspector or the World tab.
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Section {
     pub id: String,
@@ -161,7 +161,7 @@ pub struct Section {
 }
 
 /// A control for one value of the selected entity's `kind`.
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Bound {
     /// Where the value is in the kind: `facade.floors`.
@@ -194,7 +194,7 @@ impl Bound {
 
 /// One setting of a tool shown as a control; with no `param`, all of the
 /// tool's settings.
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FieldRef {
     pub tool: String,
@@ -203,7 +203,7 @@ pub struct FieldRef {
 }
 
 /// An entry in a menu that runs a tool.
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MenuItem {
     /// `file` or `view`.
@@ -212,7 +212,7 @@ pub struct MenuItem {
     pub tool: String,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Tool {
     pub id: String,
@@ -234,7 +234,7 @@ pub struct Tool {
 }
 
 /// A part of the editor that can hold a plugin tool.
-#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Place {
     /// The tool column on the left of the viewport.
@@ -248,7 +248,7 @@ pub enum Place {
     Menu,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Param {
     pub id: String,
@@ -264,7 +264,7 @@ pub struct Param {
     pub options: Vec<String>,
 }
 
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ParamKind {
     Number,

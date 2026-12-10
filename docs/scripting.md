@@ -16,31 +16,14 @@ folder; the map must be saved).
 
 ## API
 
-| Name | Meaning |
-| --- | --- |
-| `map.get(id)` | One entity as a table, or `nil`. |
-| `map.has(id)` | Whether an entity exists, without reading it. |
-| `map.list(type)` | All entities, or those of one kind such as `"road"`. |
-| `map.put(entity)` | Add or replace. `id` and `kind` are required; `name`, `revision` and transform fields may be left out. |
-| `map.delete(id)` | Remove; returns whether it existed. |
-| `map.shape(op)` | Run one shaping op (not `drop` or `script`). |
-| `plugin.data(name)` | The merged object of the plugins' JSON data file `name` (such as `roads.json`), or empty. |
-| `generated.data(name)`, `generated.warnings()` | What the generators make of the map as it stands: a named result such as `lanes`, and their warnings. |
-| `geo.transform(p, t)`, `geo.area(ring)`, `geo.inside(p, ring)` | Small geometry helpers. |
-| `geo.length(a, b)`, `geo.longest(ring)`, `geo.inset(ring, by)` | Plan distance, the one-based corner starting the longest side, and a ring moved inwards (nil if it loses its shape). |
-| `geo.nearest(points, p)` | The distance, segment plus fraction (from 0) and point of a path of `[x, y, z]` points nearest `[x, z]`. |
-| `geo.faces(edges)` | The faces a planar graph encloses: edges `{id, a, b, points, inset}` in, `{corners, area_m2, y, ids}` out, largest first. |
-| `curve.new(points, radius, spiral)` | An alignment of straights, clothoids and arcs through `[x, z]` points: `{stations, length, min_radius}`. Also `curve.sample`, `span`, `grade`, `bank`, `clone`, `max_grade`. |
-| `terrain.ground(x, z)` | Terrain height under a point, or nil. |
-| `terrain.route(terrain, from, to, max_grade, water, favored)` | A gentle way over a terrain; ground near `favored` `[x, z]` points is cheaper. |
-| `terrain.level(terrain, spec)` | Level a terrain under capsules `{a, b, half}` and tunnel under corridors; see `src/geom/terrain.rs`. |
-| `terrain.carve(terrain, points, width, depth)` | Cut a channel along points whose heights are the surface. |
-| `terrain.under(terrain, surfaces, drop)` | Sink a terrain under surfaces (rings of `[x, y, z]` points) so none shows through: samples inside follow `drop` (default 0.35 m) beneath, and none next to a surface stands above it. Returns how many it moved. |
-| `stone.course(d, material, rails, weather, seed)` | Generators only: a course of chipped stones along rails, drawn into the mesh builder `d`. |
-| `grid.flood(spec)` | Where a body can walk on a plan; see `src/geom/grid.rs`. |
-| `args` | The op's `args`. |
-| `run` | In a plugin, the name of the run; otherwise `nil`. |
-| `math.random` | Seeded by the op's `seed`, so a run repeats. |
+A script gets `map` (read and change entities, run ops), `plugin.data`,
+`generated` (what the generators make of the map), the geometry natives
+(`geo`, `curve`, `terrain`, `grid`), `args`, `run` and `require`. Every
+function, with its Luau type, is in the [Luau reference](reference/luau.md)
+(`describe_op {"kind":"topic:luau"}` over MCP), generated from the source.
+Editors and type checkers can use [`types/script.d.luau`](../types/script.d.luau);
+`scripts/check-luau.sh` checks the shipped scripts with it. `math.random` is
+seeded by the op's `seed`, so a run repeats.
 
 Tables have the same shape as the MCP JSON; `describe_op` gives each entity's
 fields. Lua cannot tell an empty list from an empty table, so leave an empty

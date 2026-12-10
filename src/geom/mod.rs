@@ -22,6 +22,64 @@ pub(crate) mod simplify;
 pub(crate) mod stone;
 pub(crate) mod terrain;
 
+/// The `geo` natives (see [`crate::api`]).
+pub(crate) const GEO: &[crate::api::Luau] = &[
+    crate::api::luau(
+        "geo.transform",
+        "(p: Vec3, t: Transform) -> Vec3",
+        "A point moved by a transform.",
+    ),
+    crate::api::luau(
+        "geo.area",
+        "(ring: Ring) -> number",
+        "The plan area of a ring, in square meters.",
+    ),
+    crate::api::luau(
+        "geo.inside",
+        "(p: Vec2, ring: Ring) -> boolean",
+        "Whether a plan point is inside a ring.",
+    ),
+    crate::api::luau(
+        "geo.length",
+        "(a: Vec2, b: Vec2) -> number",
+        "The plan distance between two points.",
+    ),
+    crate::api::luau(
+        "geo.longest",
+        "(ring: Ring) -> number",
+        "The one-based corner that starts the ring's longest side.",
+    ),
+    crate::api::luau(
+        "geo.inset",
+        "(ring: Ring, by: number) -> Ring?",
+        "The ring moved inwards by `by` meters, or nil if it loses its shape.",
+    ),
+    crate::api::luau(
+        "geo.nearest",
+        "(points: {Vec3}, p: Vec2) -> (number, number, Vec3)",
+        "The distance, segment plus fraction (from 0) and point of a path nearest a plan point.",
+    ),
+    crate::api::luau(
+        "geo.faces",
+        "(edges: {FaceEdge}) -> {Face}",
+        "The faces a planar graph encloses, largest first.",
+    ),
+];
+
+/// Shapes the `geo` natives take and give.
+pub(crate) const SHAPES: &[crate::api::Shape] = &[
+    crate::api::shape(
+        "FaceEdge",
+        "{ id: string, a: string, b: string, points: {Vec3}, inset: number? }",
+        "An edge of a planar graph between nodes `a` and `b`, pulled in by `inset` on each side.",
+    ),
+    crate::api::shape(
+        "Face",
+        "{ corners: Ring, area_m2: number, y: number, ids: {string} }",
+        "A face of a planar graph: its corners, area, height and the edges around it.",
+    ),
+];
+
 fn fail(error: impl ToString) -> mlua::Error {
     mlua::Error::runtime(error.to_string())
 }

@@ -2,6 +2,7 @@
 -- described UI (`ui.*`); the editor calls it when it redraws. Actions are
 -- `run:<tool>`, `open:<tool>` (a flyout), `pick:<tool>` (a mode's tool);
 -- binds are `<tool>.<param>` (a setting) or `entity.<path>` (the selection).
+-- Types: types/ui.d.luau (`UiScript`, `UiCtx`, the element props).
 
 local function button(tool, ctx, action)
   return ui.tool{ icon = ctx.icons[tool.id], label = tool.name,
@@ -11,7 +12,7 @@ end
 local terrace = { id = "terrace", name = "Terrace" }
 local detached = { id = "detached", name = "Detached house" }
 
-return {
+local places: UiScript = {
   modes = { { id = "build", name = "Build houses" } },
 
   toolbar = function(ctx)
@@ -66,3 +67,5 @@ return {
     end,
   },
 }
+
+return places
