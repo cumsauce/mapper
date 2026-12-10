@@ -106,6 +106,9 @@ pub(super) fn run_action(
     if !matches!(action, Action::PluginFlyout(..)) {
         view.plugin_flyout = None;
     }
+    if !matches!(action, Action::Flyout(_)) {
+        view.flyout = None;
+    }
     match action {
         Action::Settings(_) => {}
         Action::Plugin(plugin, tool) => {
@@ -189,6 +192,9 @@ pub(super) fn run_action(
                 })
                 .only(("Bevy scene", &["bsn"])),
             );
+        }
+        Action::Flyout(name) => {
+            view.flyout = (view.flyout.as_ref() != Some(name)).then(|| name.clone());
         }
         Action::Grid => view.show_grid = !view.show_grid,
         Action::ResetCamera => view.reset_camera = true,
@@ -329,7 +335,6 @@ pub(super) fn run_action(
         }
         Action::Tab(tab) => {
             view.tab = *tab;
-            view.sidebar_scroll = 0.;
         }
         Action::UiFlag(owner, flag) => {
             let key = (owner.clone(), flag.clone());

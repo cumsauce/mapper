@@ -14,15 +14,31 @@ local function entries(list): { Element }
   return out
 end
 
+-- Snapping: a tool lit while snapping is on, whose flyout (under it, as
+-- the bar is a row) turns it on and off and picks what it snaps to.
+local function snap(v): Element
+  local flyout = {}
+  if v.flyout == "snap" then
+    local choices = {
+      ui.button { label = "Snap", action = "editor:snap", variant = "menu", icon = "magnet", checked = v.snap },
+    }
+    for _, e in entries(v.snaps) do
+      table.insert(choices, e)
+    end
+    flyout = { ui.popover { title = "Snap to", choices } }
+  end
+  return ui.tool {
+    icon = "magnet", label = "Snap", action = "editor:flyout:snap", on = v.snap, menu = true, below = true,
+    flyout,
+  }
+end
+
 return function(ctx: UiCtx): Made
   local v = ctx.viewbar
   return {
     ui.button { label = v.mode, menu = true, tip = "Mode", entries(v.modes) },
     ui.divider { vertical = true },
-    ui.row {
-      ui.button { icon = "magnet", label = "", tip = "Snap to grid", action = "editor:snap", on = v.snap },
-      ui.button { icon = "chevron", label = "", tip = "Snap settings", menu = true, on = v.snap, entries(v.snaps) },
-    },
+    snap(v),
     ui.divider { vertical = true },
     ui.button { icon = v.shading, label = "", tip = "Shading", variant = "chip", menu = true, entries(v.shadings) },
   }

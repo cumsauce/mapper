@@ -26,7 +26,9 @@ pub(super) fn spawn_sidebar(parent: &mut ChildSpawnerCommands, theme: &Theme, vi
             BackgroundColor(ds::OVERLAY),
             ds::overlay_shadow(),
             Sidebar,
-            ScrollPosition(Vec2::new(0., view.sidebar_scroll)),
+            // The wheel scrolls it (slopkit's scroll areas).
+            ScrollPosition::default(),
+            ds::element::Scrolls,
         ))
         .with_children(|outline| {
             outline.spawn((column(), Slot(Spot::Editor(EditorPlace::Tabs))));
@@ -88,33 +90,6 @@ pub(super) fn regroup(
             Command::Put { entity }
         })
         .collect()
-}
-
-pub(super) fn scroll_sidebar(
-    scroll: Res<AccumulatedMouseScroll>,
-    window: Query<&Window, With<PrimaryWindow>>,
-    mut panels: Query<(&mut ScrollPosition, &ComputedNode), With<Sidebar>>,
-    mut view: ResMut<View>,
-) {
-    let (Ok(window), Ok((mut position, node))) = (window.single(), panels.single_mut()) else {
-        return;
-    };
-    if scroll.delta.y == 0. || !over_sidebar(window) {
-        return;
-    }
-    let step = match scroll.unit {
-        MouseScrollUnit::Line => 30.,
-        MouseScrollUnit::Pixel => 1.,
-    };
-    let end = (node.content_size.y - node.size.y).max(0.) * node.inverse_scale_factor;
-    view.sidebar_scroll = (position.y - scroll.delta.y * step).clamp(0., end);
-    position.y = view.sidebar_scroll;
-}
-
-fn over_sidebar(window: &Window) -> bool {
-    window
-        .cursor_position()
-        .is_some_and(|cursor| cursor.x < OUTLINE + 12. && cursor.y > HEADER)
 }
 
 pub(super) fn project_assets(root: &Path, search: &str) -> Vec<PathBuf> {

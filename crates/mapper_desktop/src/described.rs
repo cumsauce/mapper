@@ -173,6 +173,7 @@ pub fn redescribe(
         &mut Node,
     )>,
     mut roots: Query<(&PluginRoot, &RootPlace, &mut ElementRoot)>,
+    mut sidebars: Query<&mut ScrollPosition, With<super::outline::Sidebar>>,
 ) {
     if !view.redescribe {
         return;
@@ -197,6 +198,12 @@ pub fn redescribe(
             let display = if shown { Display::Flex } else { Display::None };
             if node.display != display {
                 node.display = display;
+                // A tab opens at its top.
+                if shown {
+                    for mut scroll in &mut sidebars {
+                        scroll.y = 0.;
+                    }
+                }
             }
             if !shown {
                 continue;

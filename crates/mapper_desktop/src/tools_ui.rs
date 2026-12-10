@@ -4,6 +4,7 @@
 //! data (`ctx.viewbar`, `ctx.tools`) and reads their `editor:` actions:
 //!
 //! - `mode:object`, `mode:<plugin>:<mode>`: the editing mode;
+//! - `flyout:<snap | shape | light | type>`: a tool's flyout, open or shut;
 //! - `snap`, `grid_snap`: snapping on and off, and grid snapping on;
 //! - `shading:<shaded | lit | fullbright | wireframe>`;
 //! - `tool:<transform | brush | entity>`: an object tool;
@@ -55,6 +56,7 @@ pub fn viewbar(view: &View) -> Value {
         .find(|s| s.0 == view.shading)
         .map_or("cube", |s| s.3);
     json!({
+        "flyout": view.flyout,
         "mode": plugins::mode_name(view).unwrap_or_else(|| "Object".into()),
         "modes": modes,
         "snap": view.snap,
@@ -133,6 +135,7 @@ pub fn tools(view: &View, workspace: &mapper::workspace::Workspace) -> Value {
         })
         .collect();
     json!({
+        "flyout": view.flyout,
         "object": object,
         "tools": tools,
         "tool": chosen,
@@ -156,6 +159,9 @@ pub fn action(name: &str) -> Option<Action> {
                 Some((plugin.into(), mode.into()))
             }
         }));
+    }
+    if let Some(flyout) = name.strip_prefix("flyout:") {
+        return Some(Action::Flyout(flyout.into()));
     }
     if let Some(shading) = name.strip_prefix("shading:") {
         let (shading, ..) = SHADINGS.iter().find(|s| s.1 == shading)?;

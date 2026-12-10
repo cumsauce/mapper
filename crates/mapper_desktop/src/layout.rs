@@ -225,8 +225,9 @@ fn workbench(root: &mut ChildSpawnerCommands, theme: &Theme, view: &View) {
                         },
                         BackgroundColor(ds::OVERLAY),
                         ds::overlay_shadow(),
-                        InspectorPanel,
-                        ScrollPosition(Vec2::new(0., view.inspector_scroll)),
+                        // The wheel scrolls it (slopkit's scroll areas).
+                        ScrollPosition::default(),
+                        ds::element::Scrolls,
                     ))
                     .with_children(|inspector| {
                         text(inspector, "INSPECTOR", 11., ds::DIM);

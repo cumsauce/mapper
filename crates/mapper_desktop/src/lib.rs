@@ -30,7 +30,6 @@ use bevy::{
 use brush::*;
 use camera::*;
 use chrome::*;
-use inspector::*;
 use layout::*;
 use mapper::{
     BrushOperation, ColliderShape, Command, Entity as MapEntity, EntityKind, LightType, Planet,
@@ -90,7 +89,6 @@ mod dialogs;
 mod editor_ui;
 mod footer_ui;
 mod header_ui;
-mod inspector;
 mod layout;
 mod materials;
 mod outline;
@@ -115,10 +113,6 @@ struct View {
     asking: Vec<dialogs::Ask>,
     /// Outline lines folded away: "g:" a group, "e:" a brush with cuts.
     collapsed: std::collections::BTreeSet<String>,
-    /// How far the sidebar is scrolled, kept across panel rebuilds.
-    sidebar_scroll: f32,
-    /// How far the Inspector is scrolled, kept across panel rebuilds.
-    inspector_scroll: f32,
     /// Flags described UI keeps, by owner (`editor` or a plugin) and name:
     /// a group that is open. `toggle:<name>` flips one.
     ui_flags: std::collections::BTreeSet<(String, String)>,
@@ -165,6 +159,9 @@ struct View {
     plugin_tools: Vec<plugins::Entry>,
     /// The plugin toolbar button whose subtools are showing.
     plugin_flyout: Option<(String, String)>,
+    /// The editor's own tool whose flyout is open (`snap`, `shape`, `light`,
+    /// `type`); any other action closes it.
+    flyout: Option<String>,
     /// The plugin mode chosen, if any.
     plugin_mode: Option<(String, String)>,
     /// The tool of the plugin mode used in the viewport.
@@ -263,10 +260,6 @@ struct EditorUi;
 #[derive(Component)]
 struct TitlebarDragRegion;
 
-/// The scrolling Inspector panel.
-#[derive(Component)]
-struct InspectorPanel;
-
 #[derive(Clone, Copy, Default, PartialEq)]
 enum SidebarTab {
     #[default]
@@ -345,6 +338,8 @@ enum Action {
     Revoke(String),
     Invite(bool),
     LoadDefinitions,
+    /// Opens one of the editor's tool flyouts, or closes it when open.
+    Flyout(String),
     ResetFace,
     Grid,
     ResetCamera,
@@ -416,7 +411,6 @@ pub fn run(workspace: SharedWorkspace, network: Option<mapper_network::Collabora
     .add_systems(Startup, setup)
     .add_systems(Update, materials::watch)
     .add_systems(Update, (selection::modifiers, selection::outlines))
-    .add_systems(Update, (scroll_sidebar, scroll_inspector))
     .add_systems(
         Update,
         (

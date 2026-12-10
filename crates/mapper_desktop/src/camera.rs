@@ -13,7 +13,15 @@ pub(super) fn camera(
     editors: Query<(), With<EditableText>>,
     mut view: ResMut<View>,
     mut cameras: Query<(&mut Transform, &mut Projection), With<Camera3d>>,
+    hovered: Option<Res<bevy::picking::hover::HoverMap>>,
+    nodes: Query<(), With<ComputedNode>>,
 ) {
+    // The wheel over a panel, flyout or menu scrolls that, not the view.
+    let over_ui = hovered
+        .iter()
+        .flat_map(|map| map.values())
+        .flat_map(|hits| hits.keys())
+        .any(|hit| nodes.contains(*hit));
     if focus.get().is_some_and(|entity| editors.contains(entity)) {
         return;
     }
@@ -28,6 +36,7 @@ pub(super) fn camera(
         *projection = view.camera_mode.projection();
     }
     if scroll.delta.y != 0.
+        && !over_ui
         && window.single().is_ok_and(|window| {
             window.cursor_position().is_some_and(|cursor| {
                 cursor.x > OUTLINE + 12.

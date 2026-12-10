@@ -404,7 +404,7 @@ fn tool_button(entry: &Entry, tool: &plugin::Tool, action: String, on: bool) -> 
         label: tool.name.clone(),
         action,
         on,
-        menu: false,
+        ..Default::default()
     })
 }
 

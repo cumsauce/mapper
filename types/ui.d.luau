@@ -463,9 +463,11 @@ export type ToggleProps = {
 	value: boolean?,
 }
 --- A tool button: an icon, named on hover, lit when `on`. Its children, if
---- any, are its flyout, shown to its right.
+--- any, are its flyout, shown to its right (or under it, with `below`).
 export type ToolProps = {
 	action: string,
+	--- Its flyout opens under it rather than to its right: a tool in a row.
+	below: boolean?,
 	--- A kit icon name ([`crate::Icon::named`]) or an image the host named
 	--- in [`crate::element::ImageIcons`].
 	icon: string,

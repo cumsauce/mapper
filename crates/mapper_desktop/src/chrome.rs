@@ -20,11 +20,13 @@ pub(super) fn text(
     ));
 }
 
-/// The name shown beside a tool button after a short hover.
+/// The name shown beside a tool button after a short hover. A press hides
+/// it until the pointer leaves the button.
 #[derive(Component)]
 pub(super) struct Tooltip {
     pub(super) label: String,
     hovered_for: f32,
+    pressed: bool,
     pub(super) popup: Option<Entity>,
 }
 
@@ -33,6 +35,7 @@ impl Tooltip {
         Self {
             label,
             hovered_for: 0.,
+            pressed: false,
             popup: None,
         }
     }
@@ -41,10 +44,16 @@ impl Tooltip {
 pub(super) fn tooltips(
     mut commands: Commands,
     time: Res<Time>,
+    mouse: Res<ButtonInput<MouseButton>>,
     mut buttons: Query<(Entity, &Hovered, &mut Tooltip)>,
 ) {
+    let pressed = mouse.get_just_pressed().next().is_some();
     for (button, hovered, mut tooltip) in &mut buttons {
-        if !hovered.0 {
+        tooltip.pressed |= hovered.0 && pressed;
+        if !hovered.0 || tooltip.pressed {
+            if !hovered.0 {
+                tooltip.pressed = false;
+            }
             tooltip.hovered_for = 0.;
             if let Some(popup) = tooltip.popup.take() {
                 commands.entity(popup).despawn();

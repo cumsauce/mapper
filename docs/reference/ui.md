@@ -337,11 +337,12 @@ A labelled on / off switch.
 
 ### `tool`
 
-A tool button: an icon, named on hover, lit when `on`. Its children, if any, are its flyout, shown to its right.
+A tool button: an icon, named on hover, lit when `on`. Its children, if any, are its flyout, shown to its right (or under it, with `below`).
 
 | Field | Type | |
 | --- | --- | --- |
 | `action` | `string` |  |
+| `below`? | `boolean` | Its flyout opens under it rather than to its right: a tool in a row. |
 | `icon` | `string` | A kit icon name ([`crate::Icon::named`]) or an image the host named in [`crate::element::ImageIcons`]. |
 | `label` | `string` |  |
 | `menu`? | `boolean` | Marks a tool that opens a flyout (a small corner triangle). |
