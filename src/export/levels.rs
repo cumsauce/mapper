@@ -27,6 +27,9 @@ pub(super) enum Level {
 
 pub(super) struct Node {
     pub name: String,
+    /// What the node draws part of: the entity, `authored` or a cell; a
+    /// part's near and far nodes share it, and its translation.
+    pub part: String,
     pub translation: [f32; 3],
     pub level: Level,
     /// Positions relative to `translation`.
@@ -189,6 +192,7 @@ pub(super) fn join(
 pub(super) fn levels(project: &crate::Project, meshes: &[EvaluatedMesh]) -> Vec<Node> {
     let mut authored = Node {
         name: "authored".into(),
+        part: "authored".into(),
         translation: [0.; 3],
         level: Level::Always,
         meshes: Vec::new(),
@@ -270,6 +274,7 @@ pub(super) fn levels(project: &crate::Project, meshes: &[EvaluatedMesh]) -> Vec<
                 };
                 nodes.push(Node {
                     name,
+                    part: id.clone(),
                     translation: middle,
                     level,
                     meshes: joined.into_values().collect(),
@@ -280,6 +285,7 @@ pub(super) fn levels(project: &crate::Project, meshes: &[EvaluatedMesh]) -> Vec<
     for ((x, z), meshes) in cells {
         nodes.push(Node {
             name: format!("cell {x} {z}"),
+            part: format!("cell {x} {z}"),
             translation: [(x as f32 + 0.5) * CELL, 0., (z as f32 + 0.5) * CELL],
             level: Level::Always,
             meshes: meshes.into_values().collect(),

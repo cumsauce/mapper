@@ -264,4 +264,75 @@ return {
 		-- 1.5 m back from the level line all along, within half a meter.
 		assert(low > 1.0 and high < 2.0, `the quay is {low} to {high} m from the shore`)
 	end,
+
+	an_island_in_a_terrain_lake_is_land_with_a_quay_round_it = function()
+		-- A lake 8 m deep in the block's middle, its centre raised back into
+		-- an island above the water level.
+		map.shape({ op = "terrain_create", id = "land", center = { 0, 0, 0 }, size = { 240, 240 }, spacing = 2 })
+		map.shape({ op = "terrain_sculpt", id = "land", mode = "lower", at = { 0, 0 }, radius = 40, amount = 8 })
+		map.shape({ op = "terrain_sculpt", id = "land", mode = "raise", at = { 0, 0 }, radius = 10, amount = 10 })
+		places.block(50)
+		local island = false
+		for _, r in terrain.contour("land", -2) do
+			if geo.area(r) < 0 and geo.inside({ 0, 0 }, r) then
+				island = true
+			end
+		end
+		assert(island, "the terrain has no island")
+		places.fill("waterfront", { water_level = -2, level = false, drape = false })
+		-- Some quay stands round the island, within its few meters of the middle.
+		local near = 0
+		for _, q in quays() do
+			local m = { (q.at[1] + q.to[1]) / 2, (q.at[2] + q.to[2]) / 2 }
+			if math.sqrt(m[1] * m[1] + m[2] * m[2]) < 12 then
+				near += 1
+			end
+		end
+		assert(near >= 3, `{near} quay pieces round the island`)
+	end,
+
+	a_walk_round_a_pond_closes_on_itself = function()
+		places.block(50)
+		places.water("pond", places.circle(10))
+		places.fill("waterfront")
+		local round = 0
+		for _, e in map.list("ground") do
+			if e.group == "d" then
+				for _, w in e.kind.walks or {} do
+					local first, last = w.points[1], w.points[#w.points]
+					local far = 0
+					for _, p in w.points do
+						far = math.max(far, math.sqrt(p[1] * p[1] + p[2] * p[2]))
+					end
+					-- A promenade wholly round the pond.
+					if w.kind == "promenade" and far < 25 then
+						round += 1
+						local gap = math.sqrt((first[1] - last[1]) ^ 2 + (first[2] - last[2]) ^ 2)
+						assert(gap < 1e-3, `the walk round the pond leaves a {gap} m gap`)
+					end
+				end
+			end
+		end
+		assert(round >= 1, `{round} walks round the pond`)
+	end,
+
+	the_terrain_under_a_grounds_holes_is_not_sunk = function()
+		map.shape({ op = "terrain_create", id = "land", center = { 0, 0, 0 }, size = { 240, 240 }, spacing = 2 })
+		places.block(50)
+		places.water("pond", places.circle(10))
+		places.fill("waterfront")
+		local holed = false
+		for _, e in map.list("ground") do
+			if e.group == "d" and e.kind.holes then
+				holed = true
+			end
+		end
+		assert(holed, "no ground goes round the pond")
+		-- The paving round the pond sinks the terrain; the pond's middle, in
+		-- the grounds' holes, keeps it.
+		local middle = terrain.height("land", 0, 0)
+		assert(middle and math.abs(middle) < 1e-3, `the terrain in the pond is at {middle}`)
+		local paved = terrain.height("land", -35, -35)
+		assert(paved and paved < -0.1, `the terrain under the paving is at {paved}`)
+	end,
 }

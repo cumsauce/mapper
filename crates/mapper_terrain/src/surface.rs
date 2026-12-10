@@ -87,7 +87,15 @@ pub struct Recipe {
     /// into scattered grains. Zero for a whole surface.
     #[serde(default, skip_serializing_if = "is_whole")]
     pub feather: [f32; 2],
+    /// How much of what lies behind shows through, 0 (none) to 1: water,
+    /// glass. A surface with any is blended.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub clear: f32,
     pub marks: Vec<Mark>,
+}
+
+fn is_zero(x: &f32) -> bool {
+    *x == 0.
 }
 
 /// A recipe as stored, which may still name the lane middles and rut depth
@@ -106,6 +114,7 @@ struct Stored {
     upright: bool,
     seed: u32,
     feather: [f32; 2],
+    clear: f32,
     marks: Vec<Mark>,
 }
 
@@ -125,6 +134,7 @@ impl From<Stored> for Recipe {
             upright: s.upright,
             seed: s.seed,
             feather: s.feather,
+            clear: s.clear.clamp(0., 1.),
             marks: s.marks,
         }
     }
@@ -328,14 +338,20 @@ impl Recipe {
     /// The surface at `p`, from its materials sampled there.
     /// How much of a feathered surface is present at `p`.
     pub fn presence(&self, p: [f32; 2]) -> f32 {
+        let solid = 1. - self.clear;
         let [from, to] = self.feather;
         if to <= from {
-            return 1.;
+            return solid;
         }
         let near = clamp01((to - p[0].abs()) / (to - from));
         let grains = noise(p, [0.09, 0.09], self.seed ^ 111) * 0.5
             + noise(p, [0.4, 0.4], self.seed ^ 131) * 0.5;
-        clamp01((near - (grains * 0.8 + 0.1)) * 5. + 0.5)
+        clamp01((near - (grains * 0.8 + 0.1)) * 5. + 0.5) * solid
+    }
+
+    /// Whether anything behind shows through: a feathered or clear surface.
+    pub fn blends(&self) -> bool {
+        self.feather[1] > self.feather[0] || self.clear > 0.
     }
 
     pub fn shade(&self, p: [f32; 2], under: &[Point; SLOTS], aa: f32) -> Point {

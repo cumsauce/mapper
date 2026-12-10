@@ -96,7 +96,7 @@ return {
 		end
 		assert(routed, "no tram route through the four stops")
 		-- A shelter stands at each.
-		assert(t.count_containing(t.generated_ids(), "#stops#") > 0, "no shelters")
+		assert(t.count_containing(t.generated_ids(), "#tram_stop") >= 4, "no shelters")
 	end,
 
 	a_level_crossing_publishes_barrier_arms_to_turn = function()

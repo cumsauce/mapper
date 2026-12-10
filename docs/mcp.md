@@ -276,7 +276,7 @@ markings or weathering. The shader (`layered.wesl`) and the headless viewer
 (`surface.rs`) compute the same surface. A surface recipe's wear is a list of
 `tracks`, bands along it (`at`, `half`, `grime`, `polish`, `sink`, `rut`,
 `scuff`, `mottle`); the engine knows nothing of lanes, and older recipes'
-`lanes` and `rut` are read as the tracks a lane leaves. Wear over an area is a list of `paths` (at most 32): each a capsule from `a` to `b` in surface coordinates `[x across, s along]` (a disc when `a` equals `b`), with radius `half` and the same `grime`, `polish`, `sink`, `rut`, `scuff` and `mottle` as a track. Its strength falls off as `1 - (d / half)^2`, `d` being the distance to the segment. Unlike a track's, a path's `grime`, `polish` and `sink` apply in full whatever the recipe's `age`, so a surface can be worn along paths and otherwise new: whoever lays the paths scales them. Where paths overlap they wear as one (the most of each field); tracks still multiply. `cargo run -p mapper_terrain --example snapshot -- x.mapper.glb
+`lanes` and `rut` are read as the tracks a lane leaves. Wear over an area is a list of `paths` (at most 32): each a capsule from `a` to `b` in surface coordinates `[x across, s along]` (a disc when `a` equals `b`), with radius `half` and the same `grime`, `polish`, `sink`, `rut`, `scuff` and `mottle` as a track. Its strength falls off as `1 - (d / half)^2`, `d` being the distance to the segment. A recipe's `clear` (0 to 1, default 0) is how much of what lies behind shows through, as for water; a clear or feathered surface is blended. Unlike a track's, a path's `grime`, `polish` and `sink` apply in full whatever the recipe's `age`, so a surface can be worn along paths and otherwise new: whoever lays the paths scales them. Where paths overlap they wear as one (the most of each field); tracks still multiply. `cargo run -p mapper_terrain --example snapshot -- x.mapper.glb
 out.png` draws an export without opening a window.
 
 ## Levels of detail, collision and heights in a game
@@ -299,12 +299,13 @@ Export writes `NAME.mapper.glb` (what is drawn), `NAME.collision`, and a
   the switching distance, measured from the node's origin. A game that does
   not use it must do the same, or it draws both levels.
 - **Repeated pieces.** The copies a prefab makes (an `instance`, or a
-  generator's `place`) are drawn once: copies whose triangles agree, in the
+  generator's `place` of a group or of a piece it built with `out.piece`)
+  are drawn once: copies whose triangles agree, in the
   frame of their first member, to 1 mm (normals to 0.002; UVs too unless the
   material is a plain `#` or `glow:` color) become one glTF mesh, and each copy
   is a node that draws it with its own `translation` and `rotation`. This is
   core glTF (no extension), so every viewer reads it; Bevy shares one mesh asset
-  between the nodes and batches them. Pieces with fewer than 48 triangles, and
+  between the nodes and batches them. Pieces with fewer than 12 triangles, and
   pieces placed once, are joined into their cell as before, and an export holds
   at most 16,384 copy nodes (the pieces that save the most triangles first).
   Copies of a kind with a `far` level get a near and a far node each, with
@@ -314,9 +315,22 @@ Export writes `NAME.mapper.glb` (what is drawn), `NAME.collision`, and a
   always match. Collision is unchanged.
 - **What is drawn.** Generated meshes lose the corners that removing moves
   less than 2 mm (flat runs of triangles); seams between materials and
-  triangles with their own UVs stay. Corners that agree in position, normal
-  (to 1/1024) and UV share a vertex, and a primitive with up to 65,536
-  vertices has 16-bit indices.
+  triangles with their own UVs stay. Corners that agree in position (to
+  0.1 mm) and UV, and whose normals are within 20°, share a vertex with
+  their mean normal: a curved road shades smooth, a kerb stays sharp. A
+  primitive with up to 65,536 vertices has 16-bit indices. Each image is
+  stored once however many materials use it, and numbers are written as the
+  `f32` they are (`0.4`, not `0.4000000059604645`).
+- **Scenes.** The glb's scene 0 is the whole map, for any glTF viewer. Each
+  further scene is one part at its own origin: an entity's levels of detail,
+  a cell, or a repeated piece. The BSN has an entity per part and per copy,
+  named `NAME:part`, whose `Transform` places it and whose
+  `bevy_world_serialization::components::WorldAssetRoot("NAME.mapper.glb#SceneN")`
+  spawns that scene, as Bevy spawns any glTF scene: each mesh and material is
+  one asset however many entities draw it, and copies batch. Transforms are
+  written as patches, leaving out an identity rotation and unit scale.
+  `cargo run -p mapper_terrain --example snapshot -- NAME.bsn out.png` loads
+  the BSN as a game does (with `jackdaw_bsn`) and draws it.
 - **Collision** (`MCL1`, little-endian): `u32` vertex count, `u32` index
   count, `f32` XYZ vertices, `u32` triangle indices. What solid kinds build is
   welded and simplified per entity until the surface moves at most 3 cm, so the

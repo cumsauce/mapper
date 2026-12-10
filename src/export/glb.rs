@@ -52,6 +52,8 @@ struct Writer {
     textures: Vec<Value>,
     /// Textures already written, by their pixels.
     shared: HashMap<Vec<u8>, u64>,
+    /// Textures already written, by their file's bytes.
+    files: HashMap<Vec<u8>, usize>,
     /// Materials already written, by identity.
     known: BTreeMap<Option<String>, usize>,
 }
@@ -71,7 +73,12 @@ impl Writer {
         self.views.len() - 1
     }
 
+    /// A texture of `bytes`, stored once however often it is used.
     fn image(&mut self, name: &str, bytes: &[u8], mime: &str) -> Value {
+        if let Some(&texture) = self.files.get(bytes) {
+            return json!({"index": texture, "texCoord": 0});
+        }
+        self.files.insert(bytes.to_vec(), self.textures.len());
         let view = self.view(bytes, None);
         let source = self.images.len();
         self.images
@@ -191,6 +198,9 @@ impl Writer {
             first["extensions"] = json!({"KHR_texture_transform": {"scale": [repeats, repeats]}});
             entry["pbrMetallicRoughness"] =
                 json!({"baseColorTexture": first, "metallicFactor": 0.0});
+            if layered.recipe.blends() {
+                entry["alphaMode"] = json!("BLEND");
+            }
             entry["extras"] = json!({"mapper_surface": {"recipe": layered.recipe, "slots": slots}});
             self.materials.push(entry);
             self.known.insert(identity, self.materials.len() - 1);
@@ -286,34 +296,58 @@ fn lod(level: Level) -> Option<Value> {
     }
 }
 
+/// Where the BSN puts one of the glTF's scenes: a part of the map, or a
+/// copy of a repeated piece.
+pub(super) struct Placed {
+    pub name: String,
+    pub translation: [f32; 3],
+    pub rotation: [f32; 4],
+    /// The glTF scene it draws (`#SceneN`).
+    pub scene: usize,
+}
+
 /// `meshes` as [`super::levels::levels`] lays them out, and each of `copies`
 /// as one glTF mesh and a node per copy that draws it.
+///
+/// Scene 0 is the whole map, for any glTF viewer. Each further scene is one
+/// part (an entity's levels, or a cell) or one repeated piece, at its own
+/// origin; the [`Placed`] list says where each goes, so a scene file can
+/// place them as entities of their own that share the meshes.
 pub(super) fn encode_glb(
     project: &crate::Project,
     meshes: &[crate::geometry::EvaluatedMesh],
     copies: &[super::instancing::Copies],
     project_root: &Path,
-) -> Result<Vec<u8>, String> {
+) -> Result<(Vec<u8>, Vec<Placed>), String> {
     let mut w = Writer::default();
     let mut nodes = Vec::new();
     let mut drawn = Vec::new();
+    // Each part's nodes at its origin, and where it goes.
+    let mut parts: BTreeMap<String, ([f32; 3], Vec<Value>)> = BTreeMap::new();
     for node in super::levels::levels(project, meshes) {
         let primitives = w.primitives(project, &node.meshes, project_root)?;
         if primitives.is_empty() {
             continue;
         }
         let mut entry = json!({"name": node.name, "mesh": drawn.len()});
-        if node.translation != [0.; 3] {
-            entry["translation"] = json!(node.translation);
-        }
         if let Some(extras) = lod(node.level) {
             entry["extras"] = extras;
+        }
+        parts
+            .entry(node.part.clone())
+            .or_insert_with(|| (node.translation, Vec::new()))
+            .1
+            .push(entry.clone());
+        if node.translation != [0.; 3] {
+            entry["translation"] = json!(node.translation);
         }
         drawn.push(json!({"name": node.name, "primitives": primitives}));
         nodes.push(entry);
     }
     // Repeated pieces: the mesh once, a node for each copy.
+    let mut pieces = Vec::new();
     for (piece, levels) in copies.iter().zip(super::instancing::shapes(copies)) {
+        let mut origin = Vec::new();
         for (level, meshes) in levels {
             let primitives = w.primitives(project, &meshes, project_root)?;
             if primitives.is_empty() {
@@ -327,6 +361,11 @@ pub(super) fn encode_glb(
             let mesh = drawn.len();
             drawn
                 .push(json!({"name": format!("{}{suffix}", piece.name), "primitives": primitives}));
+            let mut first = json!({"name": format!("{}{suffix}", piece.name), "mesh": mesh});
+            if let Some(extras) = lod(level) {
+                first["extras"] = extras;
+            }
+            origin.push(first);
             for frame in &piece.frames {
                 let mut entry = json!({"name": format!("{}{suffix}", frame.name), "mesh": mesh});
                 if frame.translation != [0.; 3] {
@@ -341,9 +380,40 @@ pub(super) fn encode_glb(
                 nodes.push(entry);
             }
         }
+        if !origin.is_empty() {
+            pieces.push((piece, origin));
+        }
     }
     if nodes.is_empty() {
         return Err("evaluated geometry contains no triangles".into());
+    }
+    let mut scenes = vec![json!({"name": "map", "nodes": (0..nodes.len()).collect::<Vec<_>>()})];
+    let mut placed = Vec::new();
+    let mut scene = |name: &str, entries: Vec<Value>, nodes: &mut Vec<Value>| {
+        let first = nodes.len();
+        nodes.extend(entries);
+        scenes.push(json!({"name": name, "nodes": (first..nodes.len()).collect::<Vec<_>>()}));
+        scenes.len() - 1
+    };
+    for (part, (translation, entries)) in parts {
+        let index = scene(&part, entries, &mut nodes);
+        placed.push(Placed {
+            name: part,
+            translation,
+            rotation: [0., 0., 0., 1.],
+            scene: index,
+        });
+    }
+    for (piece, origin) in pieces {
+        let index = scene(&piece.name, origin, &mut nodes);
+        for frame in &piece.frames {
+            placed.push(Placed {
+                name: frame.name.clone(),
+                translation: frame.translation,
+                rotation: frame.rotation,
+                scene: index,
+            });
+        }
     }
     let Writer {
         mut bin,
@@ -357,7 +427,7 @@ pub(super) fn encode_glb(
     while bin.len() % 4 != 0 {
         bin.push(0);
     }
-    let mut json = json!({"asset":{"version":"2.0","generator":"Mapper"},"scene":0,"scenes":[{"nodes":(0..nodes.len()).collect::<Vec<_>>()}],"nodes":nodes,"meshes":drawn,"materials":materials,"images":images,"textures":textures,"buffers":[{"byteLength":bin.len()}],"bufferViews":views,"accessors":accessors});
+    let mut json = json!({"asset":{"version":"2.0","generator":"Mapper"},"scene":0,"scenes":scenes,"nodes":nodes,"meshes":drawn,"materials":materials,"images":images,"textures":textures,"buffers":[{"byteLength":bin.len()}],"bufferViews":views,"accessors":accessors});
     if json["materials"].as_array().is_some_and(|m| {
         m.iter().any(|m| {
             m["extras"]["mapper_surface"].is_object() || m["extras"]["mapper_road"].is_object()
@@ -365,6 +435,7 @@ pub(super) fn encode_glb(
     }) {
         json["extensionsUsed"] = json!(["KHR_texture_transform"]);
     }
+    trim(&mut json);
     let mut text = serde_json::to_vec(&json).map_err(|e| e.to_string())?;
     while text.len() % 4 != 0 {
         text.push(b' ');
@@ -381,7 +452,26 @@ pub(super) fn encode_glb(
     glb.extend_from_slice(&(bin.len() as u32).to_le_bytes());
     glb.extend_from_slice(b"BIN\0");
     glb.extend_from_slice(&bin);
-    Ok(glb)
+    Ok((glb, placed))
+}
+
+/// Numbers as the `f32` they came from, written shortest (`0.4`, not
+/// `0.4000000059604645`): what any reader gets back is the same.
+fn trim(value: &mut Value) {
+    match value {
+        Value::Number(n) if n.is_f64() => {
+            if let Some(x) = n.as_f64().map(|x| x as f32)
+                && x.is_finite()
+                && let Ok(short) = format!("{x}").parse::<f64>()
+                && let Some(number) = serde_json::Number::from_f64(short)
+            {
+                *n = number;
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(trim),
+        Value::Object(map) => map.values_mut().for_each(trim),
+        _ => {}
+    }
 }
 pub(super) fn read_texture(root: &Path, path: &str) -> Result<(Vec<u8>, &'static str), String> {
     if !valid_path(path) {
@@ -424,8 +514,13 @@ struct Welded {
     indices: Vec<u32>,
 }
 
-/// One vertex for corners that agree in everything, normals to within a
-/// thousandth (a flat face's triangles work theirs out a hair apart).
+/// Corners whose normals differ by less than this share a vertex, with the
+/// mean normal: a curved road or wall shades smooth, a kerb or a box's edge
+/// (much more) stays sharp.
+const SMOOTH_DEG: f32 = 20.;
+
+/// One vertex for corners that agree in position (to a tenth of a
+/// millimeter) and UV, and whose normals are within [`SMOOTH_DEG`].
 fn weld(mesh: &crate::geometry::EvaluatedMesh, uvs: &[[f32; 2]]) -> Welded {
     let mut out = Welded {
         positions: Vec::new(),
@@ -433,24 +528,45 @@ fn weld(mesh: &crate::geometry::EvaluatedMesh, uvs: &[[f32; 2]]) -> Welded {
         uvs: Vec::new(),
         indices: Vec::with_capacity(mesh.indices.len()),
     };
-    let mut known = std::collections::HashMap::new();
+    let close = SMOOTH_DEG.to_radians().cos();
+    // By place and UV: each vertex there, with the first normal that made it.
+    let mut known: HashMap<[i64; 5], Vec<(u32, [f32; 3])>> = HashMap::new();
+    let mut sums: Vec<[f32; 3]> = Vec::new();
     for &i in &mesh.indices {
         let i = i as usize;
         let (p, n, t) = (mesh.positions[i], mesh.normals[i], uvs[i]);
-        let turn = n.map(|v| (v * 1024.).round() as i32 as u32);
-        let key = [p[0], p[1], p[2]]
-            .map(f32::to_bits)
-            .into_iter()
-            .chain(turn)
-            .chain(t.map(f32::to_bits))
-            .collect::<Vec<u32>>();
-        let index = *known.entry(key).or_insert_with(|| {
+        let key = [
+            (p[0] * 1e4).round() as i64,
+            (p[1] * 1e4).round() as i64,
+            (p[2] * 1e4).round() as i64,
+            (t[0] * 1e5).round() as i64,
+            (t[1] * 1e5).round() as i64,
+        ];
+        let here = known.entry(key).or_default();
+        let found = here
+            .iter()
+            .find(|(_, first)| first[0] * n[0] + first[1] * n[1] + first[2] * n[2] >= close)
+            .map(|&(index, _)| index);
+        let index = found.unwrap_or_else(|| {
             out.positions.push(p);
             out.normals.push(n);
             out.uvs.push(t);
-            out.positions.len() as u32 - 1
+            sums.push([0.; 3]);
+            let index = out.positions.len() as u32 - 1;
+            here.push((index, n));
+            index
         });
+        let sum = &mut sums[index as usize];
+        for a in 0..3 {
+            sum[a] += n[a];
+        }
         out.indices.push(index);
+    }
+    for (normal, sum) in out.normals.iter_mut().zip(sums) {
+        let length = (sum[0] * sum[0] + sum[1] * sum[1] + sum[2] * sum[2]).sqrt();
+        if length > 1e-6 {
+            *normal = sum.map(|v| v / length);
+        }
     }
     out
 }

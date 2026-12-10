@@ -278,6 +278,14 @@ end
 
 -- The water near the block as plan rings: water grounds, and where a
 -- terrain lies under the water level.
+local function reversed(ring)
+	local out = {}
+	for k = #ring, 1, -1 do
+		out[#out + 1] = ring[k]
+	end
+	return out
+end
+
 local function water_rings(ring, waters, level)
 	local lo, hi = { math.huge, math.huge }, { -math.huge, -math.huge }
 	for _, p in ring do
@@ -288,33 +296,31 @@ local function water_rings(ring, waters, level)
 	local area = { { lo, { hi[1], lo[2] }, hi, { lo[1], hi[2] } } }
 	local out = {}
 	for _, w in waters do
-		out[#out + 1] = w.ring
+		-- Counter-clockwise, so an island (clockwise) cuts it.
+		out[#out + 1] = if geo.area(w.ring) < 0 then reversed(w.ring) else w.ring
 	end
 	if level then
 		for _, t in map.list("terrain") do
-			-- Islands in a lake are left as water: rings fill whatever their
-			-- winding, so only the outer rings are taken.
+			-- Lakes run counter-clockwise and the islands in them clockwise:
+			-- filled by winding, the islands stay land.
 			for _, r in terrain.contour(t.id, level, area) do
-				if geo.area(r) > 0 then
-					out[#out + 1] = r
-				end
+				out[#out + 1] = r
 			end
 		end
 	end
-	local near = geo.boolean(out, area, "intersection")
-	local kept = {}
-	for _, r in near do
-		if geo.area(r) > 0 then
-			kept[#kept + 1] = r
-		end
-	end
-	return kept
+	local all = geo.boolean(out, {}, "union")
+	-- Water rings, and the islands in them as clockwise holes.
+	return geo.boolean(all, area, "intersection")
 end
 
 -- Meters between the block and the water: 0 where they overlap.
 local function gap(ring, water)
 	local best = math.huge
 	for _, w in water do
+		-- An island is land.
+		if geo.area(w) <= 0 then
+			continue
+		end
 		for _, p in ring do
 			if geo.inside(p, w) then
 				return 0
@@ -339,11 +345,19 @@ local function round_water(F, ring, water, waters, level, promenade)
 	local reaches = apart < SHORT
 	local grow = if reaches then SHORT else apart + 0.05
 	local quayside = geo.offset(water, grow)
-	local land = pieces(geo.boolean({ ring }, quayside, "difference"))[1]
+	-- The block's land, largest first; islands are the smaller pieces, with
+	-- a quay and promenade round them but no buildings.
+	local lands = pieces(geo.boolean({ ring }, quayside, "difference"))
+	local land = lands[1]
 	if not land then
 		return false
 	end
-	local runs = shores(land, ring)
+	local runs = {}
+	for _, piece in lands do
+		for _, run in shores(piece, ring) do
+			runs[#runs + 1] = run
+		end
+	end
 	if #runs == 0 then
 		return false
 	end
@@ -352,7 +366,11 @@ local function round_water(F, ring, water, waters, level, promenade)
 	if not inner or inner.area < 200 then
 		return false
 	end
-	local strip = geo.boolean({ land.outer }, back, "intersection")
+	local outers = {}
+	for _, piece in lands do
+		outers[#outers + 1] = piece.outer
+	end
+	local strip = geo.boolean(outers, back, "intersection")
 	if reaches then
 		strip = geo.boolean(strip, quayside, "difference")
 	end
@@ -451,9 +469,22 @@ local function round_water(F, ring, water, waters, level, promenade)
 		-- A walk down the promenade's middle: its ends on the block's edge,
 		-- or round a pond, closed on itself.
 		local closed = v.length(v.sub(run[1], run[#run])) < 0.01
-		local middle = shore.offset(run, promenade / 2)
-		if not closed then
-			middle = shore.within(middle, ring)
+		local middle
+		if closed then
+			-- Started and ended mid-side, so both ends are offset square to
+			-- the same side and meet.
+			local m = v.scale(v.add(run[1], run[2]), 0.5)
+			local path = { m }
+			for k = 2, #run do
+				path[#path + 1] = run[k]
+			end
+			path[#path + 1] = m
+			middle = shore.offset(path, promenade / 2)
+			if middle and #middle >= 2 then
+				middle[#middle] = middle[1]
+			end
+		else
+			middle = shore.within(shore.offset(run, promenade / 2), ring)
 		end
 		if middle and #middle >= 2 then
 			local g = ground_of(middle[math.max(1, #middle // 2)])

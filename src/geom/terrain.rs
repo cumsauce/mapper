@@ -11,7 +11,7 @@
 //! - `terrain.carve(terrain, points, width, depth)`: a channel along points
 //!   whose heights are the surface of what flows in it.
 //! - `terrain.under(terrain, surfaces, drop)`: sinks a terrain below flat
-//!   surfaces, see [`under`].
+//!   surfaces, never under their holes, see [`under`].
 use crate::generate::draw::*;
 use crate::script::{State, give, read};
 use crate::{EntityKind, Project};
@@ -462,15 +462,53 @@ pub(crate) fn carve(
     Ok(())
 }
 
+/// A surface a terrain sinks under: an outline of `[x, y, z]` points and
+/// rings of it left open (only their plan `[x, z]` counts).
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Sunk {
+    pub outline: Vec<V3>,
+    pub holes: Vec<Vec<V2>>,
+}
+
+impl Sunk {
+    /// Whether a plan point lies in one of the surface's holes.
+    fn open(&self, p: V2) -> bool {
+        self.holes
+            .iter()
+            .any(|h| h.len() >= 3 && super::inside(p, h))
+    }
+}
+
+/// A surface as scripts give it: a ring of `[x, y, z]` points, or a table
+/// `{ outline, holes }` whose holes are rings of `[x, y, z]` points.
+fn sunk(lua: &Lua, value: mlua::Value) -> mlua::Result<Sunk> {
+    let plan = |ring: Vec<V3>| ring.into_iter().map(|p| [p[0], p[2]]).collect::<Vec<V2>>();
+    if let mlua::Value::Table(t) = &value
+        && t.contains_key("outline")?
+    {
+        let outline: Vec<V3> = t.get("outline")?;
+        let holes: Option<Vec<Vec<V3>>> = t.get("holes")?;
+        return Ok(Sunk {
+            outline,
+            holes: holes.unwrap_or_default().into_iter().map(plan).collect(),
+        });
+    }
+    Ok(Sunk {
+        outline: mlua::FromLua::from_lua(value, lua)?,
+        holes: Vec::new(),
+    })
+}
+
 /// Sinks a terrain below surfaces drawn over it, so none shows through. Each
-/// surface is a ring of three or more `[x, y, z]` points, fanned into
-/// triangles from its first point. Terrain samples inside a surface follow it
-/// `drop` meters beneath, and the samples round any point of it (looked at
-/// every meter) are never above that. Returns how many samples it moved.
+/// surface's outline is a ring of three or more `[x, y, z]` points, fanned
+/// into triangles from its first point. Terrain samples inside a surface (and
+/// in none of its holes) follow it `drop` meters beneath, and the samples
+/// round any point of it outside its holes (looked at every meter) are never
+/// above that. Returns how many samples it moved.
 pub(crate) fn under(
     project: &mut Project,
     terrain: &str,
-    surfaces: &[Vec<V3>],
+    surfaces: &[Sunk],
     drop: f32,
 ) -> Result<usize, String> {
     let entity = project
@@ -505,7 +543,8 @@ pub(crate) fn under(
         let w = 1. - u - v;
         (u >= -1e-4 && v >= -1e-4 && w >= -1e-4).then(|| u * a[1] + v * b[1] + w * c[1])
     };
-    for ring in surfaces {
+    for surface in surfaces {
+        let ring = &surface.outline;
         for i in 1..ring.len().saturating_sub(1) {
             let (a, b, c) = (ring[0], ring[i], ring[i + 1]);
             let low = [a[0].min(b[0]).min(c[0]), a[2].min(b[2]).min(c[2])];
@@ -526,7 +565,9 @@ pub(crate) fn under(
                         t.translation[0] + n as f32 * step[0],
                         t.translation[2] + k as f32 * step[1],
                     ];
-                    if let Some(y) = weights(p, a, b, c) {
+                    if let Some(y) = weights(p, a, b, c)
+                        && !surface.open(p)
+                    {
                         let at = &mut follow[k * w + n];
                         *at = at.min(y - drop);
                     }
@@ -546,6 +587,9 @@ pub(crate) fn under(
                     let Some(y) = weights(p, a, b, c) else {
                         continue;
                     };
+                    if surface.open(p) {
+                        continue;
+                    }
                     let fx = (p[0] - t.translation[0]) / step[0];
                     let fz = (p[1] - t.translation[2]) / step[1];
                     for k in [fz.floor(), fz.ceil()] {
@@ -606,8 +650,8 @@ pub(crate) const LUAU: &[crate::api::Luau] = &[
     ),
     crate::api::luau(
         "terrain.under",
-        "(terrain: string, surfaces: {{Vec3}}, drop: number?) -> number",
-        "Sink a terrain under surfaces so none shows through; how many samples moved.",
+        "(terrain: string, surfaces: {{Vec3} | { outline: {Vec3}, holes: {{Vec3}}? }}, drop: number?) -> number",
+        "Sink a terrain under surfaces (rings, or outlines with holes left alone) so none shows through; how many samples moved.",
     ),
 ];
 
@@ -701,7 +745,11 @@ pub(crate) fn install<'scope, 'env, 'p>(
     terrain.set(
         "under",
         scope.create_function(
-            |_, (id, surfaces, drop): (String, Vec<Vec<V3>>, Option<f32>)| {
+            |lua, (id, surfaces, drop): (String, Vec<mlua::Value>, Option<f32>)| {
+                let surfaces = surfaces
+                    .into_iter()
+                    .map(|s| sunk(lua, s))
+                    .collect::<mlua::Result<Vec<_>>>()?;
                 let mut state = state.borrow_mut();
                 let (project, touched) = &mut *state;
                 let moved = under(project, &id, &surfaces, drop.unwrap_or(0.35)).map_err(fail)?;

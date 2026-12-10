@@ -4,6 +4,10 @@
 //! cargo run -p mapper_terrain --example snapshot -- map.mapper.glb out.png [meters]
 //! or, for a perspective picture: ... out.png eye_x,y,z target_x,y,z
 //!
+//! Given the export's `.bsn` instead of its glb, it loads the scene file as a
+//! game does (with `jackdaw_bsn`): an entity per part of the map and per copy
+//! of a repeated piece, each spawning its glTF scene.
+//!
 //! SNAPSHOT_TIME=1 draws at 2560x1440 and reports the mean time a frame took.
 use bevy::{
     app::{AppExit, ScheduleRunnerPlugin},
@@ -27,7 +31,10 @@ struct Job {
 
 fn main() {
     let mut args = std::env::args().skip(1);
-    let glb = std::fs::canonicalize(args.next().expect("a .glb")).expect("a readable .glb");
+    let glb = std::fs::canonicalize(args.next().expect("a .glb or .bsn"))
+        .expect("a readable .glb or .bsn");
+    let bsn = (glb.extension().is_some_and(|e| e == "bsn"))
+        .then(|| std::fs::read_to_string(&glb).expect("a readable .bsn"));
     let out = PathBuf::from(args.next().expect("an output .png"));
     let first = args.next();
     let point = |text: &str| {
@@ -37,6 +44,7 @@ fn main() {
     let eye = first.as_deref().and_then(point);
     let aim = args.next().as_deref().and_then(point);
     let meters: f32 = first.and_then(|v| v.parse().ok()).unwrap_or(64.);
+    let scene_file = bsn.is_some();
     let folder = glb.parent().unwrap().to_string_lossy().into_owned();
     let file = glb.file_name().unwrap().to_string_lossy().into_owned();
     App::new()
@@ -89,9 +97,11 @@ fn main() {
                     DirectionalLight::default(),
                     Transform::from_xyz(3., 8., 5.).looking_at(Vec3::ZERO, Vec3::Y),
                 ));
-                commands.spawn(WorldAssetRoot(
-                    assets.load(GltfAssetLabel::Scene(0).from_asset(file.clone())),
-                ));
+                if !scene_file {
+                    commands.spawn(WorldAssetRoot(
+                        assets.load(GltfAssetLabel::Scene(0).from_asset(file.clone())),
+                    ));
+                }
                 commands.insert_resource(Job {
                     out: out.clone(),
                     target,
@@ -99,6 +109,12 @@ fn main() {
                 });
             },
         )
+        .add_systems(Startup, move |world: &mut World| {
+            if let Some(text) = &bsn {
+                let loaded = jackdaw_bsn::load_bsn_scene(world, text).expect("the scene loads");
+                println!("{} entities from the scene file", loaded.entities.len());
+            }
+        })
         .add_systems(Update, capture)
         .run();
 }

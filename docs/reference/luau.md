@@ -117,7 +117,7 @@ Definitions for editors: [`types/script.d.luau`](../../types/script.d.luau).
 | `terrain.route` | `(terrain: string, from: Vec2, to: Vec2, max_grade: number, water: number?, favored: {Vec2}?) -> {Vec3}` | A gentle way over a terrain; ground near `favored` points is cheaper. |
 | `terrain.level` | `(terrain: string, spec: Level) -> ()` | Level a terrain under capsules, tunnelling under deep corridors. |
 | `terrain.carve` | `(terrain: string, points: {Vec3}, width: number, depth: number) -> ()` | Cut a channel along points whose heights are the surface. |
-| `terrain.under` | `(terrain: string, surfaces: {{Vec3}}, drop: number?) -> number` | Sink a terrain under surfaces so none shows through; how many samples moved. |
+| `terrain.under` | `(terrain: string, surfaces: {{Vec3} \| { outline: {Vec3}, holes: {{Vec3}}? }}, drop: number?) -> number` | Sink a terrain under surfaces (rings, or outlines with holes left alone) so none shows through; how many samples moved. |
 | `terrain.contour` | `(terrain: string, level: number, area: {Ring}?) -> {Ring}` | Where a terrain lies below `level`, as rings (within `area` if given): outer rings counter-clockwise, holes clockwise. |
 
 ### `json`
@@ -184,6 +184,7 @@ Definitions for editors: [`types/generator.d.luau`](../../types/generator.d.luau
 | `Draw:floor` | `(self: Draw, material: string, ring: Ring, y: number) -> ()` | A flat floor filling a ring at height `y`. |
 | `Draw:wall` | `(self: Draw, material: string, a: Vec2, b: Vec2, bottom: number, top: number, toward: Vec2) -> ()` | A wall from `a` to `b` between two heights, facing `toward`. |
 | `Draw:weather` | `(self: Draw, seed: string, amount: number, grain: number, clean: {string}?) -> ()` | Weather what is drawn so far, except the `clean` materials. |
+| `Draw:piece` | `(self: Draw, name: string, detail: ("all" \| "near" \| "far")?) -> ()` | Turn what is drawn into the mesh patches of the piece `name` (see `Out.piece`), at a level of detail. |
 | `Draw:emit` | `(self: Draw, owner: string, name: string?, group: string?, detail: ("all" \| "near" \| "far")?) -> ()` | Turn what is drawn into mesh patches `owner#n`, at a level of detail. |
 
 ### `geo`
@@ -240,7 +241,8 @@ Definitions for editors: [`types/generator.d.luau`](../../types/generator.d.luau
 | Name | Type | |
 | --- | --- | --- |
 | `Out.entity` | `(entity: NewEntity) -> ()` | Add an entity; `name`, `revision` and transform fields may be left out. |
-| `Out.place` | `(placement: Placement) -> ()` | Place a prefab. |
+| `Out.place` | `(placement: Placement) -> ()` | Place a prefab group of the map (`prefab`) or a piece (`piece`). |
+| `Out.piece` | `(name: string, entities: {NewEntity}) -> ()` | Build a piece once: entities in its own frame, origin where it is placed. Place it with `out.place { piece = name }` as often as needed; export stores it once and draws each placement as a copy. Entities are added by ID: one the piece already has is ignored, so a piece built again is unchanged, and one built differently needs another name. |
 | `Out.warn` | `(text: string) -> ()` | A warning shown with the map. |
 | `Out.stand_in` | `(kind: string) -> ()` | Say that entities of `kind` are drawn as plain stand-ins. |
 | `Out.data` | `(name: string, value: any) -> ()` | A named result for exports, reports and `generated.data`, such as `lanes`. |
@@ -292,7 +294,7 @@ Definitions for editors: [`types/generator.d.luau`](../../types/generator.d.luau
 | `Curve` | `{ stations: {Station}, length: number, min_radius: number, pi: {number} }` | An alignment from `curve.new`; pass it back to the other `curve` functions. |
 | `GridSpec` | `{ width: number, depth: number, cell: number, edge: number, clear: number, margin: number, segments: {{Vec2}}?, boxes: {{number}}?, starts: {Vec2}?, targets: {Vec2}?, bounds: boolean? }` | A plan of `width` by `depth` meters in cells; walls as `segments`, blocks as `boxes` `[x0, z0, x1, z1]`. |
 | `Rail` | `{ s: number, foot: Vec3, top: Vec3, back: Vec3 }` | A cross-section of a stone course at distance `s`. |
-| `Placement` | `{ id: string, prefab: string, pivot: Vec3?, transform: Transform?, hidden: boolean?, group: string? }` | A prefab placed in the map. |
+| `Placement` | `{ id: string, prefab: string?, piece: string?, pivot: Vec3?, transform: Transform?, hidden: boolean?, group: string? }` | A prefab group or a piece placed in the map; give one of `prefab` and `piece` (a piece has no pivot: its origin is placed). |
 | `Entity` | from the JSON schema |  See `describe_op`. |
 | `NewEntity` | from the JSON schema | An entity to write: `name`, `revision` and transform fields may be left out. See `describe_op`. |
 | `Transform` | from the JSON schema |  See `describe_op`. |

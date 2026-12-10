@@ -5,7 +5,7 @@
 //! before a cached output is reused. A repeat `lower` of an unchanged map costs
 //! about a hash of its inputs.
 use super::{Generator, Output, run_each};
-use crate::{Entity, EntityKind, Project, instance::Placement};
+use crate::{Entity, EntityKind, Project};
 use std::{
     collections::{BTreeSet, HashMap, hash_map::DefaultHasher},
     hash::{Hash, Hasher},
@@ -20,22 +20,12 @@ impl Clone for Output {
     fn clone(&self) -> Self {
         Output {
             entities: self.entities.clone(),
-            placements: self.placements.iter().map(copy).collect(),
+            placements: self.placements.clone(),
+            pieces: self.pieces.clone(),
             warnings: self.warnings.clone(),
             stand_ins: self.stand_ins.clone(),
             data: self.data.clone(),
         }
-    }
-}
-
-fn copy(p: &Placement) -> Placement {
-    Placement {
-        id: p.id.clone(),
-        prefab: p.prefab.clone(),
-        pivot: p.pivot,
-        transform: p.transform.clone(),
-        hidden: p.hidden,
-        group: p.group.clone(),
     }
 }
 
@@ -244,7 +234,10 @@ fn lookup(inputs: &Inputs, key: u64) -> Option<Arc<Output>> {
 
 fn add(total: &mut Output, made: &Output) {
     total.entities.extend(made.entities.iter().cloned());
-    total.placements.extend(made.placements.iter().map(copy));
+    total.placements.extend(made.placements.iter().cloned());
+    for (name, piece) in &made.pieces {
+        crate::instance::add_to_piece(&mut total.pieces, name, piece.clone());
+    }
     total.warnings.extend(made.warnings.iter().cloned());
     total.stand_ins.extend(made.stand_ins.iter().cloned());
     for (name, value) in &made.data {

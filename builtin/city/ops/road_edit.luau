@@ -1,7 +1,8 @@
 -- The `road_edit` op: change a road in place, keeping its ID. New `points`
 -- redraw it as `road` draws one (meeting what it crosses or ends on); the
 -- other fields change only what they name. Afterwards intersections no road
--- uses go and matching roads left meeting in twos join, as `road_remove` does.
+-- uses go and roads left meeting in twos that build alike join, as
+-- `road_remove` does.
 --   {"op": "road_edit", "id": "main-1", "preset": "avenue", "profile": {"parking": 2.5}}
 local net = require("ops/net")
 local edit = require("ops/edit")

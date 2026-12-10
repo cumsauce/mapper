@@ -227,4 +227,33 @@ return {
 		)
 		places.evaluates()
 	end,
+
+	refilling_a_suburb_rejoins_halves_that_differ_only_in_radius = function()
+		places.block(80)
+		places.fill("suburb")
+		-- One half of each road a cul-de-sac split is given another radius:
+		-- the halves are straight, so it changes nothing they build.
+		local edit = require("ops/edit")
+		local edited = 0
+		for _, n in map.list("road_node") do
+			if string.sub(n.id, 1, 5) == "d-cul" then
+				for _, leg in edit.legs(n.id) do
+					if leg.entity.group ~= "d" and edited < 1 then
+						map.shape({ op = "road_edit", id = leg.entity.id, radius = 60 })
+						edited += 1
+					end
+				end
+			end
+		end
+		assert(edited == 1, `{edited} outer roads edited`)
+		-- Filling again as houses clears the suburb and joins the road back.
+		places.fill("houses")
+		local after = places.census()
+		assert(after.two == 0, `{after.two} nodes of two roads`)
+		assert(after.streets == 0, `{after.streets} streets`)
+		for _, n in map.list("road_node") do
+			assert(string.sub(n.id, 1, 5) ~= "d-cul", `\`{n.id}\` is left`)
+		end
+		places.evaluates()
+	end,
 }

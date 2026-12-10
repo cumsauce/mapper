@@ -44,6 +44,17 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
   `geo.fill`. Open: islands in a terrain lake count as water; a closed walk
   round a pond leaves a small gap; `terrain.under` sinks under a ground's
   holes too.
+  Since: `terrain.under` takes `{outline, holes}` surfaces and leaves the
+  terrain in holes alone (city_fill passes grounds' holes); the automatic
+  road join after remove/edit/refill joins roads that build alike as one
+  (profile read along the join, furniture, name, group, hidden; radius and
+  spiral only where they round something), so a suburb refill rejoins
+  halves edited since. Tests: `quays/the_terrain_under_a_grounds_holes_is_not_sunk`,
+  `road_edits/removing_a_crossing_road_joins_roads_that_build_alike`,
+  `lots/refilling_a_suburb_rejoins_halves_that_differ_only_in_radius`.
+  Still open (fixes in lib/lot, tests already written and failing until
+  then): islands in a terrain lake (`quays/an_island_in_a_terrain_lake_is_land_with_a_quay_round_it`),
+  the gap where a walk round a pond closes (`quays/a_walk_round_a_pond_closes_on_itself`).
 - Plugin tests (Dec 10, 2026): new generic runner `src/testing.rs` runs each
   built-in plugin's `tests/*.luau` (named functions, each on a fresh map in
   the op sandbox; helpers in `tests/lib/` as `require("test/x")`;
@@ -70,6 +81,26 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
   ran in the app, their reports and op checks were ignored, and their `lib`
   modules could not nest. Tests: `a_project_can_turn_a_preinstalled_plugin_off_and_on`,
   `an_installed_plugin_builds_its_kinds_with_nested_modules`.
+- Export stores things once (Dec 10, 2026): generators build **pieces**
+  (`Draw:piece`, `Out.piece`, `out.place { piece = ... }`), placed like
+  prefab copies and stored once by export; the city's own props are pieces
+  `city/<kind>`. Copies from 12 triangles up are shared (was 48). The glb
+  merges corners within 20° (mean normal), stores each image once and writes
+  numbers as their `f32`. Scene 0 is the whole map; each part and piece is a
+  scene of its own, and the BSN has an entity per part and per copy with its
+  `Transform` and a `WorldAssetRoot("NAME.mapper.glb#SceneN")` (Bevy 0.20's
+  name; was one `GltfSource` for the whole glb). The 4x4 test town
+  (`scratchpad render.py`): glb 14.73 → 9.81 MB, 370,322 → 235,659
+  vertices, 21 → 13 images, 433 BSN entities. The snapshot example loads a
+  `.bsn` through `jackdaw_bsn` like a game: 532 entities, and the picture
+  matches the glb's (mean difference 0.004/255). Recipes gain `clear`
+  (shows what is behind; blended in shader, views and glb): water is clear.
+  Leftovers fixed: lake islands stay land with a quay; the walk round a pond
+  closes; `terrain.under` keeps a ground's holes; roads that build alike
+  rejoin after remove/edit (`road_remove` docs); a refilled suburb leaves no
+  junction node. Not checked: a game loading the BSN with jackdaw's own
+  `SceneNodeId` registered (a plain Bevy app warns it is unknown and goes
+  on), or frame time on a quiet machine.
 - Clean-up after the plugin and test rounds (Dec 10, 2026): an outside
   review's findings fixed: a map's project plugins are active before the map
   is read; the editor redraws when plugins change (`registry::changes`);
@@ -138,8 +169,8 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
   Old `lanes`/`rut` recipes load as lane tracks. A unit test checks lane
   tracks against the old formula; a GPU render of a weathered avenue differs
   from the previous build by at most 9/255 in 4 pixels.
-  Open: water is opaque; the automatic join after remove/edit needs every road field equal;
-  a suburb refill leaves the junction node where a cul-de-sac met its road.
+  (Water is clear since Dec 10, 2026; the automatic join and suburb
+  refills: see round 6.)
 
 - Scripts reach what MCP agents do (Dec 10, 2026): `map.find`, `map.patch`
   and `map.unset`, `map.world`/`set_world` (landing with the script's edits

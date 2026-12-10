@@ -49,6 +49,9 @@ pub struct Entity {
     /// Path relative to the asset root, using forward slashes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gltf: Option<String>,
+    /// Which of the glTF's scenes it draws; the default one when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gltf_scene: Option<usize>,
     #[serde(default, skip_serializing_if = "Map::is_empty")]
     pub components: Map<String, Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -273,10 +276,35 @@ fn render_with_generated(
             node_id(&scene.scene, &e.name)
         )
         .unwrap();
+        // A patch: what it leaves out keeps Bevy's default.
         let r = e.rotation;
-        writeln!(out, "    bevy_transform::components::transform::Transform {{\n        translation: {},\n        rotation: glam::Quat {{ x: {}, y: {}, z: {}, w: {} }},\n        scale: {},\n    }}", vec3(e.translation), float(r[0]), float(r[1]), float(r[2]), float(r[3]), vec3(e.scale)).unwrap();
+        out.push_str("    bevy_transform::components::transform::Transform {\n");
+        writeln!(out, "        translation: {},", vec3(e.translation)).unwrap();
+        if r != [0., 0., 0., 1.] {
+            writeln!(
+                out,
+                "        rotation: glam::Quat {{ x: {}, y: {}, z: {}, w: {} }},",
+                float(r[0]),
+                float(r[1]),
+                float(r[2]),
+                float(r[3])
+            )
+            .unwrap();
+        }
+        if e.scale != [1.; 3] {
+            writeln!(out, "        scale: {},", vec3(e.scale)).unwrap();
+        }
+        out.push_str("    }\n");
         if let Some(g) = &e.gltf {
-            writeln!(out, "    jackdaw_scene_types::types::GltfSource {{\n        path: {},\n        scene_index: 0,\n    }}", quote(g)).unwrap();
+            // A glTF scene is spawned as Bevy spawns any: its meshes and
+            // materials are one asset each, however many entities draw them.
+            let label = format!("{g}#Scene{}", e.gltf_scene.unwrap_or(0));
+            writeln!(
+                out,
+                "    bevy_world_serialization::components::WorldAssetRoot({})",
+                quote(&label)
+            )
+            .unwrap();
         }
         if let Some(l) = &e.light {
             if l.color
@@ -590,34 +618,46 @@ fn prepare_project(
             scale: source.transform.scale,
             size: None,
             gltf,
+            gltf_scene: None,
             components: source.components.clone().into_iter().collect(),
             variant: None,
         });
     }
     if !evaluated.all.is_empty() {
         let name = relative(&format!("{stem}.mapper.glb"))?;
-        outputs.push((
-            name.clone(),
-            encode_glb(
-                authored,
-                evaluated.meshes(),
-                &evaluated.copies,
-                &project_root,
-            )?,
-        ));
-        scene.entities.push(Entity {
-            name: format!("{stem}_ground"),
-            kind: None,
-            light: None,
-            translation: [0.; 3],
-            rotation: [0., 0., 0., 1.],
-            yaw: 0.,
-            scale: [1.; 3],
-            size: None,
-            gltf: Some(name),
-            components: Map::new(),
-            variant: None,
-        });
+        let (glb, placed) = encode_glb(
+            authored,
+            evaluated.meshes(),
+            &evaluated.copies,
+            &project_root,
+        )?;
+        outputs.push((name.clone(), glb));
+        // Each part and each copy is an entity of the scene, placed where it
+        // is and drawing its glTF scene.
+        let taken: BTreeSet<String> = scene.entities.iter().map(|e| e.name.clone()).collect();
+        for part in placed {
+            let mut label = format!("{stem}:{}", part.name);
+            while taken.contains(&label) {
+                label.push('_');
+            }
+            let [qx, qy, qz, qw] = part.rotation;
+            scene.entities.push(Entity {
+                name: label,
+                kind: None,
+                light: None,
+                translation: part.translation,
+                rotation: part.rotation,
+                yaw: (2.0 * (qx * qz + qw * qy))
+                    .atan2(1.0 - 2.0 * (qx * qx + qy * qy))
+                    .to_degrees(),
+                scale: [1.; 3],
+                size: None,
+                gltf: Some(name.clone()),
+                gltf_scene: Some(part.scene),
+                components: Map::new(),
+                variant: None,
+            });
+        }
     }
     for (i, entity) in project.entities.values().filter(|e| !e.hidden).enumerate() {
         if let crate::EntityKind::Terrain {
@@ -739,3 +779,6 @@ mod tests;
 
 #[cfg(test)]
 mod plugin_lod_tests;
+
+#[cfg(test)]
+mod piece_tests;

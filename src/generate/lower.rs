@@ -43,6 +43,7 @@ pub fn lower(project: &Project) -> (Cow<'_, Project>, Vec<String>) {
             placements.push(Placement {
                 id: format!("{}#", entity.id),
                 prefab: prefab.clone(),
+                piece: false,
                 pivot: *pivot,
                 transform: entity.transform.clone(),
                 hidden: entity.hidden,
@@ -51,7 +52,7 @@ pub fn lower(project: &Project) -> (Cow<'_, Project>, Vec<String>) {
         }
     }
     for placement in placements {
-        place(project, placement, 0, &mut out, &mut warnings);
+        place(project, &made.pieces, placement, 0, &mut out, &mut warnings);
     }
     if out.len() >= MOST {
         warnings.push(format!("stopped at {MOST} generated entities"));

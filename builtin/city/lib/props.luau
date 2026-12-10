@@ -21,7 +21,10 @@
 --       `tall` scaling height. false when the profile has none.
 --   p:block(color, base, facing, size)      box on base; size {across, up, toward facing}
 --   p:stand(owner, profile, kind, id, base, facing, text?)
---       the profile's model, else the built-in one; an exit_sign reads `text`
+--       the profile's model, else the built-in one; an exit_sign reads `text`.
+--       A built-in one is the piece `city/<kind>` (an exit sign's per text, a
+--       parked car's per colour), built once at the origin and placed with
+--       `id`: export stores it once and draws each placement as a copy.
 --   p:lettering(color, text, base, facing, height)    stroke letters on a face
 --   p:light(owner, lumens, id, base, facing)          point light off a lamp
 --   p:wires(a, b)                           two sagging wires between pole tops (V3, V3)
@@ -241,6 +244,36 @@ function Placer:stand(owner, profile, kind, id, base, facing, text)
 	if self:model(owner, profile, kind, id, base, facing, 1) then
 		return
 	end
+	local name, shade = `city/{kind}`, nil
+	if kind == "exit_sign" then
+		name = `{name}/{text or "EXIT"}`
+	elseif kind == "parked_car" then
+		shade = PARKED[math.floor(math.abs(base[1] * 7.3 + base[3] * 3.1)) % 4 + 1]
+		name = `{name}/{shade}`
+	end
+	-- Each run builds the pieces it places, once: a cached run is whole.
+	self.built = self.built or {}
+	if not self.built[name] then
+		self.built[name] = true
+		local drawing = self.drawing
+		self.drawing = draw.new()
+		self:shape(kind, { 0, 0, 0 }, { 0, 1 }, text, shade)
+		self.drawing:piece(name)
+		self.drawing = drawing
+	end
+	self.ctx.out.place({
+		id = id,
+		piece = name,
+		transform = {
+			translation = { base[1], base[2], base[3] },
+			rotation = { 0, math.atan2(facing[1], facing[2]), 0 },
+		},
+		group = owner.group,
+	})
+end
+
+-- The built-in model of `kind` on `base`, facing `facing`.
+function Placer:shape(kind, base, facing, text, shade)
 	local function up(h)
 		return { base[1], base[2] + h, base[3] }
 	end
@@ -341,7 +374,6 @@ function Placer:stand(owner, profile, kind, id, base, facing, text)
 		self:block("#5b4632", up(7.4), facing, { 0.12, 0.12, 1.6 })
 	elseif kind == "parked_car" then
 		-- Facing is the way it points.
-		local shade = PARKED[math.floor(math.abs(base[1] * 7.3 + base[3] * 3.1)) % 4 + 1]
 		self:block(shade, up(0.3), facing, { 1.8, 0.6, 4.3 })
 		self:block("#33434f", ahead(-0.2, 0.9), facing, { 1.7, 0.55, 2.2 })
 		for _, e in ipairs({ -1.4, 1.4 }) do

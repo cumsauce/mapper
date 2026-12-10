@@ -49,6 +49,8 @@ struct Surface {
     seed: u32,
     // Where a verge breaks up: from, to.
     feather: vec2<f32>,
+    // How much shows through, 0 to 1.
+    clear: f32,
     marks: array<Mark, 128>,
 }
 
@@ -438,5 +440,6 @@ fn fragment(
         let grains = noise(p, vec2(0.09), road.seed ^ 111u) * 0.5 + noise(p, vec2(0.4), road.seed ^ 131u) * 0.5;
         out.color.a = clamp((near - (grains * 0.8 + 0.1)) * 5.0 + 0.5, 0.0, 1.0);
     }
+    out.color.a *= 1.0 - road.clear;
     return out;
 }

@@ -364,7 +364,9 @@ fn cross_project_packages_glb_and_rejects_conflicts() {
         natural_tile: false,
         detail: crate::Detail::All,
     };
-    let bytes = encode_glb(&crate::Project::new("t"), &[mesh], &[], &source).unwrap();
+    let bytes = encode_glb(&crate::Project::new("t"), &[mesh], &[], &source)
+        .unwrap()
+        .0;
     std::fs::write(source.join("models/prop.glb"), &bytes).unwrap();
     let mut project = crate::Project::new("cross");
     let prop = crate::Entity::new(

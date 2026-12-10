@@ -398,7 +398,11 @@ return function(args)
 		local surfaces = {}
 		for _, entity in made do
 			if entity.kind.type == "ground" and not unsunk[entity.id] then
-				surfaces[#surfaces + 1] = entity.kind.outline
+				-- A ground's holes (a pond it goes round) keep their terrain.
+				local holes = entity.kind.holes
+				surfaces[#surfaces + 1] = if holes and #holes > 0
+					then { outline = entity.kind.outline, holes = holes }
+					else entity.kind.outline
 			end
 		end
 		if #surfaces > 0 then

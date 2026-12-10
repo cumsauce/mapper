@@ -242,9 +242,15 @@ curve easing can make it slightly steeper than asked.
 
 Four ops change roads already drawn. Each keeps IDs stable and tidies up after
 itself: an intersection no road uses any more is deleted, and where two roads
-alike in profile, name, radius, spiral and furniture (neither a ramp) are left
-meeting at an intersection, they join into one road that keeps the first one's
-ID (the road running into the intersection, else the lower ID).
+(neither a ramp) are left meeting at an intersection and would build alike as
+one, they join into one road that keeps the first one's ID (the road running
+into the intersection, else the lower ID). Alike means the same full profile
+(presets filled in, read along the joined road, so a road drawn the other way
+with its lanes swapped matches; numbers within rounding), furniture, name (no
+name and the default `Road` agree, since signs and addresses read it), group
+and hidden flag. Radius and spiral round via points only, so they must agree
+too unless the second road has no via points and the two meet in a straight
+line (within half a degree). IDs, ends and via points never count.
 
 - **Remove.** `{"op":"road_remove","ids":["b-1","b-2"]}` (or `"at":[x,z]` for the
   road nearest a point). Ramps hanging off a removed road go with it, so
@@ -413,13 +419,14 @@ the garage gets one level.
     `houses`) face every street: round the block's edge, along both sides of
     each cul-de-sac and round its bulb. The streets and their end nodes join
     the group, so filling again replaces them; the node where a cul-de-sac
-    met the outer road stays. Under the new streets the terrain is levelled
+    met the outer road goes and the road is joined back (see below). Under the new streets the terrain is levelled
     as `road_conform` does (`margin`).
 - Grounds `city_fill` writes are draped (`drape: true` on the ground): they
   follow the terrain inside their outline, and the block's own ground eases
   over 3 m to the street heights at its edge. The outline itself still holds
   the street heights. With `level` on (the default) the terrain is first
-  sunk under those flat outlines as before, so a draped lot follows hollows
+  sunk under those flat outlines as before (never under a ground's `holes`:
+  a pond's terrain stays as it was), so a draped lot follows hollows
   and downhill ground and is cut flat where the hill stands above the
   street; with `level: false` it follows the whole slope. Each building
   stands on the lowest point of the draped block under its footprint.
@@ -462,10 +469,10 @@ and no quay. Islands in a terrain lake are taken as water.
 
 Filling a suburb again (or `city_grid` again) removes the junctions its
 cul-de-sacs made on the outer road: the outer road's two halves are joined
-back into one under its original ID (only while they still match in every
-way, as `road_join` with tidy does). Deleting the group with the core
-`delete` op does not do this; fill again with another district or run
-`road_join` on the node.
+back into one under its original ID (when they would build alike as one, as
+in [Revising roads](#revising-roads): a half renamed or given another
+profile since stays apart). Deleting the group with the core `delete` op
+does the same, through the city's `hooks.deleted`.
 
 ### Ground items and draping
 
@@ -553,8 +560,14 @@ looking for blocks.
 the sheet allows), two crossing sets of elliptical ripples as relief, a
 little mottling, and along the banks a 3 m (or 1.5 m) band of lighter
 shallows in steps with a line of foam at the edge. The band is the ground's
-outline inset (`geo.inset`), its UVs running in from the bank. It is opaque:
-procedural sheets blend only when feathered. No Rust was needed.
+outline inset (`geo.inset`), its UVs running in from the bank. Open water's
+recipe has `clear` 0.25 and the shallows' 0.4 (the generic recipe field: how
+much of what lies behind shows through), so the bed shows and the sheet
+blends in the editor, the views and a game.
+- Street props the city draws itself (lamps, trees, benches, bins, signs,
+  poles, parked cars in four colours, bus and tram shelters, exit signs per
+  text) are pieces `city/<kind>`, built once and placed by ID, so an export
+  stores each once; a profile's own `prefab` or `asset` still replaces one.
 
 ## Stunt pieces
 

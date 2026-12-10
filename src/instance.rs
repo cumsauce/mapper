@@ -96,25 +96,64 @@ fn compose(outer: &Transform, pivot: [f32; 3], child: &Transform) -> Transform {
 }
 
 /// A request for copies of a prefab, from an instance or a generator.
+#[derive(Clone)]
 pub(crate) struct Placement {
     /// ID of the lowered copy, before `/member`.
     pub id: String,
+    /// A group of the map, or with `piece` a piece a generator built.
     pub prefab: String,
+    pub piece: bool,
     pub pivot: Option<[f32; 3]>,
     pub transform: Transform,
     pub hidden: bool,
     pub group: Option<String>,
 }
 
+/// Pieces generators built, by name: entities in the frame their
+/// placements give (no pivot: the frame's origin is the piece's).
+pub(crate) type Pieces = std::collections::BTreeMap<String, Vec<Entity>>;
+
+/// Adds `members` to the piece `name`, but none whose ID it already has: a
+/// piece is built up over several calls (a near and a far level, its lights),
+/// and building it again, as each entity's run does, changes nothing.
+pub(crate) fn add_to_piece(pieces: &mut Pieces, name: &str, members: Vec<Entity>) {
+    let piece = pieces.entry(name.to_owned()).or_default();
+    for member in members {
+        if !piece.iter().any(|e| e.id == member.id) {
+            piece.push(member);
+        }
+    }
+}
+
 pub(crate) fn place(
     project: &Project,
+    pieces: &Pieces,
     placement: Placement,
     depth: u32,
     out: &mut Vec<Entity>,
     warnings: &mut Vec<String>,
 ) {
     let name = &placement.prefab;
-    let Some(pivot) = placement.pivot.or_else(|| pivot(project, name)) else {
+    let group: Vec<&Entity> = if placement.piece {
+        match pieces.get(name) {
+            Some(members) => members.iter().collect(),
+            None => {
+                warnings.push(format!(
+                    "{}: no piece named `{name}` to place",
+                    owner(&placement.id)
+                ));
+                return;
+            }
+        }
+    } else {
+        members(project, name).collect()
+    };
+    let found = if placement.piece {
+        Some([0.; 3])
+    } else {
+        placement.pivot.or_else(|| pivot(project, name))
+    };
+    let Some(pivot) = found else {
         warnings.push(format!(
             "{}: no group named `{name}` to place",
             owner(&placement.id)
@@ -126,14 +165,15 @@ pub(crate) fn place(
         return;
     }
     // Cuts stay inside the copy.
-    let solid: Vec<String> = members(project, name)
+    let solid: Vec<String> = group
+        .iter()
         .filter(|e| {
             matches!(&e.kind, EntityKind::Brush { operation, .. }
                 if *operation == crate::BrushOperation::Add)
         })
         .map(|e| format!("{}/{}", placement.id, e.id))
         .collect();
-    for member in members(project, name) {
+    for member in group {
         if out.len() >= MOST {
             return;
         }
@@ -150,12 +190,13 @@ pub(crate) fn place(
                 let inner = Placement {
                     id,
                     prefab: prefab.clone(),
+                    piece: false,
                     pivot: *pivot,
                     transform,
                     hidden: copy.hidden,
                     group: copy.group.clone(),
                 };
-                place(project, inner, depth + 1, out, warnings);
+                place(project, pieces, inner, depth + 1, out, warnings);
                 continue;
             }
             kind if crate::generate::generated(kind) => {

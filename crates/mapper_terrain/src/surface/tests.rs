@@ -259,3 +259,17 @@ fn paths_round_trip() {
     let short: Recipe = serde_json::from_str(r#"{"paths":[{"a":[1,1],"half":2}]}"#).unwrap();
     assert_eq!(short.paths[0].b, [0., 0.]);
 }
+
+#[test]
+fn a_clear_surface_lets_what_is_behind_show_through() {
+    let water = Recipe {
+        clear: 0.25,
+        ..Recipe::default()
+    };
+    assert!(water.blends());
+    assert!((water.presence([0., 0.]) - 0.75).abs() < 1e-6);
+    let stored: Recipe = serde_json::from_str(r#"{"clear": 3}"#).unwrap();
+    assert_eq!(stored.clear, 1., "clamped");
+    assert!(!Recipe::default().blends());
+    assert_eq!(Recipe::default().presence([0., 0.]), 1.);
+}

@@ -4592,6 +4592,7 @@ name = "mapper_terrain"
 version = "0.1.0"
 dependencies = [
  "bevy",
+ "jackdaw_bsn",
  "serde",
  "serde_json",
 ]

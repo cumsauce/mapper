@@ -25,8 +25,8 @@ export type Curve = { stations: {Station}, length: number, min_radius: number, p
 export type GridSpec = { width: number, depth: number, cell: number, edge: number, clear: number, margin: number, segments: {{Vec2}}?, boxes: {{number}}?, starts: {Vec2}?, targets: {Vec2}?, bounds: boolean? }
 --- A cross-section of a stone course at distance `s`.
 export type Rail = { s: number, foot: Vec3, top: Vec3, back: Vec3 }
---- A prefab placed in the map.
-export type Placement = { id: string, prefab: string, pivot: Vec3?, transform: Transform?, hidden: boolean?, group: string? }
+--- A prefab group or a piece placed in the map; give one of `prefab` and `piece` (a piece has no pivot: its origin is placed).
+export type Placement = { id: string, prefab: string?, piece: string?, pivot: Vec3?, transform: Transform?, hidden: boolean?, group: string? }
 export type BrushOperation = "add" | "subtract"
 export type BrushShape = {
 	type: "box",
@@ -221,6 +221,8 @@ export type Draw = {
 	wall: (self: Draw, material: string, a: Vec2, b: Vec2, bottom: number, top: number, toward: Vec2) -> (),
 	--- Weather what is drawn so far, except the `clean` materials.
 	weather: (self: Draw, seed: string, amount: number, grain: number, clean: {string}?) -> (),
+	--- Turn what is drawn into the mesh patches of the piece `name` (see `Out.piece`), at a level of detail.
+	piece: (self: Draw, name: string, detail: ("all" | "near" | "far")?) -> (),
 	--- Turn what is drawn into mesh patches `owner#n`, at a level of detail.
 	emit: (self: Draw, owner: string, name: string?, group: string?, detail: ("all" | "near" | "far")?) -> (),
 }
@@ -283,8 +285,10 @@ export type Ctx = {
 export type Out = {
 	--- Add an entity; `name`, `revision` and transform fields may be left out.
 	entity: (entity: NewEntity) -> (),
-	--- Place a prefab.
+	--- Place a prefab group of the map (`prefab`) or a piece (`piece`).
 	place: (placement: Placement) -> (),
+	--- Build a piece once: entities in its own frame, origin where it is placed. Place it with `out.place { piece = name }` as often as needed; export stores it once and draws each placement as a copy. Entities are added by ID: one the piece already has is ignored, so a piece built again is unchanged, and one built differently needs another name.
+	piece: (name: string, entities: {NewEntity}) -> (),
 	--- A warning shown with the map.
 	warn: (text: string) -> (),
 	--- Say that entities of `kind` are drawn as plain stand-ins.

@@ -12,6 +12,9 @@ local vec = require("vec")
 local M = {}
 
 M.DEEP = "#24485a"
+-- How much of the bed shows through open water, and through the shallows.
+M.CLEAR = 0.25
+M.CLEAR_SHALLOW = 0.4
 -- Meters of shallows along the bank, tried in turn.
 local BANDS = { 3, 1.5 }
 local WIDE = 1e5
@@ -44,7 +47,7 @@ end
 function M.open(seed)
 	return paint.material({
 		materials = { M.DEEP },
-		recipe = { age = 0, grain = 0.2, seed = seed, marks = ripples() },
+		recipe = { age = 0, grain = 0.2, seed = seed, clear = M.CLEAR, marks = ripples() },
 	})
 end
 
@@ -57,7 +60,7 @@ function M.shallows(seed, band)
 	marks[#marks + 1] = mark(0, { -1, 0.3, -WIDE, WIDE }, { 0.86, 0.9, 0.88, 0.55 }, 0.002, 0.6)
 	return paint.material({
 		materials = { M.DEEP },
-		recipe = { age = 0, grain = 0.2, seed = seed, marks = marks },
+		recipe = { age = 0, grain = 0.2, seed = seed, clear = M.CLEAR_SHALLOW, marks = marks },
 	})
 end
 

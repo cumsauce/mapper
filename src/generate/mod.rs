@@ -66,6 +66,8 @@ pub struct Generator {
 pub struct Output {
     pub entities: Vec<Entity>,
     pub(crate) placements: Vec<Placement>,
+    /// Pieces placed by name, built once (`out.piece`).
+    pub(crate) pieces: crate::instance::Pieces,
     pub warnings: Vec<String>,
     pub stand_ins: BTreeSet<String>,
     /// Named results other code reads, such as `lanes` and `signals`.

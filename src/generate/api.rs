@@ -102,6 +102,31 @@ impl UserData for Draw {
                 Ok(())
             },
         );
+        // Turns the parts into the mesh patches of a piece (see
+        // `Out.piece`), at a level of detail.
+        m.add_method_mut("piece", |_, d, (name, detail): (String, Option<String>)| {
+            let (level, tag) = match detail.as_deref() {
+                None | Some("all") => (crate::Detail::All, "all"),
+                Some("near") => (crate::Detail::Near, "near"),
+                Some("far") => (crate::Detail::Far, "far"),
+                Some(other) => {
+                    return Err(fail(format!(
+                        "piece: detail is all, near or far, not `{other}`"
+                    )));
+                }
+            };
+            let stand = Entity::new(
+                tag.to_owned(),
+                name.clone(),
+                EntityKind::Marker {
+                    category: String::new(),
+                },
+            );
+            let mesh = std::mem::take(&mut d.mesh);
+            let members = mesh.entities(&stand, level).collect();
+            crate::instance::add_to_piece(&mut d.out.borrow_mut().pieces, &name, members);
+            Ok(())
+        });
     }
 }
 
@@ -141,6 +166,11 @@ pub(crate) const LUAU: &[crate::api::Luau] = &[
         "Draw:weather",
         "(self: Draw, seed: string, amount: number, grain: number, clean: {string}?) -> ()",
         "Weather what is drawn so far, except the `clean` materials.",
+    ),
+    crate::api::luau(
+        "Draw:piece",
+        "(self: Draw, name: string, detail: (\"all\" | \"near\" | \"far\")?) -> ()",
+        "Turn what is drawn into the mesh patches of the piece `name` (see `Out.piece`), at a level of detail.",
     ),
     crate::api::luau(
         "Draw:emit",
@@ -197,7 +227,12 @@ pub(crate) const LUAU: &[crate::api::Luau] = &[
     crate::api::luau(
         "Out.place",
         "(placement: Placement) -> ()",
-        "Place a prefab.",
+        "Place a prefab group of the map (`prefab`) or a piece (`piece`).",
+    ),
+    crate::api::luau(
+        "Out.piece",
+        "(name: string, entities: {NewEntity}) -> ()",
+        "Build a piece once: entities in its own frame, origin where it is placed. Place it with `out.place { piece = name }` as often as needed; export stores it once and draws each placement as a copy. Entities are added by ID: one the piece already has is ignored, so a piece built again is unchanged, and one built differently needs another name.",
     ),
     crate::api::luau(
         "Out.warn",
@@ -219,9 +254,18 @@ pub(crate) const LUAU: &[crate::api::Luau] = &[
 /// Shapes generators take and give.
 pub(crate) const SHAPES: &[crate::api::Shape] = &[crate::api::shape(
     "Placement",
-    "{ id: string, prefab: string, pivot: Vec3?, transform: Transform?, hidden: boolean?, group: string? }",
-    "A prefab placed in the map.",
+    "{ id: string, prefab: string?, piece: string?, pivot: Vec3?, transform: Transform?, hidden: boolean?, group: string? }",
+    "A prefab group or a piece placed in the map; give one of `prefab` and `piece` (a piece has no pivot: its origin is placed).",
 )];
+
+/// A transform from a table that may leave out any of its fields.
+fn partial(given: Option<serde_json::Map<String, serde_json::Value>>) -> Result<Transform, String> {
+    let mut transform = serde_json::to_value(Transform::default()).map_err(|e| e.to_string())?;
+    for (key, value) in given.into_iter().flatten() {
+        transform[key] = value;
+    }
+    serde_json::from_value(transform).map_err(|e| format!("transform: {e}"))
+}
 
 /// An entity from a table that may leave out what has a usual value.
 fn entity(mut json: serde_json::Value) -> Result<Entity, String> {
@@ -246,11 +290,14 @@ fn entity(mut json: serde_json::Value) -> Result<Entity, String> {
 #[derive(Deserialize)]
 struct Place {
     id: String,
-    prefab: String,
+    #[serde(default)]
+    prefab: Option<String>,
+    #[serde(default)]
+    piece: Option<String>,
     #[serde(default)]
     pivot: Option<V3>,
     #[serde(default)]
-    transform: Option<Transform>,
+    transform: Option<serde_json::Map<String, serde_json::Value>>,
     #[serde(default)]
     hidden: bool,
     #[serde(default)]
@@ -416,14 +463,38 @@ pub(super) fn install<'scope, 'env>(
         "place",
         lua.create_function(move |lua, value: Value| {
             let p: Place = serde_json::from_value(read(lua, value)?).map_err(fail)?;
+            let (prefab, piece) = match (p.prefab, p.piece) {
+                (Some(prefab), None) => (prefab, false),
+                (None, Some(piece)) => (piece, true),
+                _ => return Err(fail("a placement names one prefab or one piece")),
+            };
             o.borrow_mut().placements.push(Placement {
                 id: p.id,
-                prefab: p.prefab,
+                prefab,
+                piece,
                 pivot: p.pivot,
-                transform: p.transform.unwrap_or_default(),
+                transform: partial(p.transform).map_err(fail)?,
                 hidden: p.hidden,
                 group: p.group,
             });
+            Ok(())
+        })?,
+    )?;
+    let o = out.clone();
+    sink.set(
+        "piece",
+        lua.create_function(move |lua, (name, members): (String, Value)| {
+            let members: Vec<serde_json::Value> =
+                serde_json::from_value(read(lua, members)?).map_err(fail)?;
+            let members = members
+                .into_iter()
+                .map(entity)
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(fail)?;
+            if members.is_empty() {
+                return Err(fail("a piece needs at least one entity"));
+            }
+            crate::instance::add_to_piece(&mut o.borrow_mut().pieces, &name, members);
             Ok(())
         })?,
     )?;

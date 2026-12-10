@@ -159,4 +159,31 @@ return {
 		local lanes = data("a-1").profile.lanes_forward
 		assert(lanes == 1, `lanes {lanes}`)
 	end,
+
+	removing_a_crossing_road_joins_roads_that_build_alike = function()
+		-- `c` has its own radius and spiral and runs the other way, but on
+		-- straight from `a`: joined, they build as they did apart.
+		local function cross(c)
+			t.clear()
+			t.shape({
+				road("a", { { -50, 0, 0 }, { 0, 0, 0 } }),
+				c,
+				road("b", { { 0, 0, -50 }, { 0, 0, 50 } }),
+			})
+			map.shape({ op = "road_remove", ids = { "b-1", "b-2" } })
+			return ids_of("road")
+		end
+		local left = cross({ op = "road", id = "c", radius = 80, spiral = 20, points = { { 50, 0, 0 }, { 0, 0, 0 } } })
+		assert(same(left, { "a-1" }), show(left))
+		assert(#ids_of("road_node") == 2, show(ids_of("road_node")))
+		sound(1)
+		-- A bend at the old intersection would round with `a`'s radius, not
+		-- `c`'s: they stay apart.
+		left = cross({ op = "road", id = "c", radius = 80, points = { { 0, 0, 0 }, { 50, 0, 30 } } })
+		assert(same(left, { "a-1", "c-1" }), show(left))
+		-- So do roads of other names, on signs and addresses.
+		left = cross({ op = "road", id = "c", name = "Mill Lane", points = { { 0, 0, 0 }, { 50, 0, 0 } } })
+		assert(same(left, { "a-1", "c-1" }), show(left))
+		sound(2)
+	end,
 }

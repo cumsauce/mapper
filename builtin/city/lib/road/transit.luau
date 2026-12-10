@@ -204,7 +204,6 @@ function M.draw(net, ctx, stops)
 			local id = `{owner.id}#{stop.kind}_stop{place.bit(stop.side)}-{string.match(stop.id, "%d+$")}`
 			placer:stand(owner, road.profile, "bus_stop", id, stop.shelter, facing)
 		end
-		placer.drawing:emit(`{owner.id}#stops`, owner.name, owner.group)
 	end
 end
 

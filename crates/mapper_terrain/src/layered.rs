@@ -62,6 +62,7 @@ struct Params {
     paths: [GpuPath; PATHS],
     seed: u32,
     feather: Vec2,
+    clear: f32,
     marks: [GpuMark; MARKS],
 }
 
@@ -139,6 +140,7 @@ impl LayeredSurface {
                 paths,
                 seed: recipe.seed,
                 feather: recipe.feather.into(),
+                clear: recipe.clear,
                 marks,
             },
             base: stack(slots.iter().map(|l| l.base).collect(), Kind::Color),
@@ -150,9 +152,9 @@ impl LayeredSurface {
 }
 
 impl LayeredSurface {
-    /// What the base material must use: a feathered surface blends.
+    /// What the base material must use: a feathered or clear surface blends.
     pub fn alpha_mode(&self) -> AlphaMode {
-        if self.params.feather.y > self.params.feather.x {
+        if self.params.feather.y > self.params.feather.x || self.params.clear > 0. {
             AlphaMode::Blend
         } else {
             AlphaMode::Opaque

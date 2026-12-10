@@ -65,8 +65,20 @@ they call for heavy loops is generic and lives in `src/geom/`.
 Everything is plain data in and out. Vectors are `[x, y, z]` / `[x, z]`
 arrays; the host copies, never aliases. A generator's function gets `ctx`:
 it reads the map with `ctx.entities(kind)` and `ctx.get(id)`, and adds what
-it makes through `ctx.out` (`entity`, `place`, `warn`, `stand_in`, `data`)
-and `draw.new()` meshes (`d:quad`, `d:wall`, `d:floor`, … then `d:emit`).
+it makes through `ctx.out` (`entity`, `place`, `piece`, `warn`, `stand_in`,
+`data`) and `draw.new()` meshes (`d:quad`, `d:wall`, `d:floor`, … then
+`d:emit`).
+
+**Pieces** are what a generator builds once and places many times: a lamp,
+a bench, a parked car. Draw it at the origin and call `d:piece(name)` (or
+`ctx.out.piece(name, entities)` for any entities, lights included), then
+`ctx.out.place { id = ..., piece = name, transform = ... }` for each one.
+Lowering places a copy as `id/member` entities, as for a prefab group, so the
+editor, views and collision see them as usual; export stores the piece once
+(see [export](mcp.md#levels-of-detail-collision-and-heights-in-a-game)). A
+piece's entities are added by ID, so building it again in another run (every
+entity's run builds the pieces it places, so a cached run is whole) changes
+nothing; build a different one under another name.
 Every function, with its Luau type, is in the
 [Luau reference](reference/luau.md#generators), generated from the source;
 [`types/generator.d.luau`](../types/generator.d.luau) is the same for

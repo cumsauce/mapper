@@ -11,10 +11,11 @@
 --   edit.on_axis(id, p)           the point on road `id`'s axis nearest plan p, {x, y, z}
 --   edit.join(node, opts)         joins the two roads at `node` into one; opts:
 --                                 force (keep the first's profile when they differ),
---                                 tidy (only when they match in every way; no errors)
+--                                 tidy (only when the joined road builds as the two
+--                                 did: see `alike`; no errors)
 --   edit.remove(ids)              removes roads and the ramps on them; returns
 --                                 the intersections they ended at
---   edit.tidy(nodes)              deletes unused intersections, joins matching pairs
+--   edit.tidy(nodes)              deletes unused intersections, joins alike pairs
 local net = require("ops/net")
 local presets = require("road/presets")
 local network = require("road/network")
@@ -150,13 +151,16 @@ function M.on_axis(id, p)
 end
 
 -- Whether two values match, an empty table matching a missing one (Luau
--- cannot tell [] from {}).
+-- cannot tell [] from {}) and numbers matching within rounding.
 local function same(a, b)
 	if type(a) == "table" and next(a) == nil then
 		a = nil
 	end
 	if type(b) == "table" and next(b) == nil then
 		b = nil
+	end
+	if type(a) == "number" and type(b) == "number" then
+		return math.abs(a - b) <= 1e-6 * math.max(1, math.abs(a), math.abs(b))
 	end
 	if type(a) ~= "table" or type(b) ~= "table" then
 		return a == b
@@ -192,8 +196,72 @@ local function reversed(list)
 	return out
 end
 
+-- A road's name, the default `Road` and no name read alike.
+local function named(e)
+	local n = e.name
+	if n == nil or n == "" or n == "Road" then
+		return nil
+	end
+	return n
+end
+
+-- The plan point of an intersection, or nil.
+local function node_plan(id)
+	local n = id and map.get(id)
+	if not n then
+		return nil
+	end
+	local t = n.transform.translation
+	return { t[1], t[3] }
+end
+
+-- Whether the joined road (ends `from` and `to`, points `via`, the old
+-- node's point at `via[mid]`) builds as the two did apart, so a tidy may
+-- join them without being asked. What builds the road must agree: the full
+-- profile (read the same way along the joined road), furniture, name (on
+-- signs and addresses; the default `Road` and none agree), group and
+-- whether it is hidden. Radius and spiral round only the via points: they
+-- must agree only when the second road has via points of its own or the
+-- joined road bends at the old node. IDs, `from`, `to` and `via` never
+-- count.
+local function alike(first, second, from, to, via, mid, flip)
+	local fk, sk = first.kind, second.kind
+	if not same(profile_of(first), profile_of(second, flip)) then
+		return false
+	end
+	if not same(fk.furniture, sk.furniture) then
+		return false
+	end
+	if named(first) ~= named(second) or first.group ~= second.group then
+		return false
+	end
+	if (first.hidden == true) ~= (second.hidden == true) then
+		return false
+	end
+	if same(fk.radius, sk.radius) and same(fk.spiral, sk.spiral) then
+		return true
+	end
+	if #(sk.via or {}) > 0 then
+		return false
+	end
+	-- The second road is straight: only a bend at the old node is rounded.
+	local before = if mid > 1 then { via[mid - 1][1], via[mid - 1][3] } else node_plan(from)
+	local after = if mid < #via then { via[mid + 1][1], via[mid + 1][3] } else node_plan(to)
+	if not before or not after then
+		return false
+	end
+	local here = { via[mid][1], via[mid][3] }
+	local d1, d2 = v.sub(here, before), v.sub(after, here)
+	local l1, l2 = v.length(d1), v.length(d2)
+	if l1 < 1e-6 or l2 < 1e-6 then
+		return false
+	end
+	-- Under half a degree off straight, and onward.
+	return v.dot(d1, d2) > 0 and math.abs(v.cross(d1, d2)) / (l1 * l2) < math.sin(math.rad(0.5))
+end
+
 -- Joins the two roads at `node`. Returns the surviving road's ID, or, with
--- opts.tidy, nil when they should stay apart.
+-- opts.tidy, nil when they should stay apart (see `alike`).
 function M.join(node, opts)
 	opts = opts or {}
 	local function refuse(text)
@@ -226,7 +294,7 @@ function M.join(node, opts)
 	local mid = { here[1], here[2], here[3] }
 	local first_via = net.copy(fk.via or {})
 	local second_via = net.copy(sk.via or {})
-	local from, to, via, flip
+	local from, to, via, flip, at
 	if a.at == "to" then
 		-- first.from .. node .. second's far end
 		flip = b.at == "to"
@@ -234,6 +302,7 @@ function M.join(node, opts)
 		to = if flip then sk.from else sk.to
 		via = first_via
 		via[#via + 1] = mid
+		at = #via
 		local rest = if flip then reversed(second_via) else second_via
 		for _, p in rest do
 			via[#via + 1] = p
@@ -245,6 +314,7 @@ function M.join(node, opts)
 		to = fk.to
 		via = if flip then reversed(second_via) else second_via
 		via[#via + 1] = mid
+		at = #via
 		for _, p in first_via do
 			via[#via + 1] = p
 		end
@@ -255,15 +325,8 @@ function M.join(node, opts)
 	if not same(profile_of(first), profile_of(second, flip)) and not opts.force then
 		return refuse(`\`{first.id}\` and \`{second.id}\` have different profiles; give force to keep the first's`)
 	end
-	if opts.tidy then
-		for _, field in { "radius", "spiral", "furniture" } do
-			if not same(fk[field], sk[field]) then
-				return nil
-			end
-		end
-		if first.name ~= second.name then
-			return nil
-		end
+	if opts.tidy and not alike(first, second, from, to, via, at, flip) then
+		return nil
 	end
 	if #via > 200 then
 		return refuse("the joined road would have more than 200 points")

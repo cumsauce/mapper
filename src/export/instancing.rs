@@ -17,9 +17,11 @@ use std::hash::{Hash, Hasher};
 const SAME_M: f32 = 1e-3;
 /// Normals of two copies agree to this much.
 const SAME_NORMAL: f32 = 2e-3;
-/// A piece is drawn as copies only with at least this many triangles; smaller
-/// ones cost less joined into their cell than as a node each.
-pub(super) const FEWEST_TRIANGLES: usize = 48;
+/// A piece is drawn as copies only with at least this many triangles; a
+/// smaller one (a lone box) costs less joined into its cell than as a node.
+/// Bevy draws copies of one mesh and material in one batch, so a small prop
+/// (a lamp, a bench, a car) is worth sharing.
+pub(super) const FEWEST_TRIANGLES: usize = 12;
 /// At most this many copy nodes in one export; the pieces that save the most
 /// triangles go first, the rest are joined into their cells.
 pub(super) const MOST_NODES: usize = 16_384;
@@ -582,9 +584,12 @@ mod tests {
         assert_eq!(drawn.copies.len(), 1);
         assert_eq!(drawn.copies[0].frames.len(), 200);
         let root = std::env::temp_dir();
-        let before = super::super::glb::encode_glb(&project, &drawn.all, &[], &root).unwrap();
-        let after =
-            super::super::glb::encode_glb(&project, drawn.meshes(), &drawn.copies, &root).unwrap();
+        let before = super::super::glb::encode_glb(&project, &drawn.all, &[], &root)
+            .unwrap()
+            .0;
+        let after = super::super::glb::encode_glb(&project, drawn.meshes(), &drawn.copies, &root)
+            .unwrap()
+            .0;
         let (bj, bb) = chunks(&before);
         let (aj, ab) = chunks(&after);
         // The kit itself and one shared copy, against 201.
@@ -595,7 +600,13 @@ mod tests {
             bb.len()
         );
         assert_eq!(aj["meshes"].as_array().unwrap().len(), 2);
-        assert_eq!(aj["nodes"].as_array().unwrap().len(), 201);
+        // Scene 0 draws the map: the kit and 200 copies. Then a scene for
+        // the kit's part and one for the piece, each at its own origin.
+        assert_eq!(aj["scenes"][0]["nodes"].as_array().unwrap().len(), 201);
+        assert_eq!(aj["scenes"].as_array().unwrap().len(), 3);
+        assert_eq!(aj["nodes"].as_array().unwrap().len(), 203);
+        let piece = &aj["nodes"][aj["scenes"][2]["nodes"][0].as_u64().unwrap() as usize];
+        assert!(piece["translation"].is_null() && piece["rotation"].is_null());
         assert_eq!(aj["accessors"].as_array().unwrap().len(), 8);
         let old = soup(&bj, &bb);
         let mut new = soup(&aj, &ab);
