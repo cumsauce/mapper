@@ -51,6 +51,21 @@ export type Atmosphere = {
 	--- Where the sun stands. Setting it aims the map's sun light.
 	sun: SunPath?,
 }
+--- A person's round badge: initials on a colour picked by `seed`, ringed
+--- in the accent when `on` (being followed, say).
+export type AvatarProps = {
+	--- Sent when the avatar is clicked; not a button if missing.
+	action: string?,
+	--- Shown upper-cased: one or two letters.
+	initials: string,
+	--- The person's name, shown on hover.
+	label: string?,
+	--- Ringed in the accent colour.
+	on: boolean?,
+	--- Picks the avatar's colour from a fixed palette of five (`seed % 5`),
+	--- so one person keeps one colour. A whole number.
+	seed: number?,
+}
 export type BrushOperation = "add" | "subtract"
 export type BrushShape = {
 	type: "box",
@@ -76,19 +91,25 @@ export type BrushShape = {
 }
 --- A button that sends its `action`. With `menu`, it opens its children
 --- (menu buttons, usually) below it instead, and a choice among them closes
---- the menu.
+--- the menu. The Mac key symbols ⌘ and ⇧ in its label and shortcut are
+--- drawn as icons.
 export type ButtonProps = {
 	action: string?,
+	--- A check mark at the right end when true: the selected entry of a
+	--- menu. None when false or missing.
+	checked: boolean?,
 	--- A kit icon name ([`crate::Icon::named`]); with no label, an icon button.
 	icon: string?,
 	label: string?,
 	menu: boolean?,
 	--- Drawn pressed: a mode or a panel that is open.
 	on: boolean?,
+	--- Faint key text at the right end ("⇧⌘E"), as a menu entry shows.
+	shortcut: string?,
 	variant: ButtonVariant?,
 }
 --- How a button reads.
-export type ButtonVariant = "button" | "primary" | "menu"
+export type ButtonVariant = "button" | "primary" | "menu" | "tab"
 --- A labelled choice among `options`, picked from a list under it.
 export type ChoiceProps = {
 	bind: string,
@@ -295,9 +316,19 @@ export type ItemProps = {
 	--- Faint text at the right end.
 	meta: string?,
 	selected: boolean?,
+	--- A row of a tree: without a fold arrow it keeps the arrow's 20 px
+	--- gutter even at depth 0, so rows line up with or without arrows.
+	--- (Rows with a fold, a depth or a guide are tree rows anyway.)
+	tree: boolean?,
 }
---- Plain text.
+--- Plain text, with an optional icon before it. The Mac key symbols ⌘ and
+--- ⇧ in it are drawn as icons (such a line does not wrap).
 export type LabelProps = {
+	--- A kit icon name ([`crate::Icon::named`]) or an image the host named
+	--- in [`crate::element::ImageIcons`], drawn before the text in its tone.
+	icon: string?,
+	--- The icon's size in px; 16 if missing.
+	icon_size: number?,
 	size: LabelSize?,
 	text: string,
 	tone: LabelTone?,
@@ -322,6 +353,9 @@ export type ListProps = {
 	drop: string?,
 	--- Shown when there are no rows.
 	empty: string?,
+	--- Drawn in a bordered box (default); false sets the rows straight in
+	--- the panel, with no border or background.
+	frame: boolean?,
 	--- The rows scroll past this height (px); none grows with them.
 	max_height: number?,
 	--- The action of the − button beside +; drawn disabled if missing.
@@ -464,6 +498,8 @@ export type World = {
 }
 
 declare ui: {
+	--- A person's round badge: initials on a colour picked by `seed`, ringed
+	avatar: (props: AvatarProps & Children) -> Element,
 	--- A button that sends its `action`. With `menu`, it opens its children
 	button: (props: ButtonProps & Children) -> Element,
 	--- A labelled choice among `options`, picked from a list under it.
@@ -478,7 +514,7 @@ declare ui: {
 	hint: (props: HintProps & Children) -> Element,
 	--- One selectable row of a list or tree. Set `key` for its identity.
 	item: (props: ItemProps & Children) -> Element,
-	--- Plain text.
+	--- Plain text, with an optional icon before it. The Mac key symbols ⌘ and
 	label: (props: LabelProps & Children) -> Element,
 	--- A bordered, scrolling box of rows (`item`s, its children), with an add
 	list: (props: ListProps & Children) -> Element,

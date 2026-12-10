@@ -24,6 +24,7 @@ local function branch(o, depth: number, out: { Element })
     drag = o.id,
     -- Dropped on a row, a row joins that row's group.
     drop = "group:" .. (o.group or ""),
+    tree = true,
   })
   if cuts and o.open then
     for _, cut in o.cuts do
@@ -46,6 +47,7 @@ return function(ctx: UiCtx): Made
       fold = g.open,
       fold_action = "editor:fold:g:" .. g.name,
       drop = "group:" .. g.name,
+      tree = true,
     })
     if g.open then
       for _, o in g.objects do
@@ -57,5 +59,5 @@ return function(ctx: UiCtx): Made
     branch(o, 0, rows)
   end
   -- The space around the rows ungroups.
-  return ui.list { empty = "No objects", drop = "group:", rows }
+  return ui.list { empty = "No objects", drop = "group:", frame = false, rows }
 end

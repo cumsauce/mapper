@@ -52,6 +52,11 @@ pub fn model(
                 "initials": initials(&p.name),
                 "agent": p.agent,
                 "following": view.follow.as_deref() == Some(p.id.as_str()),
+                // Picks the avatar's colour, the same for a person every time.
+                "seed": p
+                    .id
+                    .bytes()
+                    .fold(0_u32, |n, b| n.wrapping_mul(31).wrapping_add(u32::from(b))),
                 "action": format!("editor:follow:{}", p.id),
             })
         })
@@ -79,9 +84,22 @@ fn initials(name: &str) -> String {
         .to_uppercase()
 }
 
-/// One menu entry: `{ label, action, on }`; `on` marks a setting that is on.
+/// One menu entry: `{ label, action, on, shortcut }`; `on` marks a setting
+/// that is on.
 fn item(label: &str, action: &str, on: bool) -> Value {
     json!({ "label": label, "action": format!("editor:{action}"), "on": on })
+}
+
+/// A menu entry with its key: `mac` on macOS, `other` elsewhere.
+fn keyed(label: &str, action: &str, mac: &str, other: &str) -> Value {
+    let mut entry = item(label, action, false);
+    entry["shortcut"] = (if cfg!(target_os = "macos") {
+        mac
+    } else {
+        other
+    })
+    .into();
+    entry
 }
 
 /// The bar's menus, `{ label, items }` each, in order.
@@ -92,9 +110,9 @@ fn menus(view: &View) -> Value {
             .map(|(label, action)| json!({ "label": label, "action": action, "on": false }))
     };
     let file: Vec<Value> = [
-        item("Open…", "open", false),
-        item("Save", "save", false),
-        item("Export BSN…", "export", false),
+        keyed("Open…", "open", "⌘O", "Ctrl+O"),
+        keyed("Save", "save", "⌘S", "Ctrl+S"),
+        keyed("Export BSN…", "export", "⇧⌘E", "Ctrl+Shift+E"),
         item("Load entity definitions…", "load_definitions", false),
         item("New map…", "new_map", false),
     ]

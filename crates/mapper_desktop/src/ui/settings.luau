@@ -44,7 +44,9 @@ local function rows(s): { Element }
 end
 
 local function details(p): Children
-  local out: { Element } = { ui.label { text = string.upper(p.name), size = "small" } }
+  local out: { Element } = {
+    ui.label { text = string.upper(p.name), size = "small", icon = p.icon or "part", icon_size = 32 },
+  }
   if p.about ~= "" then
     table.insert(out, ui.label { text = p.about, tone = "fg" })
   end

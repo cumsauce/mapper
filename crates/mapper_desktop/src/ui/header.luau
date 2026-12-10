@@ -4,11 +4,15 @@
 -- they change. The bar keeps the two rows apart and lets the window be
 -- dragged by the space between them; the app icon is drawn by Rust.
 
--- A dropdown of the bar: its entries are menu buttons, lit when on.
+-- A dropdown of the bar: its entries are menu buttons, with their key and a
+-- check by the settings that are on.
 local function menu(m): Element
   local items = {}
   for _, item in m.items do
-    table.insert(items, ui.button { label = item.label, action = item.action, on = item.on, variant = "menu" })
+    table.insert(items, ui.button {
+      label = item.label, action = item.action, variant = "menu",
+      shortcut = item.shortcut, checked = item.on,
+    })
   end
   return ui.button { label = m.label, menu = true, items }
 end
@@ -29,13 +33,16 @@ local function left(h): Element
   return ui.row(row)
 end
 
--- An avatar per person (their initials; pressed to follow them), and a
--- button for the rest when there are more than fit.
+-- An avatar per person (their initials in their colour; pressed to follow
+-- them), and a button for the rest when there are more than fit.
 local function people(h): Element
   local row: { Element } = {}
   if h.presence then
     for _, p in h.participants do
-      table.insert(row, ui.button { label = p.initials, action = p.action, on = p.following })
+      table.insert(row, ui.avatar {
+        initials = p.initials, seed = p.seed, action = p.action, on = p.following,
+        label = "Follow " .. p.name,
+      })
     end
     if h.more > 0 then
       table.insert(row, ui.button {

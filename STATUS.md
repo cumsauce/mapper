@@ -85,10 +85,11 @@ window (`SidebarKey` is only tab, plugins and an epoch bumped when trees come
 or go). Measured on hilly-city, selecting from the outline: about 9 ms
 release (was a full rebuild of 60-75 ms in debug; probe
 `time_selecting_from_the_outline_on_hilly_city`). Checked by unit tests
-(slopkit 34, desktop 37), `luau-lsp`; not yet seen in a window. Lost against
-the Rust versions: menu shortcuts and check marks, avatar colours, key
-symbols drawn as icons in the status line, the 32 px plugin icon beside a
-selected plugin's name; dialog pages sit in a left column.
+(slopkit 34, desktop 37), `luau-lsp`; not yet seen in a window. Brought back
+in slopkit: key symbols drawn as icons in any text, menu entries with
+`shortcut` and `checked`, `avatar` (colour from a seed), the `tab` button
+variant, `label` icons, `list` without a frame and `item` rows lined up as
+a tree.
 
 Workspace split: the `mapper` binary is `crates/mapper_app`, the editor
 window `crates/mapper_desktop` (with the bridge), and collaboration

@@ -14,6 +14,7 @@ Definitions for editors: [`types/ui.d.luau`](../../types/ui.d.luau).
 
 | Name | Type | |
 | --- | --- | --- |
+| `ui.avatar` | `(props: AvatarProps & Children) -> Element` | A person's round badge: initials on a colour picked by `seed`, ringed |
 | `ui.button` | `(props: ButtonProps & Children) -> Element` | A button that sends its `action`. With `menu`, it opens its children |
 | `ui.choice` | `(props: ChoiceProps & Children) -> Element` | A labelled choice among `options`, picked from a list under it. |
 | `ui.color` | `(props: ColorProps & Children) -> Element` | A labelled colour: a swatch that opens red, green and blue sliders. |
@@ -21,7 +22,7 @@ Definitions for editors: [`types/ui.d.luau`](../../types/ui.d.luau).
 | `ui.divider` | `(props: DividerProps & Children) -> Element` | A horizontal rule between groups. |
 | `ui.hint` | `(props: HintProps & Children) -> Element` | A short instruction in a bubble, as a mode's tools show. |
 | `ui.item` | `(props: ItemProps & Children) -> Element` | One selectable row of a list or tree. Set `key` for its identity. |
-| `ui.label` | `(props: LabelProps & Children) -> Element` | Plain text. |
+| `ui.label` | `(props: LabelProps & Children) -> Element` | Plain text, with an optional icon before it. The Mac key symbols ⌘ and |
 | `ui.list` | `(props: ListProps & Children) -> Element` | A bordered, scrolling box of rows (`item`s, its children), with an add |
 | `ui.note` | `(props: NoteProps & Children) -> Element` | A muted line of explanation. |
 | `ui.number` | `(props: NumberProps & Children) -> Element` | A labelled number box; edits send numbers to `bind`. |
@@ -78,6 +79,7 @@ Definitions for editors: [`types/ui.d.luau`](../../types/ui.d.luau).
 | `UiScript` | `{ toolbar: ((ctx: UiCtx) -> Made)?, inspector: ((entity: Entity, ctx: UiCtx) -> Made)?, world: ((ctx: UiCtx) -> Made)?, assets: ((ctx: UiCtx) -> Made)?, menus: { file: ((ctx: UiCtx) -> Made)?, view: ((ctx: UiCtx) -> Made)? }?, modes: {{ id: string, name: string }}? }` | What a `ui` script returns: a function per place. Annotate it (`local places: UiScript = {...}`) to have it checked. |
 | `Entity` | from the JSON schema |  See `describe_op`. |
 | `World` | from the JSON schema | Map-wide settings. Colors are sRGB in 0..=1. See `describe_op`. |
+| `AvatarProps` | from the JSON schema | A person's round badge: initials on a colour picked by `seed`, ringed See `describe_op`. |
 | `ButtonProps` | from the JSON schema | A button that sends its `action`. With `menu`, it opens its children See `describe_op`. |
 | `ChoiceProps` | from the JSON schema | A labelled choice among `options`, picked from a list under it. See `describe_op`. |
 | `ColorProps` | from the JSON schema | A labelled colour: a swatch that opens red, green and blue sliders. See `describe_op`. |
@@ -85,7 +87,7 @@ Definitions for editors: [`types/ui.d.luau`](../../types/ui.d.luau).
 | `DividerProps` | from the JSON schema | A horizontal rule between groups. See `describe_op`. |
 | `HintProps` | from the JSON schema | A short instruction in a bubble, as a mode's tools show. See `describe_op`. |
 | `ItemProps` | from the JSON schema | One selectable row of a list or tree. Set `key` for its identity. See `describe_op`. |
-| `LabelProps` | from the JSON schema | Plain text. See `describe_op`. |
+| `LabelProps` | from the JSON schema | Plain text, with an optional icon before it. The Mac key symbols ⌘ and See `describe_op`. |
 | `ListProps` | from the JSON schema | A bordered, scrolling box of rows (`item`s, its children), with an add See `describe_op`. |
 | `NoteProps` | from the JSON schema | A muted line of explanation. See `describe_op`. |
 | `NumberProps` | from the JSON schema | A labelled number box; edits send numbers to `bind`. See `describe_op`. |
@@ -104,17 +106,31 @@ Definitions for editors: [`types/ui.d.luau`](../../types/ui.d.luau).
 
 Each `ui.<kind>{...}` takes these fields; its list part is its children.
 
+### `avatar`
+
+A person's round badge: initials on a colour picked by `seed`, ringed in the accent when `on` (being followed, say).
+
+| Field | Type | |
+| --- | --- | --- |
+| `action`? | `string?` | Sent when the avatar is clicked; not a button if missing. |
+| `initials` | `string` | Shown upper-cased: one or two letters. |
+| `label`? | `string?` | The person's name, shown on hover. |
+| `on`? | `boolean` | Ringed in the accent colour. |
+| `seed`? | `number` | Picks the avatar's colour from a fixed palette of five (`seed % 5`), so one person keeps one colour. A whole number. |
+
 ### `button`
 
-A button that sends its `action`. With `menu`, it opens its children (menu buttons, usually) below it instead, and a choice among them closes the menu.
+A button that sends its `action`. With `menu`, it opens its children (menu buttons, usually) below it instead, and a choice among them closes the menu. The Mac key symbols ⌘ and ⇧ in its label and shortcut are drawn as icons.
 
 | Field | Type | |
 | --- | --- | --- |
 | `action`? | `string` |  |
+| `checked`? | `boolean?` | A check mark at the right end when true: the selected entry of a menu. None when false or missing. |
 | `icon`? | `string?` | A kit icon name ([`crate::Icon::named`]); with no label, an icon button. |
 | `label`? | `string` |  |
 | `menu`? | `boolean` |  |
 | `on`? | `boolean` | Drawn pressed: a mode or a panel that is open. |
+| `shortcut`? | `string?` | Faint key text at the right end ("⇧⌘E"), as a menu entry shows. |
 | `variant`? | `ButtonVariant` |  |
 
 ### `choice`
@@ -189,13 +205,16 @@ One selectable row of a list or tree. Set `key` for its identity.
 | `label` | `string` |  |
 | `meta`? | `string?` | Faint text at the right end. |
 | `selected`? | `boolean` |  |
+| `tree`? | `boolean` | A row of a tree: without a fold arrow it keeps the arrow's 20 px gutter even at depth 0, so rows line up with or without arrows. (Rows with a fold, a depth or a guide are tree rows anyway.) |
 
 ### `label`
 
-Plain text.
+Plain text, with an optional icon before it. The Mac key symbols ⌘ and ⇧ in it are drawn as icons (such a line does not wrap).
 
 | Field | Type | |
 | --- | --- | --- |
+| `icon`? | `string?` | A kit icon name ([`crate::Icon::named`]) or an image the host named in [`crate::element::ImageIcons`], drawn before the text in its tone. |
+| `icon_size`? | `number?` | The icon's size in px; 16 if missing. |
 | `size`? | `LabelSize` |  |
 | `text` | `string` |  |
 | `tone`? | `LabelTone` |  |
@@ -210,6 +229,7 @@ A bordered, scrolling box of rows (`item`s, its children), with an add and a rem
 | `add`? | `string?` | The action of the + button in a bar under the rows; no bar if missing. |
 | `drop`? | `string?` | Rows dragged onto the space around the rows drop here: this names the target in the `Drop` event. |
 | `empty`? | `string?` | Shown when there are no rows. |
+| `frame`? | `boolean` | Drawn in a bordered box (default); false sets the rows straight in the panel, with no border or background. |
 | `max_height`? | `number?` | The rows scroll past this height (px); none grows with them. |
 | `remove`? | `string?` | The action of the − button beside +; drawn disabled if missing. |
 

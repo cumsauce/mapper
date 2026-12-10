@@ -2,7 +2,7 @@
 //! what a row dropped on a group does.
 
 use super::*;
-use slopkit::element::{Element, ElementRoot, props};
+use slopkit::element::{ButtonVariant, Element, ElementRoot, props};
 
 /// What the sidebar holds: it is made anew only when this changes. What
 /// its panels show (objects, selection, folds, searches, settings) is
@@ -88,6 +88,7 @@ fn tabs(view: &View) -> Element {
             label: label.into(),
             action: format!("editor:tab:{name}"),
             on: view.tab == which,
+            variant: ButtonVariant::Tab,
             ..default()
         })
     };
