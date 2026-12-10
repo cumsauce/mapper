@@ -1,0 +1,6 @@
+{
+  "name": "courtyard",
+  "plugins": [
+    "houses"
+  ]
+}
