@@ -9,6 +9,7 @@
 --   require("lot/plaza").layout(F, ring)    F: the helpers lib/ops/fill passes
 local v = require("vec")
 local plan = require("lot/plan")
+local spacing = require("lot/spacing")
 
 local M = {}
 
@@ -97,8 +98,9 @@ function M.layout(F, ring)
 		return true
 	end
 	local items = {}
+	local room = spacing.new()
 	local function put(kind, p, facing, size)
-		if #items < MOST then
+		if #items < MOST and room.keep(kind, p, size) then
 			items[#items + 1] = { kind = kind, at = p, facing = plan.degrees(facing), size = size }
 		end
 	end

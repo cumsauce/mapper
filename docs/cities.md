@@ -283,6 +283,14 @@ Put a `building` with a `footprint` of local `[x, z]` corners.
 `facade` sets floors and heights, window bays, shopfront, parapet and materials;
 `window_prefab` places a group in every upper window.
 
+Buildings that stand against each other (walls within 0.3 m) share those
+walls: no windows, doors, balconies, pilasters or cornice along the stretch
+a neighbour covers, cornices stop square short of it, a front against a
+neighbour moves to the longest free wall, and parapets are 0.2 m thick so
+none lies on a taller neighbour's wall. Of two footprints that overlap a
+little, the later ID gives way. A building reads its neighbours with
+`ctx.near`, so it rebuilds when one near it changes.
+
 ### Shapes and your own pieces
 
 `facade.slots` places your own groups at `door`, `ground_bay`, `balcony`,
@@ -530,7 +538,9 @@ A `ground` takes:
   degrees from +Z toward +X. `railing` and `quay` run from `at` to `to`
   with the water on their right; `size` is a fountain's radius, a
   monument's scale (3 ordinary) or a quay's drop. `props` with the kind as
-  key replaces a built-in stand-in with a prefab or asset.
+  key replaces a built-in stand-in with a prefab or asset. The plaza and
+  waterfront fills keep their items apart (`lib/lot/spacing`: a lamp never
+  stands in a tree's canopy); items you write are drawn where you put them.
 - `drape` (default false), `lift` (meters over the terrain, default 0.1) and
   `ease` (meters over which it meets the outline heights at its edge,
   default 3; 0 follows the terrain to the edge). A draped ground is cut at a

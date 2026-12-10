@@ -11,13 +11,13 @@ M.LEAST = 3
 -- Candidates {edge (0-based), n (bay), inside (world plan point just inside
 -- the doorway), wall (where the doorway's middle meets the wall)} for the
 -- ring (wound with positive area) whose `front` edge has the main door.
-function M.candidates(ring, front, facade)
+function M.candidates(ring, front, facade, shared)
 	local n = #ring
 	local fa, fb = ring[front + 1], ring[(front + 1) % n + 1]
 	local street = v.scale(v.right(v.unit(v.sub(fb, fa))), -1)
 	local walls = {}
 	for i = 0, n - 1 do
-		if i ~= front then
+		if i ~= front and not (shared and shared[i]) then
 			local a, b = ring[i + 1], ring[(i + 1) % n + 1]
 			local width = geo.length(a, b)
 			local along = v.unit(v.sub(b, a))

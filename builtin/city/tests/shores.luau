@@ -322,4 +322,23 @@ return {
 			end
 		end
 	end,
+
+	-- A jetty is solid in a game: a body walks its deck from the shore end to
+	-- the far one.
+	a_jetty_can_be_walked_end_to_end = function()
+		places.block(50)
+		places.water("pond", places.circle(22))
+		places.fill("waterfront", { shore = "beach", jetties = 15, marina = true })
+		local j = map.list("jetty")[1]
+		assert(j, "no jetty")
+		local p1, p2 = j.kind.points[1], j.kind.points[#j.kind.points]
+		local long = math.sqrt((p2[1] - p1[1]) ^ 2 + (p2[2] - p1[2]) ^ 2)
+		-- A meter in from each end, so the body stands on the deck.
+		local function on(f)
+			local x, z = p1[1] + (p2[1] - p1[1]) * f, p1[2] + (p2[2] - p1[2]) * f
+			return geo.transform({ x, (j.kind.deck or 0.6) + 0.05, z }, j.transform)
+		end
+		local r = map.route({ from = on(1 / long), to = on(1 - 1 / long), cell = 0.2 })
+		assert(r.reachable, r.message)
+	end,
 }

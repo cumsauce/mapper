@@ -30,6 +30,7 @@
 --          along it where the land ends, and whether the water reaches in
 local v = require("vec")
 local plan = require("lot/plan")
+local spacing = require("lot/spacing")
 local shore = require("lot/shore")
 local net = require("ops/net")
 local landing = require("lot/landing")
@@ -371,7 +372,11 @@ local function round_water(F, ring, water, waters, level, promenade)
 		end
 		return best
 	end
+	local room = spacing.new()
 	local function put(kind, p, facing)
+		if not room.keep(kind, p) then
+			return
+		end
 		for _, g in grounds do
 			if #g.items < 400 and holds(g, p) then
 				g.items[#g.items + 1] = { kind = kind, at = p, facing = plan.degrees(facing) }

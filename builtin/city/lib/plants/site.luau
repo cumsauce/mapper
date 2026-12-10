@@ -65,6 +65,11 @@ end
 
 function M.new(ctx, bounds, avoid, reach)
 	local grid = {}
+	-- Only what stands round the planting is read (ctx.near), so a change
+	-- far off leaves its cached build alone.
+	local function near(kind, grow)
+		return ctx.near(kind, { bounds[1] - grow, bounds[2] - grow, bounds[3] + grow, bounds[4] + grow })
+	end
 	local function file(o)
 		o.box = o.box or box_of(o.points)
 		local b = o.box
@@ -92,11 +97,16 @@ function M.new(ctx, bounds, avoid, reach)
 
 	if avoid.roads then
 		local nodes = {}
-		for _, n in ctx.entities("road_node") do
-			if not n.hidden then
-				local t = n.transform.translation
-				nodes[n.id] = { p = { t[1], t[3] }, entity = n }
+		-- A road holds only its nodes' IDs and bends, so roads are all read
+		-- and their nodes looked up one by one.
+		local function node(id)
+			if nodes[id] == nil then
+				local n = ctx.get(id)
+				nodes[id] = if n and not n.hidden
+					then { p = { n.transform.translation[1], n.transform.translation[3] }, entity = n }
+					else false
 			end
+			return nodes[id] or nil
 		end
 		for _, e in ctx.entities("road") do
 			local k = e.kind
@@ -104,7 +114,7 @@ function M.new(ctx, bounds, avoid, reach)
 				continue
 			end
 			local points = {}
-			local a, b = nodes[k.from or ""], nodes[k.to or ""]
+			local a, b = node(k.from or ""), node(k.to or "")
 			if a then
 				points[#points + 1] = a.p
 			end
@@ -136,15 +146,16 @@ function M.new(ctx, bounds, avoid, reach)
 			segments(line, half)
 		end
 		-- A turnaround's bulb: its radius to the curb, and a sidewalk.
-		for _, n in nodes do
-			if n.entity.kind.control == "turnaround" then
-				local r = (n.entity.kind.bulb_radius or 10) + 3
-				file({ kind = "segment", points = { n.p, n.p }, half = r })
+		for _, n in near("road_node", reach + 40) do
+			if not n.hidden and n.kind.control == "turnaround" then
+				local at = { n.transform.translation[1], n.transform.translation[3] }
+				local r = (n.kind.bulb_radius or 10) + 3
+				file({ kind = "segment", points = { at, at }, half = r })
 			end
 		end
 	end
 	if avoid.buildings then
-		for _, e in ctx.entities("building") do
+		for _, e in near("building", reach) do
 			if not e.hidden and e.kind.footprint then
 				local ring = {}
 				for i, p in e.kind.footprint do
@@ -155,7 +166,7 @@ function M.new(ctx, bounds, avoid, reach)
 		end
 	end
 	local grounds = {}
-	for _, e in ctx.entities("ground") do
+	for _, e in near("ground", reach + 1) do
 		if e.hidden then
 			continue
 		end

@@ -6,6 +6,19 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
 
 ## Current checkpoint
 
+- Neighbours and spacing (Dec 10, 2026): building walls a neighbour stands
+  against (within 0.3 m) are blind stretch by stretch, cornices run only on
+  free spans, a front against a neighbour moves to a free wall, and of two
+  slightly overlapping footprints the later ID gives way. Plaza and
+  waterfront fills keep items apart (`lib/lot/spacing`). Plantings read only
+  what is near them (`ctx.near`), so far edits leave them cached. Evidence:
+  `tests/party_walls.luau`, `tests/spacing.luau`, three more
+  `tests/coincident.luau` cases, and a 36-block, 381-building city with no
+  `coincident_faces` (it had 14). Its full build takes about 11 s, a cached
+  one 0.7 s, and one building's change rebuilds in 0.5 s; the overlap check
+  takes about 2.4 s of an audit. A jetty is walkable end to end
+  (`shores/a_jetty_can_be_walked_end_to_end`). A separate grade native was
+  not needed: `terrain.under` with drop 0 sets a terrain to a sloped polygon.
 - No z-fighting (Dec 10, 2026): `audit_map` warns `coincident_faces` (faces
   facing the same way within 2 mm of one plane that overlap;
   `src/diagnostics/coincident.rs`, also `generated.coincident()` for plugin

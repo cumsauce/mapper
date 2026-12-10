@@ -17,8 +17,11 @@ local OUT = 0.12
 local THRESHOLD = 0.03
 -- How thick a parapet is.
 local PARAPET = 0.2
--- How near another building's outline a corner is to touch it.
-local TOUCH = 0.02
+-- How near another building's outline a wall is to stand against it: two
+-- cornices' overhangs and a little, so trims in a narrow gap never meet.
+local TOUCH = 0.3
+-- Meters between the points a wall is checked against neighbours at.
+local STEP = 0.25
 -- A window with a light on.
 local LIT = "glow:#ffd48a"
 -- Glass that is looked through from inside.
@@ -57,6 +60,45 @@ function M.neighbours(ctx, e)
 	return M.footprints(
 		ctx.near("building", { mine.lo[1] - pad, mine.lo[2] - pad, mine.hi[1] + pad, mine.hi[2] + pad })
 	)
+end
+
+-- `ring` less where it overlaps the footprint of a neighbour in `others`
+-- with an earlier ID, so of two lots that overlap a little (a lot splitter's
+-- rounding) exactly one gives way and no floor, roof or wall is drawn twice.
+-- A ring that would lose more than a tenth, or split, is kept as it is.
+function M.yield(ring, id, others)
+	local lo, hi = { math.huge, math.huge }, { -math.huge, -math.huge }
+	for _, p in ring do
+		lo = { math.min(lo[1], p[1]), math.min(lo[2], p[2]) }
+		hi = { math.max(hi[1], p[1]), math.max(hi[2], p[2]) }
+	end
+	local cut = {}
+	for _, o in others or {} do
+		if o.id < id and o.lo[1] < hi[1] and o.hi[1] > lo[1] and o.lo[2] < hi[2] and o.hi[2] > lo[2] then
+			cut[#cut + 1] = o.ring
+		end
+	end
+	if #cut == 0 then
+		return ring
+	end
+	local left = geo.boolean({ ring }, cut, "difference")
+	local whole = geo.area(ring)
+	if #left ~= 1 then
+		return ring
+	end
+	local kept = left[1]
+	if geo.area(kept) < 0 then
+		local flipped = {}
+		for i = #kept, 1, -1 do
+			flipped[#flipped + 1] = kept[i]
+		end
+		kept = flipped
+	end
+	local area = geo.area(kept)
+	if area < whole * 0.9 or whole - area < 1e-4 then
+		return ring
+	end
+	return kept
 end
 
 -- Whether `p` lies on the outline of a footprint in `others` but `id`'s:
@@ -120,6 +162,7 @@ function M.build(ctx, e, col, others)
 		end
 		ring = flipped
 	end
+	ring = M.yield(ring, e.id, others)
 	if type(kind.garage) == "table" then
 		garage.build(ctx, e, facade, kind.garage, ring, col)
 		return
@@ -134,7 +177,22 @@ function M.build(ctx, e, col, others)
 	local tiers = outline.tiers(ctx, e, facade, ring)
 	local d = draw.new()
 	-- The longest wall gets the door.
+	-- Walls a neighbour stands against (0-based edges) are blind: no
+	-- windows or doors. A front against one moves to the longest free wall.
+	local shared = {}
+	for i = 0, #ring - 1 do
+		shared[i] = touches(others, e.id, v.scale(v.add(ring[i + 1], ring[(i + 1) % #ring + 1]), 0.5))
+	end
 	local front = outline.front(ring)
+	if shared[front] then
+		local longest = -1
+		for i = 0, #ring - 1 do
+			local l = geo.length(ring[i + 1], ring[(i + 1) % #ring + 1])
+			if not shared[i] and l > longest then
+				front, longest = i, l
+			end
+		end
+	end
 	local frame = nil
 	if inside then
 		frame = plan_lib.frame(ring, front, tiers, facade.floors)
@@ -169,7 +227,7 @@ function M.build(ctx, e, col, others)
 	local service = nil
 	local want = kind.service_door
 	if want == true or (want == nil and frame ~= nil) then
-		local found = service_lib.candidates(ring, front, facade)
+		local found = service_lib.candidates(ring, front, facade, shared)
 		if frame and #found > 0 then
 			local door_u = plan_lib.entrance(ring, front, facade) + frame.shift
 			local points = {}
@@ -221,6 +279,34 @@ function M.build(ctx, e, col, others)
 				return { a1 + l1 * s + o1 * back, a2 + l2 * s + o2 * back }
 			end
 			local toward = { outward[1], 0, outward[2] }
+			-- Where along the wall a neighbour stands against it: blind there,
+			-- with no cornice or pilaster. `free` are the spans that are not.
+			local function against(at)
+				return touches(others, e.id, point(at, 0))
+			end
+			local free = {}
+			do
+				local count = math.max(1, math.ceil(width / STEP))
+				local start = nil
+				for k = 0, count do
+					local at = width * k / count
+					if not against(at) then
+						start = start or at
+					elseif start then
+						-- Ends at the last free point: more than TOUCH from the
+						-- neighbour, so a square end there stays clear of it.
+						local stop = width * (k - 1) / count
+						if stop - start > 0.2 then
+							free[#free + 1] = { start, stop }
+						end
+						start = nil
+					end
+				end
+				if start and width - start > 0.2 then
+					free[#free + 1] = { start, width }
+				end
+			end
+			local party = #free == 0
 			local bays = math.max(1, math.floor(width / facade.bay))
 			local bay = width / bays
 			for floor = from, to - 1 do
@@ -242,6 +328,7 @@ function M.build(ctx, e, col, others)
 				for n = 0, bays - 1 do
 					local left = n * bay
 					local middle = left + bay / 2
+					local party = against(middle)
 					local tag = string.format("%d-%d-%d-%d", t, edge, floor, n)
 					local main = floor == 0 and edge == front and n == math.floor(bays / 2)
 					local back_door = floor == 0
@@ -276,11 +363,11 @@ function M.build(ctx, e, col, others)
 							back_entrance = found
 						end
 					end
-					if floor == 0 and not door and wants("ground_bay", floor, n) then
+					if floor == 0 and not door and not party and wants("ground_bay", floor, n) then
 						put("ground_bay", e.id .. "#g" .. tag, v.at(point(middle, 0), low), outward)
 					end
 					local o = nil
-					if w > 0.2 and h > 0.2 then
+					if w > 0.2 and h > 0.2 and not (party and not door) then
 						o = { from = middle - w / 2, to = middle + w / 2, bottom = low + sill, top = low + sill + h }
 					end
 					local function panel(pfrom, pto, bottom, ptop)
@@ -340,7 +427,7 @@ function M.build(ctx, e, col, others)
 						d:quad(facade.awning, p, { 0, 1, 0 })
 						d:quad(facade.awning, p, { 0, -1, 0 })
 					end
-					if floor > 0 and wants("balcony", floor, n) then
+					if floor > 0 and not party and wants("balcony", floor, n) then
 						put("balcony", e.id .. "#b" .. tag, v.at(point(middle, 0), o.bottom), outward)
 					end
 					-- A hollow building's panes sit mid-wall, and its doorway is open.
@@ -371,7 +458,7 @@ function M.build(ctx, e, col, others)
 					end
 				end
 			end
-			if facade.pilasters > 0 then
+			if facade.pilasters > 0 and not party and #free == 1 and free[1][1] == 0 and free[1][2] == width then
 				local half = math.min(facade.pilasters / 2, width / 2)
 				-- The ground floor keeps its own front.
 				local foot, head = level(math.max(from, 1)), top - TRIM
@@ -396,44 +483,47 @@ function M.build(ctx, e, col, others)
 			-- A cornice over the ground floor and one under each parapet;
 			-- none along a wall a neighbour stands against, where it would
 			-- run into the neighbour or lie on its roof.
-			local party = touches(others, e.id, point(width / 2, 0))
 			local ys = {}
-			if from == 0 and to > 1 and not party then
+			if from == 0 and to > 1 then
 				ys[#ys + 1] = level(1)
 			end
-			if not party then
-				ys[#ys + 1] = top
-			end
+			ys[#ys + 1] = top
 			for c = 0, #ys - 1 do
 				local y = ys[c + 1]
 				local low, high = y - TRIM, y
-				-- Past a free corner the trim runs on to meet the next wall's
-				-- (mitred); at a corner a neighbour's wall carries on from, it
-				-- stops square, so neighbours' trims meet and never overlap.
-				local free_a = not touching[edge + 1]
-				local free_b = not touching[(edge + 1) % #tring + 1]
-				local outer_a = point(if free_a then -OUT else 0, -OUT)
-				local outer_b = point(if free_b then width + OUT else width, -OUT)
-				d:wall(facade.trim, outer_a, outer_b, low, high, outward)
-				if not free_a then
-					d:wall(facade.trim, outer_a, a, low, high, v.scale(along, -1))
-				end
-				if not free_b then
-					d:wall(facade.trim, b, outer_b, low, high, along)
-				end
-				for _, s in ipairs({ { high, 1 }, { low, -1 } }) do
-					local hgt = s[1]
-					d:quad(facade.trim, {
-						v.at(a, hgt),
-						v.at(b, hgt),
-						v.at(outer_b, hgt),
-						v.at(outer_a, hgt),
-					}, { 0, s[2], 0 })
+				for _, span in free do
+					-- Past a free corner the trim runs on to meet the next
+					-- wall's (mitred); where a neighbour is near it stops
+					-- square, so neighbours' trims never overlap.
+					local s0, s1 = span[1], span[2]
+					local free_a = s0 == 0 and not touching[edge + 1]
+					local free_b = s1 == width and not touching[(edge + 1) % #tring + 1]
+					local in_a, in_b = point(s0, 0), point(s1, 0)
+					local outer_a = point(if free_a then -OUT else s0, -OUT)
+					local outer_b = point(if free_b then width + OUT else s1, -OUT)
+					d:wall(facade.trim, outer_a, outer_b, low, high, outward)
+					if not free_a then
+						d:wall(facade.trim, outer_a, in_a, low, high, v.scale(along, -1))
+					end
+					if not free_b then
+						d:wall(facade.trim, in_b, outer_b, low, high, along)
+					end
+					for _, side in ipairs({ { high, 1 }, { low, -1 } }) do
+						local hgt = side[1]
+						d:quad(facade.trim, {
+							v.at(in_a, hgt),
+							v.at(in_b, hgt),
+							v.at(outer_b, hgt),
+							v.at(outer_a, hgt),
+						}, { 0, side[2], 0 })
+					end
 				end
 				for n = 0, bays - 1 do
-					local id = string.format("%s#c%d-%d-%d-%d", e.id, t, edge, c, n)
 					local middle = (n + 0.5) * bay
-					put("cornice", id, v.at(point(middle, -OUT), low), outward)
+					if not against(middle) then
+						local id = string.format("%s#c%d-%d-%d-%d", e.id, t, edge, c, n)
+						put("cornice", id, v.at(point(middle, -OUT), low), outward)
+					end
 				end
 			end
 			local pitched_top = top_tier and facade.roof_shape ~= "flat"
@@ -534,13 +624,13 @@ function M.build(ctx, e, col, others)
 	}
 	d:weather(e.id, facade.weather, 0, CLEAN)
 	d:emit(e.id, e.name, e.group, "near")
-	M.far(e, facade, tiers, level, roof, CLEAN)
+	M.far(e, facade, tiers, level, roof, CLEAN, others)
 end
 
 -- The far level export draws from the kind's `far.from_m` instead of the
 -- rest: each tier's walls in their floors' colors, a strip of glass along
 -- each floor, and the roof; nothing inside.
-function M.far(e, facade, tiers, level, roof, clean)
+function M.far(e, facade, tiers, level, roof, clean, others)
 	local d = draw.new()
 	local crown = tiers[#tiers].ring
 	for t, tier in ipairs(tiers) do
@@ -588,7 +678,11 @@ function M.far(e, facade, tiers, level, roof, clean)
 							local lit = (geo.seed(e.id .. "/" .. tag) % 1000) / 1000 < facade.lit
 							local middle = (n + 0.5) * bay
 							local pane = lit and LIT or facade.glass
-							d:wall(pane, proud(middle - wide / 2), proud(middle + wide / 2), low + sill, low + sill + tall, outward)
+							-- None where a neighbour stands against the wall.
+							local blind = touches(others, e.id, v.add(a, v.scale(along, middle)))
+							if not blind then
+								d:wall(pane, proud(middle - wide / 2), proud(middle + wide / 2), low + sill, low + sill + tall, outward)
+							end
 						end
 					end
 				end

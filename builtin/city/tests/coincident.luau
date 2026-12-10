@@ -36,6 +36,27 @@ return {
 		none("a low and a tall building")
 	end,
 
+	-- Cornices overhang 0.12 m: in a narrow gap they stop short.
+	buildings_a_hand_apart_do_not_z_fight = function()
+		building("a", { { 0, 0 }, { 10, 0 }, { 10, 8 }, { 0, 8 } })
+		building("b", { { 10.1, 0 }, { 20, 0 }, { 20, 8 }, { 10.1, 8 } })
+		none("two buildings 10 cm apart")
+	end,
+
+	-- The deep one's side wall is shared only part way.
+	a_shallow_building_beside_a_deep_one_does_not_z_fight = function()
+		building("a", { { 0, 0 }, { 10, 0 }, { 10, 8 }, { 0, 8 } }, { floors = 4 })
+		building("b", { { 10, 0 }, { 20, 0 }, { 20, 16 }, { 10, 16 } }, { floors = 4 })
+		none("a shallow and a deep building")
+	end,
+
+	-- Lots a lot splitter left overlapping by 2 cm: one gives way.
+	overlapping_footprints_do_not_z_fight = function()
+		building("a", { { 0, 0 }, { 10, 0 }, { 10, 8.02 }, { 0, 8.02 } })
+		building("b", { { 0, 8 }, { 10, 8 }, { 10, 16 }, { 0, 16 } })
+		none("footprints overlapping by 2 cm")
+	end,
+
 	-- Each district's block, its roads and lamps.
 	a_downtown_block_does_not_z_fight = function()
 		places.block(50)

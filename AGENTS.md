@@ -70,6 +70,9 @@ meters, Y up, and ground at y = 0.
   Preview them with the `design` configuration in `.claude/launch.json`.
 - Keep this file a short briefing: `tests/agents_md.rs` caps it at 6 KB;
   move reference prose into `docs/`.
+- A change with no Rust in it (plugin Luau, plugin tests, docs) is checked
+  by the plugin suite, `scripts/check-luau.sh` and `cargo test --test docs
+  --test agents_md --test format`; skip the workspace tests and clippy.
 - Run `cargo fmt --all` before committing; `tests/format.rs` fails on
   unformatted code. Keep `cargo clippy --workspace --all-targets` clean.
 - When several agents work at once, give them shared helpers to extend, and
