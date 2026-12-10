@@ -14,11 +14,12 @@
 //!   slider or colour is dragged and kept when it is let go.
 //!
 //! The editor's own panels are described the same way, by scripts under
-//! `ui/` that own nothing but their flags (see [`editor`]).
+//! `ui/` that own nothing but their flags (see [`editor`]). Drawing and
+//! redrawing the trees is `described`; their events are `ui_events`.
 use super::plugins::*;
 use super::*;
 use mapper::plugin::{self, Place};
-use slopkit::element::{ButtonVariant, Commit, Element, ElementEvent, ElementRoot, props};
+use slopkit::element::{ButtonVariant, Commit, Element, props};
 use std::collections::BTreeMap;
 
 /// The plugin a drawn element tree belongs to; its events are that plugin's.
@@ -194,14 +195,6 @@ pub struct Facts {
     pub inspector: serde_json::Value,
     /// The Assets tab: `search`, and the project's model files matching it.
     pub assets: serde_json::Value,
-    /// The Scene outline ([`super::scene_ui::model`]).
-    pub scene: serde_json::Value,
-    /// The Settings dialog while it is open ([`super::settings::model`]).
-    pub settings: serde_json::Value,
-    /// The title bar ([`super::header_ui::model`]); filled by [`Facts::frame`].
-    pub header: serde_json::Value,
-    /// The status bar ([`super::footer_ui::model`]); filled by [`Facts::frame`].
-    pub footer: serde_json::Value,
 }
 
 impl Facts {
@@ -217,39 +210,13 @@ impl Facts {
             world: effective(world),
             sunlit: has_sun(project),
             inspector: super::editor_ui::inspector(view, project, root, host),
-            // A tab's data only while it shows: Assets walks the project
-            // folder, and the outline lists every object.
+            // Only while the tab shows: it walks the project folder.
             assets: if view.tab == SidebarTab::Assets {
                 super::editor_ui::assets(view, root)
             } else {
                 serde_json::Value::Null
             },
-            scene: if view.tab == SidebarTab::Scene {
-                super::scene_ui::model(view, project)
-            } else {
-                serde_json::Value::Null
-            },
-            settings: view
-                .settings
-                .as_ref()
-                .map(super::settings::model)
-                .unwrap_or_default(),
-            header: serde_json::Value::Null,
-            footer: serde_json::Value::Null,
         }
-    }
-
-    /// The facts of the whole window: the bars too, which read the session.
-    pub fn frame(
-        workspace: &mapper::workspace::Workspace,
-        view: &View,
-        network: Option<&Network>,
-    ) -> Self {
-        let host = network.is_none_or(|n| n.0.is_host());
-        let mut facts = Self::of(&workspace.editor.project, workspace.root().ok(), view, host);
-        facts.header = super::header_ui::model(view, workspace, network);
-        facts.footer = super::footer_ui::model(view, workspace);
-        facts
     }
 }
 
@@ -333,7 +300,7 @@ pub fn editor() -> &'static Entry {
 }
 
 /// The editor's entry, then every enabled plugin's.
-fn entries(view: &View) -> impl Iterator<Item = &Entry> {
+pub(super) fn entries(view: &View) -> impl Iterator<Item = &Entry> {
     std::iter::once(editor()).chain(&view.plugin_tools)
 }
 
@@ -640,319 +607,6 @@ fn own_icons(plugin: &str, element: &mut Element) {
         .children
         .iter_mut()
         .for_each(|c| own_icons(plugin, c));
-}
-
-/// A part of the window only the editor's own script describes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum EditorPlace {
-    Scene,
-    Settings,
-    Header,
-    Footer,
-}
-
-/// Where a tree is drawn: a place plugins share, or one of the editor's.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Spot {
-    Shared(Place),
-    Editor(EditorPlace),
-}
-
-/// Where a drawn tree came from: its spot, and which of the trees its
-/// owner put there.
-#[derive(Component)]
-pub struct RootPlace(pub(super) Spot, pub(super) usize);
-
-/// What the editor's script puts in one of its own places.
-pub fn described_editor(at: EditorPlace, facts: &Facts) -> Vec<Element> {
-    let entry = editor();
-    let Some(script) = &entry.ui else {
-        return Vec::new();
-    };
-    let at = match at {
-        EditorPlace::Scene => Where::Scene,
-        EditorPlace::Settings => Where::Settings,
-        EditorPlace::Header => Where::Header,
-        EditorPlace::Footer => Where::Footer,
-    };
-    // A place of the editor's own gets its own facts only: the outline
-    // lists every object, and turning that into Luau for the title bar too
-    // would make every redraw pay for it.
-    let (key, own) = match at {
-        Where::Scene => ("scene", &facts.scene),
-        Where::Settings => ("settings", &facts.settings),
-        Where::Header => ("header", &facts.header),
-        _ => ("footer", &facts.footer),
-    };
-    let ctx = serde_json::json!({ "plugin": entry.plugin, key: own });
-    match script.place(at, &ctx, &BTreeMap::new()) {
-        Ok(made) => made,
-        Err(error) => vec![Element::of(props::Note {
-            text: format!("editor: {error}"),
-        })],
-    }
-}
-
-/// Draw one of the editor's own places, each tree under its own root.
-pub fn spawn_editor(parent: &mut ChildSpawnerCommands, facts: &Facts, at: EditorPlace) {
-    for (index, element) in described_editor(at, facts).into_iter().enumerate() {
-        parent.spawn((
-            PluginRoot("editor".into()),
-            RootPlace(Spot::Editor(at), index),
-            ElementRoot(element),
-        ));
-    }
-}
-
-/// Draw what the editor and every plugin put in a place, each tree under its
-/// own root.
-pub fn spawn(
-    parent: &mut ChildSpawnerCommands,
-    view: &View,
-    facts: &Facts,
-    place: Place,
-    entity: Option<&MapEntity>,
-) {
-    let mut drawn = false;
-    for entry in entries(view) {
-        let trees = described(view, entry, place, entity, facts);
-        // In a panel, a rule sets each owner's sections apart.
-        if drawn
-            && !trees.is_empty()
-            && matches!(place, Place::World | Place::Inspector | Place::Assets)
-        {
-            parent.spawn(ds::divider(false));
-        }
-        drawn |= !trees.is_empty();
-        for (index, element) in trees.into_iter().enumerate() {
-            parent.spawn((
-                PluginRoot(entry.plugin.clone()),
-                RootPlace(Spot::Shared(place), index),
-                ElementRoot(element),
-            ));
-        }
-    }
-}
-
-/// Describe drawn trees again where they are, so a drag goes on and only
-/// what changed is touched. Trees that come and go need the whole panel
-/// rebuilt.
-pub fn redescribe(
-    mut view: ResMut<View>,
-    session: Res<Session>,
-    network: Option<Res<Network>>,
-    mut roots: Query<(&PluginRoot, &RootPlace, &mut ElementRoot)>,
-) {
-    if !view.redescribe {
-        return;
-    }
-    view.redescribe = false;
-    let Ok(workspace) = session.0.lock() else {
-        return;
-    };
-    let project = &workspace.editor.project;
-    let facts = Facts::frame(&workspace, &view, network.as_deref());
-    let selected = view
-        .selected
-        .as_ref()
-        .and_then(|id| project.entities.get(id));
-    let mut made: BTreeMap<(String, Spot), Vec<Element>> = BTreeMap::new();
-    for (PluginRoot(owner), RootPlace(spot, index), mut root) in &mut roots {
-        let Some(entry) = entries(&view).find(|e| &e.plugin == owner) else {
-            continue;
-        };
-        let trees = made
-            .entry((owner.clone(), *spot))
-            .or_insert_with(|| match spot {
-                Spot::Shared(place) => described(&view, entry, *place, selected, &facts),
-                Spot::Editor(at) => described_editor(*at, &facts),
-            });
-        match trees.get(*index) {
-            Some(tree) => {
-                if root.0 != *tree {
-                    root.0 = tree.clone();
-                }
-            }
-            None => {
-                view.sidebar_epoch += 1;
-                view.ui_generation = None;
-            }
-        }
-    }
-    if made.iter().any(|((owner, place), trees)| {
-        let drawn = roots
-            .iter()
-            .filter(|(o, p, _)| &o.0 == owner && p.0 == *place)
-            .count();
-        drawn != trees.len()
-    }) {
-        view.sidebar_epoch += 1;
-        view.ui_generation = None;
-    }
-}
-
-/// A tool setting changed in a control: kept for the tool's next run. A
-/// toggle or a choice redraws; typed values do not, so typing goes on.
-fn change_setting(
-    view: &mut View,
-    plugin: &str,
-    bind: &str,
-    value: &serde_json::Value,
-) -> Result<(), String> {
-    let (tool, id) = bind
-        .rsplit_once('.')
-        .ok_or_else(|| format!("`{bind}` is not a bind (<tool>.<param> or entity.<path>)"))?;
-    let param = view
-        .plugin_tools
-        .iter()
-        .find(|e| e.plugin == plugin)
-        .and_then(|e| e.tool(tool))
-        .and_then(|t| t.params.iter().find(|p| p.id == id))
-        .cloned()
-        .ok_or_else(|| format!("`{bind}` is not a setting of `{plugin}`"))?;
-    let value = match value {
-        serde_json::Value::String(text) => param.parse(text)?,
-        other => {
-            param.check(other)?;
-            other.clone()
-        }
-    };
-    if matches!(
-        param.kind,
-        plugin::ParamKind::Boolean | plugin::ParamKind::Choice
-    ) {
-        set(view, plugin, tool, id, value);
-    } else {
-        view.plugin_args
-            .entry((plugin.to_owned(), tool.to_owned()))
-            .or_default()
-            .insert(id.to_owned(), value);
-    }
-    Ok(())
-}
-
-/// What plugin elements' buttons and fields do.
-/// Runs on the main thread: an action may open a native file dialog, which
-/// on macOS deadlocks when opened from a worker thread.
-pub fn events(
-    _main_thread: bevy::ecs::system::NonSendMarker,
-    mut events: MessageReader<ElementEvent>,
-    roots: Query<&PluginRoot>,
-    session: Res<Session>,
-    network: Option<Res<Network>>,
-    mut view: ResMut<View>,
-) {
-    for event in events.read() {
-        let result = match event {
-            ElementEvent::Action { root, action } => {
-                let Ok(PluginRoot(plugin)) = roots.get(*root) else {
-                    continue;
-                };
-                let action = action_of(plugin, action);
-                // Choosing, folding and hiding change what panels show, not
-                // which panels there are: they are described again in place,
-                // so the window neither flashes nor pays for a rebuild.
-                let in_place = matches!(
-                    action,
-                    Ok(Action::Select(_)
-                        | Action::SelectGroup(_)
-                        | Action::ToggleOutline(_)
-                        | Action::ToggleObject(_))
-                );
-                let done =
-                    action.and_then(|a| run_action(&a, &session, network.as_deref(), &mut view));
-                if in_place && done.is_ok() {
-                    view.redescribe = true;
-                } else {
-                    view.ui_generation = None;
-                }
-                done
-            }
-            ElementEvent::Drop { root, drag, drop } => {
-                if !matches!(roots.get(*root), Ok(PluginRoot(owner)) if owner == "editor") {
-                    continue;
-                }
-                super::scene_ui::drop(&session, &mut view, drag, drop)
-            }
-            ElementEvent::Preview { bind, value, .. } => match bind.strip_prefix("world.") {
-                Some(path) => preview_world(&session, &mut view, path, value),
-                None => Ok(()),
-            },
-            ElementEvent::Change { root, bind, value } => {
-                let Ok(PluginRoot(plugin)) = roots.get(*root) else {
-                    continue;
-                };
-                let editor = (plugin == "editor")
-                    .then(|| super::editor_ui::change(&session, &mut view, bind, value))
-                    .flatten();
-                if let Some(done) = editor {
-                    done
-                } else if let Some(path) = bind.strip_prefix("world.") {
-                    keep_world(&session, &mut view, path, value)
-                } else {
-                    match bind.strip_prefix("entity.") {
-                        Some(path) => match view.selected.clone() {
-                            Some(id) => {
-                                let bind = Action::PluginBind(id, path.to_owned(), value.clone());
-                                run_action(&bind, &session, network.as_deref(), &mut view)
-                            }
-                            None => Ok(()),
-                        },
-                        None => change_setting(&mut view, plugin, bind, value),
-                    }
-                }
-            }
-        };
-        if let Err(error) = result {
-            view.status = error;
-        }
-    }
-}
-
-/// A dragged world value: shown at once, kept when let go.
-fn preview_world(
-    session: &Session,
-    view: &mut View,
-    path: &str,
-    value: &serde_json::Value,
-) -> Result<(), String> {
-    let base = match &view.world_preview {
-        Some(world) => world.clone(),
-        None => session
-            .0
-            .lock()
-            .map_err(|_| "the map is busy")?
-            .editor
-            .project
-            .world
-            .clone(),
-    };
-    view.world_preview = Some(set_world(&base, path, value.clone())?);
-    view.redescribe = true;
-    Ok(())
-}
-
-/// A world value set as one undoable edit. The panels are described again
-/// in place rather than rebuilt, so a colour's open sliders stay open.
-fn keep_world(
-    session: &Session,
-    view: &mut View,
-    path: &str,
-    value: &serde_json::Value,
-) -> Result<(), String> {
-    view.world_preview = None;
-    view.redescribe = true;
-    let mut workspace = session.0.lock().map_err(|_| "the map is busy")?;
-    let world = set_world(&workspace.editor.project.world, path, value.clone())?;
-    if world == workspace.editor.project.world {
-        return Ok(());
-    }
-    let current = view.ui_generation == Some(workspace.generation);
-    workspace.set_world("You".into(), world)?;
-    if current {
-        view.ui_generation = Some(workspace.generation);
-    }
-    Ok(())
 }
 
 /// A kit piece's name shows on hover like any tool button's.

@@ -297,7 +297,7 @@ pub(super) fn place_drag(
                 entity.transform.translation = (point + Vec3::Y * lift).to_array();
                 let placed = entity.kind.clone();
                 if let Ok(mut workspace) = session.0.lock() {
-                    view.selected = Some(entity.id.clone());
+                    selection::set(&mut view, vec![entity.id.clone()]);
                     daylight_sun(&mut entity, &workspace.editor.project.world);
                     if let Err(error) = workspace.edit(
                         "You".into(),
@@ -643,7 +643,7 @@ fn brush_tool(
                         if cut {
                             adopt(&mut entity, &workspace.editor.project, center);
                         }
-                        view.selected = Some(entity.id.clone());
+                        selection::set(view, vec![entity.id.clone()]);
                         if let Err(error) = workspace.edit(
                             "You".into(),
                             "Drew brush".into(),

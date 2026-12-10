@@ -86,20 +86,6 @@ pub(super) fn activate(
         view.ui_generation = None;
         return;
     }
-    if let Action::Select(id) = action {
-        selection::pick(&mut view, vec![id.clone()]);
-        if view.menu.take().is_some() {
-            view.ui_generation = None;
-        }
-        return;
-    }
-    if matches!(action, Action::ToggleObject(_)) && view.menu.is_none() {
-        if let Err(error) = run_action(action, &session, network.as_deref(), &mut view) {
-            view.status = error;
-            view.ui_generation = None;
-        }
-        return;
-    }
     view.status.clear();
     // Inviting is what starts sharing; a map is private until then.
     let started = if network.is_none() && matches!(action, Action::Invite(_)) {
@@ -178,7 +164,7 @@ pub(super) fn run_action(
             if !said.is_empty() {
                 view.status = said;
                 if !matches!(op, runs::Op::Update(_)) {
-                    view.selected = None;
+                    selection::set(view, Vec::new());
                 }
             }
         }
@@ -188,7 +174,7 @@ pub(super) fn run_action(
         }
         Action::New => {
             workspace.create("Untitled".into())?;
-            view.selected = None;
+            selection::set(view, Vec::new());
         }
         Action::Open => {
             if let Some(path) = rfd::FileDialog::new()
@@ -196,7 +182,7 @@ pub(super) fn run_action(
                 .pick_file()
             {
                 workspace.open(path)?;
-                view.selected = None;
+                selection::set(view, Vec::new());
             }
         }
         Action::Save => {
@@ -362,7 +348,7 @@ pub(super) fn run_action(
         Action::SetShading(shading) => view.shading = *shading,
         Action::AddSun => {
             let sun = new_sun(&workspace.editor.project.world)?;
-            view.selected = Some(sun.id.clone());
+            selection::set(view, vec![sun.id.clone()]);
             // The sky only shows in Lit shading.
             view.shading = Shading::Lit;
             workspace.edit(

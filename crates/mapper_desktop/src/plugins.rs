@@ -81,7 +81,7 @@ pub fn sections(
     place: Place,
     entity: Option<&MapEntity>,
 ) {
-    plugin_view::spawn(parent, view, facts, place, entity);
+    super::described::spawn(parent, view, facts, place, entity);
 }
 
 /// The `type` of an entity's kind as written in a map (a plugin kind is its

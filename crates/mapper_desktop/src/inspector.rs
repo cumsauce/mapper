@@ -3,21 +3,15 @@
 
 use super::*;
 
-/// A new selection redraws the Inspector, and the described panels in place
-/// (the outline's highlight).
+/// A new primary selection makes the Inspector anew. (Every selection change
+/// goes through `selection::set`, which redraws the described panels.)
 pub(super) fn refresh_selection(
     mut commands: Commands,
     mut inspectors: Query<(Entity, &mut SelectionInspector)>,
-    mut outlined: Local<Vec<String>>,
-    mut view: ResMut<View>,
+    view: Res<View>,
     session: Res<Session>,
     network: Option<Res<Network>>,
 ) {
-    let chosen = selection::chosen(&view);
-    if *outlined != chosen {
-        *outlined = chosen;
-        view.redescribe = true;
-    }
     let Ok((container, mut inspector)) = inspectors.single_mut() else {
         return;
     };

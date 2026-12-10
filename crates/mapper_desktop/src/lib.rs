@@ -89,6 +89,7 @@ mod brush;
 mod camera;
 mod chrome;
 mod cuts;
+mod described;
 mod editor_ui;
 mod footer_ui;
 mod header_ui;
@@ -106,6 +107,7 @@ mod scene;
 mod scene_ui;
 mod selection;
 mod settings;
+mod ui_events;
 mod world;
 
 #[derive(Default, Resource)]
@@ -436,8 +438,8 @@ pub fn run(workspace: SharedWorkspace, network: Option<mapper_network::Collabora
         Update,
         (
             settings::escape,
-            plugin_view::events,
-            plugin_view::redescribe.after(plugin_view::events),
+            ui_events::events,
+            described::redescribe.after(ui_events::events),
             plugin_view::tips,
             plugin_view::icons,
         ),

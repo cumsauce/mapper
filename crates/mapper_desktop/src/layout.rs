@@ -56,7 +56,14 @@ pub(super) fn rebuild_ui(
             },
         ))
         .with_children(|root| {
-            header(root, &theme, &view, &workspace, icon.as_deref());
+            header(
+                root,
+                &theme,
+                &view,
+                &workspace,
+                network.as_deref(),
+                icon.as_deref(),
+            );
             workbench(
                 root,
                 &theme,
@@ -67,12 +74,10 @@ pub(super) fn rebuild_ui(
                 kept_sidebar,
             );
             footer(root, &theme, &view, &workspace);
-            if let Some(state) = &view.settings {
-                let facts = plugin_view::Facts {
-                    settings: settings::model(state),
-                    ..default()
-                };
-                plugin_view::spawn_editor(root, &facts, plugin_view::EditorPlace::Settings);
+            if view.settings.is_some() {
+                let at = described::EditorPlace::Settings;
+                let data = described::editor_data(at, &workspace, &view, network.as_deref());
+                described::spawn_editor(root, at, &data);
             }
         });
 }
@@ -84,12 +89,11 @@ fn header(
     theme: &Theme,
     view: &View,
     workspace: &mapper::workspace::Workspace,
+    network: Option<&Network>,
     icon: Option<&MapperIcon>,
 ) {
-    let facts = plugin_view::Facts {
-        header: super::header_ui::model(view, workspace, None),
-        ..default()
-    };
+    let at = described::EditorPlace::Header;
+    let data = described::editor_data(at, workspace, view, network);
     root.spawn((
         Node {
             min_height: px(HEADER),
@@ -146,7 +150,7 @@ fn header(
             Pickable::IGNORE,
         ))
         .with_children(|bar| {
-            plugin_view::spawn_editor(bar, &facts, plugin_view::EditorPlace::Header);
+            described::spawn_editor(bar, at, &data);
         });
     });
 }
@@ -405,11 +409,8 @@ fn footer(
     view: &View,
     workspace: &mapper::workspace::Workspace,
 ) {
-    // The bar reads only its own facts.
-    let facts = super::plugin_view::Facts {
-        footer: super::footer_ui::model(view, workspace),
-        ..default()
-    };
+    let at = described::EditorPlace::Footer;
+    let data = described::editor_data(at, workspace, view, None);
     root.spawn((
         Node {
             height: px(28),
@@ -421,7 +422,7 @@ fn footer(
         BackgroundColor(theme.panel),
     ))
     .with_children(|foot| {
-        super::plugin_view::spawn_editor(foot, &facts, super::plugin_view::EditorPlace::Footer);
+        described::spawn_editor(foot, at, &data);
     });
 }
 

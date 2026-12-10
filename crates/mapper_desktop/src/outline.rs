@@ -65,9 +65,11 @@ pub(super) fn spawn_sidebar(
                 ElementRoot(tabs(view)),
             ));
             match view.tab {
-                SidebarTab::Scene => {
-                    plugin_view::spawn_editor(outline, &facts, plugin_view::EditorPlace::Scene)
-                }
+                SidebarTab::Scene => described::spawn_editor(
+                    outline,
+                    described::EditorPlace::Scene,
+                    &super::scene_ui::model(view, project),
+                ),
                 SidebarTab::Assets => {
                     plugins::sections(outline, view, &facts, mapper::plugin::Place::Assets, None)
                 }

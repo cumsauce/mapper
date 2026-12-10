@@ -84,7 +84,7 @@ fn selecting_an_object_keeps_the_workbench_and_outline_entities() {
         .insert_resource(Theme::shared())
         .add_systems(
             Update,
-            (rebuild_ui, refresh_selection, plugin_view::redescribe).chain(),
+            (rebuild_ui, refresh_selection, described::redescribe).chain(),
         );
     app.update();
 
@@ -97,7 +97,7 @@ fn selecting_an_object_keeps_the_workbench_and_outline_entities() {
     else {
         panic!("workbench entities are missing");
     };
-    world.resource_mut::<View>().selected = Some("marker".into());
+    selection::set(&mut world.resource_mut::<View>(), vec!["marker".into()]);
     app.update();
     let world = app.world();
     assert_eq!(roots.single(world).ok(), Some(root));
@@ -397,7 +397,7 @@ fn toggling_linked_visibility_preserves_outline_and_render_entities() {
         .insert_resource(Theme::shared())
         .add_systems(
             Update,
-            (rebuild_scene, rebuild_ui, plugin_view::redescribe).chain(),
+            (rebuild_scene, rebuild_ui, described::redescribe).chain(),
         );
     app.update();
     let world = app.world_mut();
@@ -889,7 +889,7 @@ fn flyout_edits_are_kept_and_only_toggles_redraw() {
             ui_generation: Some(7),
             ..default()
         })
-        .add_systems(Update, plugin_view::events);
+        .add_systems(Update, ui_events::events);
     let root = app
         .world_mut()
         .spawn(plugin_view::PluginRoot("city".into()))
@@ -1077,10 +1077,6 @@ end }}"#,
             sunlit: true,
             inspector: serde_json::json!({ "state": "none" }),
             assets: serde_json::json!({ "search": "", "files": [], "saved": false }),
-            scene: serde_json::json!({}),
-            settings: serde_json::json!({}),
-            header: serde_json::json!({}),
-            footer: serde_json::json!({}),
         },
     );
     let text = made[0].props["text"].as_str().unwrap_or_default();
@@ -1235,7 +1231,7 @@ fn a_dragged_world_value_previews_then_is_kept_once() {
     app.add_message::<ElementEvent>()
         .insert_resource(Session(shared.clone()))
         .insert_resource(View::default())
-        .add_systems(Update, plugin_view::events);
+        .add_systems(Update, ui_events::events);
     let root = app
         .world_mut()
         .spawn(plugin_view::PluginRoot("editor".into()))
@@ -1372,9 +1368,8 @@ fn scene_roots() -> impl FnMut(&World) -> Result<Entity, String> {
         let mut found = world
             .iter_entities()
             .filter(|e| {
-                e.get::<plugin_view::RootPlace>().is_some_and(|p| {
-                    p.0 == plugin_view::Spot::Editor(plugin_view::EditorPlace::Scene)
-                })
+                e.get::<described::RootPlace>()
+                    .is_some_and(|p| p.0 == described::Spot::Editor(described::EditorPlace::Scene))
             })
             .map(|e| e.id());
         match (found.next(), found.next()) {
@@ -1423,10 +1418,10 @@ fn time_selecting_from_the_outline_on_hilly_city() {
         .add_systems(
             Update,
             (
-                plugin_view::events,
+                ui_events::events,
                 rebuild_ui,
                 refresh_selection,
-                plugin_view::redescribe,
+                described::redescribe,
             )
                 .chain(),
         );

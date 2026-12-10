@@ -294,8 +294,6 @@ pub(super) fn button(
     active: bool,
 ) {
     let (kind, icon) = match &action {
-        Action::Select(_) => (ds::Kind::Row, Some(ds::Icon::Part)),
-        Action::Tab(_) => (ds::Kind::Tab, None),
         Action::RemoveAtmosphere => (ds::Kind::IconButton, Some(ds::Icon::X)),
         Action::AddSun => (ds::Kind::Button, Some(ds::Icon::Sun)),
         Action::ResetFace => (ds::Kind::Button, None),
@@ -311,14 +309,6 @@ pub(super) fn button(
         Action::EditInModeler | Action::LinkSource => {
             (ds::Kind::IconButton, Some(ds::Icon::Pencil))
         }
-        Action::ToggleObject(_) => (
-            ds::Kind::IconButton,
-            Some(if active {
-                ds::Icon::Eye
-            } else {
-                ds::Icon::Hide
-            }),
-        ),
         _ => (ds::Kind::Button, None),
     };
     let label = label.into();
@@ -326,7 +316,6 @@ pub(super) fn button(
     let icon_only = matches!(
         &action,
         Action::ObjectTool(_)
-            | Action::ToggleObject(_)
             | Action::RemoveAtmosphere
             | Action::Snap
             | Action::EditInModeler
