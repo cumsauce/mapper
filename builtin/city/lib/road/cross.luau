@@ -36,6 +36,7 @@ Constants: cross.DASHES = 9, cross.CROSSWALK = 3,
 cross.STOP = 4.8, cross.DEPTH = 0.4 (same as kerb.DEPTH).
 ]]
 local axis = require("road/axis")
+local wear = require("road/wear")
 local kerb = require("road/kerb")
 local marks = require("road/marks")
 local pgeo = require("road/profile_geo")
@@ -94,7 +95,7 @@ function M.slip_surface(road)
 	local solid = marks.paint(profile.white, { half - 0.27, half - 0.13 }, { 0, 1e5 })
 	sheet.recipe = {
 		width = width,
-		lanes = { 0 },
+		tracks = wear.lane(0),
 		age = profile.weather,
 		grain = profile.grain,
 		wear = profile.wear,

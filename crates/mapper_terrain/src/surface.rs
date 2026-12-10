@@ -4,9 +4,9 @@
 //! pictures without a GPU and for games; change them together.
 use serde::{Deserialize, Serialize};
 
-/// Most materials, lanes and layers one surface can use.
+/// Most materials, wear tracks and layers one surface can use.
 pub const SLOTS: usize = 4;
-pub const LANES: usize = 12;
+pub const TRACKS: usize = 36;
 pub const MARKS: usize = 128;
 
 pub const RECT: u32 = 0;
@@ -54,20 +54,81 @@ impl Default for Mark {
     }
 }
 
+/// A band of wear running along the surface, such as a tyre track, a drip
+/// line or a polished footpath. Its strength falls off as `1 - (d / half)^2`
+/// across it; `grime`, `polish` and `sink` grow with the recipe's age.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct Track {
+    /// Meters across from the middle.
+    pub at: f32,
+    /// Half its width, in meters.
+    pub half: f32,
+    /// How much darker it gets, at full age.
+    pub grime: f32,
+    /// How much smoother (less rough) it gets, at full age.
+    pub polish: f32,
+    /// Meters it sinks, at full age.
+    pub sink: f32,
+    /// Depth of a rut worn along it, 0 to 1 (whatever the age).
+    pub rut: f32,
+    /// How much it wears away paint crossing it, 0 to 1.
+    pub scuff: f32,
+    /// How much it breaks up into blotches along its length, 0 to 1.
+    pub mottle: f32,
+}
+
+impl Track {
+    /// The wear one vehicle lane leaves with its middle at `at`: two tyre
+    /// tracks and an oil drip between them.
+    pub fn lane(at: f32, rut: f32) -> [Track; 3] {
+        let tyre = |at| Track {
+            at,
+            half: 0.4,
+            grime: 0.14,
+            polish: 0.16,
+            sink: 0.012,
+            rut,
+            scuff: 1.,
+            mottle: 0.,
+        };
+        let drip = Track {
+            at,
+            half: 0.35,
+            grime: 0.35,
+            polish: 0.4,
+            mottle: 1.,
+            ..Track::default()
+        };
+        [tyre(at - 0.8), tyre(at + 0.8), drip]
+    }
+
+    /// 1 on its middle, falling to 0 at `half` and below beyond.
+    fn profile(&self, x: f32) -> f32 {
+        1. - ((x - self.at) / self.half).powi(2)
+    }
+
+    /// 1 at the bottom of its rut, 0 beyond it.
+    fn rutted(&self, x: f32, patch: f32) -> f32 {
+        let r = ((x - self.at).abs() / (self.half * (0.75 + 0.3 * patch))).min(1.);
+        1. - r * r
+    }
+}
+
 /// Everything about a surface but the pixels of its materials.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
-#[serde(default)]
+#[serde(default, from = "Stored")]
 pub struct Recipe {
-    /// Full width of a road, or zero for a surface without lanes or edges.
+    /// Full width of a strip with edges that crumble and gather dust, or
+    /// zero for a surface without edges.
     pub width: f32,
-    /// Middles of the traffic lanes.
-    pub lanes: Vec<f32>,
-    /// Age: tyre marks, oil, cracks, repairs, dust and grime, 0 to 1.
+    /// Bands of wear along it.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tracks: Vec<Track>,
+    /// Age: wear along the tracks, cracks, repairs, dust and grime, 0 to 1.
     pub age: f32,
     /// Mottling, 0 to 1. Loose surfaces (over 0.5) do not crack.
     pub grain: f32,
-    /// Depth of wheel ruts, 0 to 1.
-    pub rut: f32,
     /// Fading of paint, 0 to 1.
     pub wear: f32,
     /// A standing face, streaked by rain.
@@ -79,6 +140,44 @@ pub struct Recipe {
     #[serde(default, skip_serializing_if = "is_whole")]
     pub feather: [f32; 2],
     pub marks: Vec<Mark>,
+}
+
+/// A recipe as stored, which may still name the lane middles and rut depth
+/// older maps gave instead of tracks.
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct Stored {
+    width: f32,
+    tracks: Vec<Track>,
+    lanes: Vec<f32>,
+    rut: f32,
+    age: f32,
+    grain: f32,
+    wear: f32,
+    upright: bool,
+    seed: u32,
+    feather: [f32; 2],
+    marks: Vec<Mark>,
+}
+
+impl From<Stored> for Recipe {
+    fn from(s: Stored) -> Self {
+        let mut tracks = s.tracks;
+        for &at in s.lanes.iter().take(12) {
+            tracks.extend(Track::lane(at, s.rut));
+        }
+        Recipe {
+            width: s.width,
+            tracks,
+            age: s.age,
+            grain: s.grain,
+            wear: s.wear,
+            upright: s.upright,
+            seed: s.seed,
+            feather: s.feather,
+            marks: s.marks,
+        }
+    }
 }
 
 /// A point of a material, in linear color.
@@ -239,12 +338,9 @@ impl Recipe {
         let patch = noise(p, [0.9, 0.9], seed ^ 17);
         let mut h = (speck - 0.5) * (0.004 * self.age + 0.006 * self.grain)
             + (patch - 0.5) * 0.02 * self.grain;
-        for &lane in self.lanes.iter().take(LANES) {
-            let off = (x - lane).abs();
-            let tyre = (1. - ((off - 0.8) / 0.4).powi(2)).max(0.);
-            h -= 0.012 * self.age * tyre;
-            let rut = ((off - 0.8).abs() / (0.3 + 0.12 * patch)).min(1.);
-            h -= self.rut * 0.05 * (1. - rut * rut).powi(2);
+        for track in self.tracks.iter().take(TRACKS) {
+            h -= track.sink * self.age * track.profile(x).max(0.);
+            h -= track.rut * 0.05 * track.rutted(x, patch).powi(2);
         }
         h -= 0.008 * self.crack([x, s]);
         let rough = self.ragged(p);
@@ -303,15 +399,17 @@ impl Recipe {
                 shade *= 1. - 0.3 * clamp01((streak - 0.28) * 3.) * age;
             }
         }
-        for &lane in self.lanes.iter().take(LANES) {
-            let off = x - lane;
-            let tyre = (1. - ((off.abs() - 0.8) / 0.4).powi(2)).max(0.);
-            let drip = (1. - (off / 0.35).powi(2)).max(0.)
-                * clamp01((noise(p, [0.4, 2.5], seed ^ 41) - 0.35) * 2.);
-            shade *= 1. - age * (0.14 * tyre + 0.35 * drip);
-            out.roughness -= age * (0.16 * tyre + 0.4 * drip);
-            let rut = ((off.abs() - 0.8).abs() / (0.3 + 0.12 * patch)).min(1.);
-            shade *= 1. - self.rut * 0.35 * (1. - rut * rut);
+        for track in self.tracks.iter().take(TRACKS) {
+            let mut w = track.profile(x).max(0.);
+            if w > 0. && track.mottle > 0. {
+                let blot = clamp01((noise(p, [0.4, 2.5], seed ^ 41) - 0.35) * 2.);
+                w *= 1. - track.mottle * (1. - blot);
+            }
+            shade *= 1. - age * track.grime * w;
+            out.roughness -= age * track.polish * w;
+            if track.rut > 0. {
+                shade *= 1. - track.rut * 0.35 * track.rutted(x, patch);
+            }
         }
         if self.width > 0. && age > 0. {
             // Repairs in newer asphalt, and dust in the gutters.
@@ -341,9 +439,11 @@ impl Recipe {
         let fade = self.wear.max(age);
         let flake =
             noise(p, [0.06, 0.06], seed ^ 13) * 0.45 + noise(p, [0.45, 0.45], seed ^ 23) * 0.55;
-        let tyres = self.lanes.iter().take(LANES).fold(0_f32, |most, &lane| {
-            most.max(1. - (((x - lane).abs() - 0.8) / 0.4).powi(2))
-        });
+        let tyres = self
+            .tracks
+            .iter()
+            .take(TRACKS)
+            .fold(0_f32, |most, t| most.max(t.profile(x) * t.scuff));
         let gone = clamp01((flake - (0.82 - fade * 0.42 - tyres * fade * 0.1)) * 7.);
         let worn = (1. - gone * clamp01(fade * 2.5)) * (1. - 0.3 * fade * speck);
         let rough = self.ragged(p);
@@ -387,5 +487,81 @@ impl Recipe {
         let size = n.iter().map(|v| v * v).sum::<f32>().sqrt().max(1e-6);
         out.normal = n.map(|v| v / size);
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn under() -> [Point; SLOTS] {
+        [Point {
+            color: [0.3, 0.3, 0.3],
+            roughness: 0.9,
+            metallic: 0.,
+            normal: [0., 0., 1.],
+            alpha: 1.,
+        }; SLOTS]
+    }
+
+    /// What the shader drew for one lane before wear became tracks.
+    fn old_lane(lane: f32, rut: f32, age: f32, seed: u32, p: [f32; 2]) -> (f32, f32, f32) {
+        let [x, _] = p;
+        let patch = noise(p, [0.9, 0.9], seed ^ 17);
+        let off = x - lane;
+        let tyre = (1. - ((off.abs() - 0.8) / 0.4).powi(2)).max(0.);
+        let drip = (1. - (off / 0.35).powi(2)).max(0.)
+            * clamp01((noise(p, [0.4, 2.5], seed ^ 41) - 0.35) * 2.);
+        let r = ((off.abs() - 0.8).abs() / (0.3 + 0.12 * patch)).min(1.);
+        let shade = (1. - age * (0.14 * tyre + 0.35 * drip)) * (1. - rut * 0.35 * (1. - r * r));
+        let rough = -age * (0.16 * tyre + 0.4 * drip);
+        let h = -0.012 * age * tyre - rut * 0.05 * (1. - r * r).powi(2);
+        (shade, rough, h)
+    }
+
+    #[test]
+    fn a_lane_as_tracks_wears_as_lanes_did() {
+        let old: Recipe =
+            serde_json::from_str(r#"{"lanes":[1.5],"rut":0.6,"age":0.7,"grain":0.6,"seed":3}"#)
+                .unwrap();
+        assert_eq!(old.tracks.len(), 3);
+        assert_eq!(old.tracks, Track::lane(1.5, 0.6).to_vec());
+        let bare = Recipe {
+            age: 0.7,
+            grain: 0.6,
+            seed: 3,
+            ..Recipe::default()
+        };
+        for i in 0..400 {
+            let p = [-1. + i as f32 * 0.0137, i as f32 * 0.31];
+            let (shade, rough, h) = old_lane(1.5, 0.6, 0.7, 3, p);
+            let a = old.shade(p, &under(), 0.);
+            let b = bare.shade(p, &under(), 0.);
+            let want = b.color[0] * shade.max(0.).powf(2.2) / 1.;
+            assert!(
+                (a.color[0] - want).abs() < 2e-4,
+                "{p:?}: {} vs {want}",
+                a.color[0]
+            );
+            assert!(
+                (a.roughness - (b.roughness + rough)).abs() < 1e-4,
+                "{p:?} {} {} {rough}",
+                a.roughness,
+                b.roughness
+            );
+            let dh = old.height(p, 0.) - bare.height(p, 0.);
+            assert!((dh - h).abs() < 1e-5, "{p:?}: {dh} vs {h}");
+        }
+    }
+
+    #[test]
+    fn tracks_are_stored_and_lanes_are_not() {
+        let r = Recipe {
+            tracks: Track::lane(0., 0.).to_vec(),
+            ..Recipe::default()
+        };
+        let json = serde_json::to_string(&r).unwrap();
+        assert!(json.contains("\"tracks\"") && !json.contains("lanes"));
+        assert_eq!(serde_json::from_str::<Recipe>(&json).unwrap(), r);
     }
 }

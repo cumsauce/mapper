@@ -271,8 +271,11 @@ Add `mapper_terrain = { path = "../mapper/crates/mapper_terrain" }` and
 `MapperTerrainPlugin` to a Bevy 0.20 app, then load the exported scene as usual.
 Meshes with splat or road data replace their fallback material once the
 textures load; without the plugin a road shows its surface material with no
-markings or weathering. The shader (`road.wesl`) and the headless viewer
-(`surface.rs`) compute the same surface. `cargo run -p mapper_terrain --example snapshot -- x.mapper.glb
+markings or weathering. The shader (`layered.wesl`) and the headless viewer
+(`surface.rs`) compute the same surface. A surface recipe's wear is a list of
+`tracks`, bands along it (`at`, `half`, `grime`, `polish`, `sink`, `rut`,
+`scuff`, `mottle`); the engine knows nothing of lanes, and older recipes'
+`lanes` and `rut` are read as the tracks a lane leaves. `cargo run -p mapper_terrain --example snapshot -- x.mapper.glb
 out.png` draws an export without opening a window.
 
 ## Levels of detail, collision and heights in a game

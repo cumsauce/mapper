@@ -21,21 +21,28 @@ struct Mark {
     more: vec4<f32>,
 }
 
-struct Road {
-    // width, age, grain, rut
+struct Track {
+    // at, half, grime, polish
+    band: vec4<f32>,
+    // sink, rut, scuff, mottle
+    look: vec4<f32>,
+}
+
+struct Surface {
+    // width, age, grain, unused
     shape: vec4<f32>,
-    // wear, upright, lane count, mark count
+    // wear, upright, track count, mark count
     state: vec4<f32>,
     // Meters per repeat of each material.
     tiles: vec4<f32>,
-    lanes: array<vec4<f32>, 3>,
+    tracks: array<Track, 36>,
     seed: u32,
     // Where a verge breaks up: from, to.
     feather: vec2<f32>,
     marks: array<Mark, 128>,
 }
 
-@group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> road: Road;
+@group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> road: Surface;
 @group(constants::MATERIAL_BIND_GROUP) @binding(101) var base_slots: texture_2d_array<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(102) var slot_sampler: sampler;
 @group(constants::MATERIAL_BIND_GROUP) @binding(103) var normal_slots: texture_2d_array<f32>;
@@ -144,8 +151,10 @@ fn crack(p: vec2<f32>) -> f32 {
     return select(0.0, 1.0, there && abs(field - 0.59) < 0.0045);
 }
 
-fn lane_at(i: u32) -> f32 {
-    return road.lanes[i / 4u][i % 4u];
+// 1 on a track's middle, falling to 0 at its edge and below beyond.
+fn track_profile(i: u32, x: f32) -> f32 {
+    let band = road.tracks[i].band;
+    return 1.0 - pow((x - band.x) / band.y, 2.0);
 }
 
 // Where worn paint really lies: age leaves no edge straight.
@@ -216,19 +225,27 @@ fn fragment(
     }
     var height = (speck - 0.5) * (0.004 * age + 0.006 * grain) + (patched - 0.5) * 0.02 * grain;
     for (var i = 0u; i < u32(road.state.z); i += 1u) {
-        let off = p.x - lane_at(i);
-        // Tracks and drips reach no farther than this from a lane's middle.
-        if abs(off) > 1.4 {
+        let band = road.tracks[i].band;
+        let look = road.tracks[i].look;
+        let off = p.x - band.x;
+        // A rut reaches at most 1.05 of the track's half width.
+        if abs(off) > band.y * 1.06 {
             continue;
         }
-        let tyre = max(1.0 - pow((abs(off) - 0.8) / 0.4, 2.0), 0.0);
-        let drip = max(1.0 - pow(off / 0.35, 2.0), 0.0)
-            * clamp((noise(p, vec2(0.4, 2.5), road.seed ^ 41u) - 0.35) * 2.0, 0.0, 1.0);
-        shade *= 1.0 - age * (0.14 * tyre + 0.35 * drip);
-        rough -= age * (0.16 * tyre + 0.4 * drip);
-        let rut = min(abs(abs(off) - 0.8) / (0.3 + 0.12 * patched), 1.0);
-        shade *= 1.0 - road.shape.w * 0.35 * (1.0 - rut * rut);
-        height -= 0.012 * age * tyre + road.shape.w * 0.05 * pow(1.0 - rut * rut, 2.0);
+        let whole = max(1.0 - pow(off / band.y, 2.0), 0.0);
+        height -= look.x * age * whole;
+        var w = whole;
+        if w > 0.0 && look.w > 0.0 {
+            let blot = clamp((noise(p, vec2(0.4, 2.5), road.seed ^ 41u) - 0.35) * 2.0, 0.0, 1.0);
+            w *= 1.0 - look.w * (1.0 - blot);
+        }
+        shade *= 1.0 - age * band.z * w;
+        rough -= age * band.w * w;
+        if look.y > 0.0 {
+            let r = min(abs(off) / (band.y * (0.75 + 0.3 * patched)), 1.0);
+            shade *= 1.0 - look.y * 0.35 * (1.0 - r * r);
+            height -= look.y * 0.05 * pow(1.0 - r * r, 2.0);
+        }
     }
     // Worked out once, and only where something needs it.
     var rough_p = p;
@@ -276,7 +293,7 @@ fn fragment(
                     + noise(p, vec2(0.45), road.seed ^ 23u) * 0.55;
                 var tyres = 0.0;
                 for (var k = 0u; k < u32(road.state.z); k += 1u) {
-                    tyres = max(tyres, 1.0 - pow((abs(p.x - lane_at(k)) - 0.8) / 0.4, 2.0));
+                    tyres = max(tyres, track_profile(k, p.x) * road.tracks[k].look.z);
                 }
                 let gone = clamp((flake - (0.82 - fade * 0.42 - tyres * fade * 0.1)) * 7.0, 0.0, 1.0);
                 worn = (1.0 - gone * clamp(fade * 2.5, 0.0, 1.0)) * (1.0 - 0.3 * fade * speck);

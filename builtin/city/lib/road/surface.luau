@@ -5,6 +5,7 @@
 --       lane lines, turn arrows, stop lines and crosswalks baked into the
 --       textures, cut up where a stretch would hold more than 128 marks.
 local axis = require("road/axis")
+local wear = require("road/wear")
 local kerb = require("road/kerb")
 local marks = require("road/marks")
 local pgeo = require("road/profile_geo")
@@ -253,10 +254,12 @@ function M.surface_of(road, ends, openings, d)
 	end
 	local recipe = {
 		width = width,
-		lanes = if profile.traffic_marks then lanes else {},
+		tracks = if profile.traffic_marks
+			then wear.lanes(lanes, profile.ruts)
+			elseif profile.traffic == false then wear.walk(width)
+			else {},
 		age = profile.weather,
 		grain = profile.grain,
-		rut = profile.ruts,
 		wear = profile.wear,
 		upright = false,
 		seed = geo.seed(road.entity.id),

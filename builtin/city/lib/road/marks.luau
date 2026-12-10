@@ -10,8 +10,9 @@ Types:
           (mapper_terrain::surface::Mark; `repeat` is a Luau keyword, so
           write m["repeat"]). kind: marks.RECT, marks.ELLIPSE, marks.TRIANGLE.
   Sheet = {materials = {string}, recipe = Recipe}
-  Recipe = {width, lanes = {number}, age, grain, rut, wear, upright, seed,
+  Recipe = {width, tracks = {Track}, age, grain, wear, upright, seed,
             feather = {a, b}, marks = {Mark}}; leave out what is default.
+  Track = {at, half, grime, polish, sink, rut, scuff, mottle} (road/wear.luau).
   Road  = see road/cross.luau (needs road.entity.id, road.profile, road.axis,
           road.setback = {head, tail}).
 

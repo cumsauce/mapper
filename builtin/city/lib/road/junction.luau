@@ -5,6 +5,7 @@
 --   junction.circulating(node, road, outline, drawing)
 -- A one-road turnaround is road/bulb.
 local vec = require("vec")
+local wear = require("road/wear")
 local util = require("road/util")
 local ax = require("road/axis")
 local kb = require("road/kerb")
@@ -278,7 +279,7 @@ function M.circulating(node, road, outline, drawing)
 		materials = { profile.asphalt },
 		recipe = {
 			width = ring - inner,
-			lanes = lanes,
+			tracks = wear.lanes(lanes),
 			age = profile.weather,
 			grain = profile.grain,
 			wear = profile.wear,

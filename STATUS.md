@@ -31,6 +31,13 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
   Since: tram rails cross junctions between tram roads (not roundabouts:
   warned), and `garage.ramps` adds switchback, split, helix and auto layouts
   (straight stays the default, unchanged), each route-checked to the roof.
+  Since: surface wear is generic. A recipe's `tracks` (bands along the
+  surface: at, half, grime, polish, sink, rut, scuff, mottle) replace the
+  engine's lanes and rut; `lib/road/wear.luau` says what a car lane (two tyre
+  tracks and a drip) or a street without traffic (one polished path) leaves.
+  Old `lanes`/`rut` recipes load as lane tracks. A unit test checks lane
+  tracks against the old formula; a GPU render of a weathered avenue differs
+  from the previous build by at most 9/255 in 4 pixels.
   Open: level-crossing barriers are drawn raised; water is opaque; quays are
   straight; no tram poles at junction corners; an outside helix is not checked
   against neighbours; the automatic join after remove/edit needs every road field equal;

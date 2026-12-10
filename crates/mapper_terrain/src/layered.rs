@@ -35,12 +35,20 @@ struct GpuMark {
     more: Vec4,
 }
 
+#[derive(ShaderType, Reflect, Debug, Clone, Copy, Default)]
+struct GpuTrack {
+    // at, half, grime, polish
+    band: Vec4,
+    // sink, rut, scuff, mottle
+    look: Vec4,
+}
+
 #[derive(ShaderType, Reflect, Debug, Clone)]
 struct Params {
     shape: Vec4,
     state: Vec4,
     tiles: Vec4,
-    lanes: [Vec4; 3],
+    tracks: [GpuTrack; TRACKS],
     seed: u32,
     feather: Vec2,
     marks: [GpuMark; MARKS],
@@ -76,9 +84,12 @@ impl LayeredSurface {
                 ),
             };
         }
-        let mut lanes = [Vec4::ZERO; 3];
-        for (i, &lane) in recipe.lanes.iter().take(LANES).enumerate() {
-            lanes[i / 4][i % 4] = lane;
+        let mut tracks = [GpuTrack::default(); TRACKS];
+        for (to, t) in tracks.iter_mut().zip(&recipe.tracks) {
+            *to = GpuTrack {
+                band: Vec4::new(t.at, t.half, t.grime, t.polish),
+                look: Vec4::new(t.sink, t.rut, t.scuff, t.mottle),
+            };
         }
         let mut tiles = Vec4::ONE;
         for (i, slot) in slots.iter().take(SLOTS).enumerate() {
@@ -92,15 +103,15 @@ impl LayeredSurface {
         };
         LayeredSurface {
             params: Params {
-                shape: Vec4::new(recipe.width, recipe.age, recipe.grain, recipe.rut),
+                shape: Vec4::new(recipe.width, recipe.age, recipe.grain, 0.),
                 state: Vec4::new(
                     recipe.wear,
                     f32::from(u8::from(recipe.upright)),
-                    recipe.lanes.len().min(LANES) as f32,
+                    recipe.tracks.len().min(TRACKS) as f32,
                     recipe.marks.len().min(MARKS) as f32,
                 ),
                 tiles,
-                lanes,
+                tracks,
                 seed: recipe.seed,
                 feather: recipe.feather.into(),
                 marks,

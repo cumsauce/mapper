@@ -60,7 +60,9 @@ cuts stay inside the copy.
 - `profile.weather` (0 to 1, default 0.4) ages roads and intersections: tyre
   marks, oil, dust, cracks, repairs and faded paint, with matching relief and
   shine, and chips and shifts kerb stones. `wear` fades paint alone, `grain` mottles, `ruts` presses wheel
-  tracks, `traffic_marks: false` keeps lanes unmarked and `shoulder` adds a
+  tracks, `traffic_marks: false` keeps lanes unmarked (a street without traffic
+  gets one polished path down its middle instead: `lib/road/wear.luau` says
+  which wear tracks each leaves) and `shoulder` adds a
   gravel verge that fades into the ground (solid without the plugin; run
   `road_conform` so the ground meets it). A building's
   `facade.weather` (default 0.35) adds grime and rain streaks.
