@@ -14,6 +14,13 @@
 --       the part of the ring below the edge moved `offset` along y (or above)
 --   shore.plan(dir, q) -> [x, z]               a frame point back on the plan
 --   shore.runs(dir, edge) -> {{plan points}}   the wet runs, as plan polylines
+--   shore.as_edge(dir, points) -> edge
+--       a plan polyline running x falling (such as an offset of the edge)
+--       as an edge to clip by: its ends carried on 20 m, any point that
+--       would turn back in x dropped
+--   shore.within(points, ring) -> points?
+--       the longest part of a polyline, its ends carried on 20 m, inside
+--       the ring: its ends lie on the ring's outline
 local v = require("vec")
 
 local M = {}
@@ -272,6 +279,85 @@ function M.runs(dir, edge)
 		out[#out + 1] = run
 	end
 	return out
+end
+
+-- A polyline with its first and last sides carried on `by` meters.
+local function extended(points, by)
+	local n = #points
+	local out = table.clone(points)
+	local d0 = v.unit(v.sub(points[1], points[2]))
+	local d1 = v.unit(v.sub(points[n], points[n - 1]))
+	out[1] = v.add(points[1], v.scale(d0, by))
+	out[n] = v.add(points[n], v.scale(d1, by))
+	return out
+end
+
+function M.as_edge(dir, points)
+	if #points < 2 then
+		return {}
+	end
+	local out = {}
+	for _, p in extended(points, 20) do
+		local q = frame(dir, p)
+		local last = out[#out]
+		if last == nil or q[1] < last[1] - 1e-6 then
+			out[#out + 1] = { q[1], q[2], false }
+		end
+	end
+	return out
+end
+
+function M.within(points, ring)
+	if #points < 2 then
+		return nil
+	end
+	local line = extended(points, 20)
+	-- Pieces of each side between its crossings of the ring, kept inside.
+	local runs, run = {}, nil
+	for i = 1, #line - 1 do
+		local a, b = line[i], line[i + 1]
+		local d = v.sub(b, a)
+		local ts = { 0, 1 }
+		for k = 1, #ring do
+			local p, q = ring[k], ring[k % #ring + 1]
+			local e = v.sub(q, p)
+			local denom = v.cross(d, e)
+			if math.abs(denom) > 1e-12 then
+				local w = v.sub(p, a)
+				local t, u = v.cross(w, e) / denom, v.cross(w, d) / denom
+				if t > 0 and t < 1 and u >= 0 and u <= 1 then
+					ts[#ts + 1] = t
+				end
+			end
+		end
+		table.sort(ts)
+		for k = 1, #ts - 1 do
+			local p = v.add(a, v.scale(d, ts[k]))
+			local q = v.add(a, v.scale(d, ts[k + 1]))
+			if v.length(v.sub(q, p)) > 1e-6 then
+				if geo.inside(v.scale(v.add(p, q), 0.5), ring) then
+					if run == nil then
+						run = { p }
+						runs[#runs + 1] = run
+					end
+					run[#run + 1] = q
+				else
+					run = nil
+				end
+			end
+		end
+	end
+	local best, most = nil, 0
+	for _, r in runs do
+		local long = 0
+		for i = 1, #r - 1 do
+			long += v.length(v.sub(r[i + 1], r[i]))
+		end
+		if long > most then
+			best, most = r, long
+		end
+	end
+	return best
 end
 
 return M

@@ -87,6 +87,7 @@ struct Shipped {
     generators: Vec<Generator>,
     ops: Vec<crate::plugin::PluginOp>,
     reports: Vec<crate::plugin::PluginReport>,
+    hooks: Vec<crate::plugin::PluginHook>,
 }
 
 /// A plugin that ships inside Mapper: its manifest and every embedded file
@@ -110,6 +111,7 @@ fn builtin() -> &'static Shipped {
             generators: Vec::new(),
             ops: Vec::new(),
             reports: Vec::new(),
+            hooks: Vec::new(),
         };
         let plugins: BTreeSet<&str> = embedded::FILES
             .iter()
@@ -170,6 +172,13 @@ fn builtin() -> &'static Shipped {
                     modules: modules.clone(),
                 });
             }
+            if let Some(script) = &manifest.hooks.deleted {
+                found.hooks.push(crate::plugin::PluginHook {
+                    plugin: plugin.to_owned(),
+                    source: entry(script),
+                    modules: modules.clone(),
+                });
+            }
             for decl in manifest.ops {
                 found.ops.push(crate::plugin::PluginOp {
                     plugin: plugin.to_owned(),
@@ -190,6 +199,11 @@ pub(crate) fn shipped() -> &'static Vec<Generator> {
 /// The shaping ops of the built-in plugins, which every project has.
 pub fn builtin_ops() -> &'static [crate::plugin::PluginOp] {
     &builtin().ops
+}
+
+/// The `deleted` hooks of the built-in plugins, which every project runs.
+pub fn builtin_hooks() -> &'static [crate::plugin::PluginHook] {
+    &builtin().hooks
 }
 
 /// The reports of the built-in plugins.

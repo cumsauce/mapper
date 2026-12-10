@@ -171,7 +171,8 @@ pub struct Recipe {
     /// Bands of wear along it.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub tracks: Vec<Track>,
-    /// Patches of wear over an area.
+    /// Patches of wear over an area. Where they overlap they wear as one:
+    /// the most of each field, not the sum.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub paths: Vec<WearPath>,
     /// Age: wear along the tracks, cracks, repairs, dust and grime, 0 to 1.
@@ -393,11 +394,14 @@ impl Recipe {
             h -= track.sink * self.age * track.profile(x).max(0.);
             h -= track.rut * 0.05 * track.rutted(x, patch).powi(2);
         }
+        // Paths wear as a union: where they overlap, the most of each.
+        let (mut sink, mut rut) = (0_f32, 0_f32);
         for path in self.paths.iter().take(PATHS) {
             let d = path.distance(p);
-            h -= path.sink * self.age * path.profile(d).max(0.);
-            h -= path.rut * 0.05 * rutted(d, path.half, patch).powi(2);
+            sink = sink.max(path.sink * path.profile(d).max(0.));
+            rut = rut.max(path.rut * rutted(d, path.half, patch).powi(2));
         }
+        h -= sink * self.age + rut * 0.05;
         h -= 0.008 * self.crack([x, s]);
         let rough = self.ragged(p);
         for mark in self.marks.iter().take(MARKS) {
@@ -467,6 +471,8 @@ impl Recipe {
                 shade *= 1. - track.rut * 0.35 * track.rutted(x, patch);
             }
         }
+        // Paths wear as a union: where they overlap, the most of each.
+        let (mut grime, mut polish, mut rut) = (0_f32, 0_f32, 0_f32);
         for path in self.paths.iter().take(PATHS) {
             let d = path.distance(p);
             let mut w = path.profile(d).max(0.);
@@ -474,12 +480,12 @@ impl Recipe {
                 let blot = clamp01((noise(p, [0.4, 2.5], seed ^ 41) - 0.35) * 2.);
                 w *= 1. - path.mottle * (1. - blot);
             }
-            shade *= 1. - age * path.grime * w;
-            out.roughness -= age * path.polish * w;
-            if path.rut > 0. {
-                shade *= 1. - path.rut * 0.35 * rutted(d, path.half, patch);
-            }
+            grime = grime.max(path.grime * w);
+            polish = polish.max(path.polish * w);
+            rut = rut.max(path.rut * rutted(d, path.half, patch));
         }
+        shade *= (1. - age * grime) * (1. - rut * 0.35);
+        out.roughness -= age * polish;
         if self.width > 0. && age > 0. {
             // Repairs in newer asphalt, and dust in the gutters.
             let [rx, rs] = self.ragged(p);
@@ -733,6 +739,48 @@ mod tests {
         let at = |t: f32| r.height([1. + 0.3 * t.cos(), 2. + 0.3 * t.sin()], 0.);
         let base = |t: f32| bare.height([1. + 0.3 * t.cos(), 2. + 0.3 * t.sin()], 0.);
         assert!(((at(0.) - base(0.)) - (at(2.) - base(2.))).abs() < 1e-6);
+    }
+
+    #[test]
+    fn overlapping_paths_wear_as_one() {
+        let path = WearPath {
+            a: [0.5, -4.],
+            b: [0.5, 4.],
+            half: 0.6,
+            grime: 0.4,
+            polish: 0.3,
+            sink: 0.02,
+            rut: 0.4,
+            scuff: 1.,
+            mottle: 0.5,
+        };
+        let one = Recipe {
+            paths: vec![path],
+            ..worn()
+        };
+        let two = Recipe {
+            paths: vec![
+                WearPath {
+                    b: [0.5, 1.],
+                    ..path
+                },
+                WearPath {
+                    a: [0.5, -1.],
+                    ..path
+                },
+            ],
+            ..worn()
+        };
+        for i in 0..300 {
+            let p = [-0.2 + i as f32 * 0.0047, -1. + i as f32 * 0.0067];
+            let (a, b) = (one.shade(p, &under(), 0.), two.shade(p, &under(), 0.));
+            for k in 0..3 {
+                assert!((a.color[k] - b.color[k]).abs() < 1e-5, "{p:?}");
+                assert!((a.normal[k] - b.normal[k]).abs() < 1e-4, "{p:?}");
+            }
+            assert!((a.roughness - b.roughness).abs() < 1e-5, "{p:?}");
+            assert!((one.height(p, 0.) - two.height(p, 0.)).abs() < 1e-6);
+        }
     }
 
     #[test]

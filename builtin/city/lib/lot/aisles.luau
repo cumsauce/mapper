@@ -2,14 +2,16 @@
 -- down the middle of each aisle between bay rows, and one across the lot at
 -- its middle joining them, each running to the lot's edge (its streets).
 -- Cut where a quad of `blocked` (a car park building) stands, and joined to
--- each point of `doors` (a building's entry) by a short aisle. Segments meet
+-- each point of `doors` (a building's entry) by a short aisle. Each segment
+-- of `fronts` (a building's front, 1.5 m out, where its doors' walks end) is
+-- an aisle too, split at the doors on it. Segments meet
 -- exactly where they cross. The rows are laid out as lot.luau paints them.
 --
 --   local aisles = require("lot/aisles")
 --   aisles.BAY, aisles.DEEP, aisles.ROWS   bay width and depth, the repeat of
 --                                           two rows and an aisle
 --   aisles.frame(ring) -> along, into, origin   the lot's grain (longest side)
---   aisles.walks(ring, blocked, doors) -> {Walk}?   plan points, nil if none
+--   aisles.walks(ring, blocked, doors, fronts) -> {Walk}?   plan points, nil if none
 local v = require("vec")
 
 local M = {}
@@ -78,7 +80,7 @@ local function nearest_on(a, b, p)
 	return v.add(a, v.scale(ab, t)), t
 end
 
-function M.walks(ring, blocked, doors)
+function M.walks(ring, blocked, doors, fronts)
 	local along, into, origin = M.frame(ring)
 	local function world(u, w)
 		return v.add(origin, v.add(v.scale(along, u), v.scale(into, w)))
@@ -182,6 +184,22 @@ function M.walks(ring, blocked, doors)
 				at = piece[2]
 			end
 			add(at, door)
+		end
+	end
+	-- Along each front, through the doors on it.
+	for _, front in fronts or {} do
+		local stops = { { 0, front[1] }, { 1, front[2] } }
+		for _, door in doors or {} do
+			local q, t = nearest_on(front[1], front[2], door)
+			if v.length(v.sub(q, door)) < 0.01 and t > 0 and t < 1 then
+				stops[#stops + 1] = { t, door }
+			end
+		end
+		table.sort(stops, function(a, b)
+			return a[1] < b[1]
+		end)
+		for i = 1, #stops - 1 do
+			add(stops[i][2], stops[i + 1][2])
 		end
 	end
 	if #pieces == 0 then

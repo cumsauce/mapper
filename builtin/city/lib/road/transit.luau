@@ -12,8 +12,8 @@
 --       lanes: road/lanes.lanes(net) (zero-based `next`)
 --   transit.clean(stops) -> the stops as published (drawing fields left out)
 --
--- Bus stops: where a road's `bus_stop` props stand (the same places
--- road/dress puts them), and on a bus_lane road without them every
+-- Bus stops: where road/dress stood a road's `bus_stop` props (net.bus_stops,
+-- so call this after network.build), and on a bus_lane road without them every
 -- `profile.bus_stops` meters (default 400; 0 for none). Tram stops: every
 -- `profile.tram_stops` meters on a tram road (default 400; 0 for none), at
 -- least one on each road long enough. Stops placed here get a shelter.
@@ -93,49 +93,16 @@ local function on_bus(p)
 	return b == true or (type(b) == "number" and b > 0)
 end
 
--- Where road/dress stands a road's `bus_stop` props on `side`: {s}.
-local function dressed(road, openings, side)
-	local p = road.profile
-	local every = props.spacing(p, "bus_stop")
-	local one_way = if side > 0 then p.lanes_forward else p.lanes_back
-	if not every or one_way == 0 or p.traffic == false then
-		return {}
-	end
-	local from, to = road.setback[1], road.axis.length - road.setback[2]
-	if to - from < 0.5 then
-		return {}
-	end
-	local set = p.props.bus_stop
-	local low, high = 0, road.axis.length
-	if set and set.along then
-		low, high = set.along[1], set.along[2]
-	end
-	-- road/dress: bus_stop is the 7th of its kinds, at phase 0.6.
-	local phase = 0.6 + (if side > 0 then 0 else 0.37)
-	local s = (from + 2) + (math.fmod(phase, 1) * math.min(every, to - from))
+-- Where road/dress stood road `index`'s `bus_stop` props on `side` (it
+-- lists them in net.bus_stops while building): {s}, in order.
+local function dressed(net, index, side)
 	local out = {}
-	local n = 0
-	while s < (to - 2) and n < 2000 do
-		local here = s
-		s += math.max(every, 0.5)
-		n += 1
-		if here < low or here > high then
-			continue
-		end
-		local crowded = false
-		for _, o in openings do
-			if o.slip.side == side then
-				local sp = place.span(o.slip)
-				local g = o.gap or sp
-				if here > math.min(sp[1], g[1]) and here < math.max(sp[2], g[2]) then
-					crowded = true
-				end
-			end
-		end
-		if not crowded then
-			table.insert(out, here)
+	for _, placed in net.bus_stops or {} do
+		if placed.road == index and placed.side == side then
+			table.insert(out, placed.s)
 		end
 	end
+	table.sort(out)
 	return out
 end
 
@@ -154,7 +121,6 @@ local function spaced(from, to, every)
 end
 
 function M.stops(net)
-	local network = require("road/network")
 	local out = {}
 	for index, road in net.roads do
 		local p = road.profile
@@ -190,17 +156,17 @@ function M.stops(net)
 			end
 			table.insert(out, stop)
 		end
-		local openings = network.openings(net, index)
 		for _, side in { 1, -1 } do
 			local one_way = if side > 0 then p.lanes_forward else p.lanes_back
 			if one_way == 0 then
 				continue
 			end
-			local found = dressed(road, openings, side)
+			local found = dressed(net, index, side)
 			for _, s in found do
 				add("bus", side, s, false)
 			end
-			if #found == 0 and on_bus(p) then
+			-- A road given bus_stop props has its stops there only.
+			if props.spacing(p, "bus_stop") == nil and on_bus(p) then
 				for _, s in spaced(from, to, p.bus_stops or M.SPACING) do
 					add("bus", side, s, true)
 				end

@@ -150,6 +150,8 @@ pub enum ShapeOp {
     /// Delete entities: those named in `ids`, every member of `group`, and
     /// every entity of `kind` (such as `road_node`), together. Cuts aimed only
     /// at a deleted brush go with it. At least one must be given and match.
+    /// Then each plugin's `deleted` hook may tidy up in the same change,
+    /// such as rejoining a road that deleted side streets had split.
     Delete {
         #[serde(default)]
         ids: Vec<String>,

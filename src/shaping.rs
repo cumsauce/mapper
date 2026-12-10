@@ -126,6 +126,8 @@ thread_local! {
     static ROOT: std::cell::RefCell<Option<std::path::PathBuf>> = Default::default();
     /// The selection a tool or script runs with.
     static SELECTION: std::cell::RefCell<Vec<String>> = Default::default();
+    /// A `deleted` hook is running, so its own deletes run no hooks.
+    static HOOKING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// Plugin ops running inside one another.
     static DEPTH: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
@@ -170,6 +172,40 @@ fn custom(
         crate::script::run_op(project, &found.source, &found.modules, &args, seed, touched);
     DEPTH.set(depth);
     result
+}
+
+/// Runs every `deleted` hook, built-in and of the plugins the project
+/// enables, after a delete removed `deleted`; then the ops each returns.
+fn after_delete(
+    project: &mut Project,
+    deleted: &[Entity],
+    group: Option<&str>,
+    touched: &mut BTreeSet<String>,
+) -> Result<(), String> {
+    if HOOKING.get() {
+        return Ok(());
+    }
+    let mut hooks = crate::generate::builtin_hooks().to_vec();
+    if let (Some(root), Ok(library)) = (root(), crate::plugin::library()) {
+        hooks.extend(crate::plugin::enabled_hooks(&library, &root));
+    }
+    if hooks.is_empty() {
+        return Ok(());
+    }
+    HOOKING.set(true);
+    let result = hooks.iter().try_for_each(|hook| {
+        let ops = crate::script::run_hook(
+            project,
+            &hook.source,
+            &hook.modules,
+            deleted,
+            group,
+            touched,
+        )?;
+        ops.iter().try_for_each(|op| nested(project, op, touched))
+    });
+    HOOKING.set(false);
+    result.map_err(|e| format!("after delete: {e}"))
 }
 
 fn apply_ops(

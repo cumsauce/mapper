@@ -386,7 +386,9 @@ function M.split(G)
 		end
 		start += 2 * stall + aisle
 	end
-	start = b[4] - WALL - 0.1 - stall
+	-- A hair further in than the front's rows, so the last stall's back
+	-- is not left on the inset outline by rounding (and dropped).
+	start = b[4] - WALL - 0.15 - stall
 	while start > g1 do
 		for i, rv in ipairs({ start, start - stall - aisle }) do
 			if rv >= g1 + aisle then

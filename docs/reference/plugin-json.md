@@ -12,6 +12,7 @@ Every field of a plugin's manifest. Types are written as Luau types: `{T}` is a 
 | `api`? | `number` | The registration format (`contributes`) the plugin is written for. |
 | `contributes`? | `Contributes` | Where the editor offers the tools: buttons, strips, sections, menus. |
 | `generators`? | `{GeneratorDecl}` | Scripts that build the entity kinds this plugin defines. |
+| `hooks`? | `Hooks` | Scripts run after core edits, so the plugin can tidy what they leave. |
 | `icon`? | `string?` | A PNG or SVG file in the plugin folder, shown in Settings. |
 | `id` | `string` | Names the install folder and is what projects record. |
 | `name` | `string` |  |
@@ -87,6 +88,14 @@ A script that builds entities of some kinds; see `docs/generators.md`.
 | `per_entity`? | `boolean` | Each entity builds on its own, so it runs (and is cached) per entity. |
 | `script` | `string` | A `.luau` file in the plugin folder returning `function(ctx)`. |
 | `validate`? | `string?` | A `.luau` file returning `function(kind, data)`, which returns what is wrong with an entity's data or nil. It runs after the kind's schema, for what a schema cannot say, sandboxed and with no map access. |
+
+## `Hooks`
+
+A plugin's hooks: `.luau` files in its folder, run in the op sandbox.
+
+| Field | Type | |
+| --- | --- | --- |
+| `deleted`? | `string?` | Returns `function(deleted: {Entity}, group: string?) -> {ShapeOp}?`, run after every `delete` op with the entities it removed (as they were) and the group it was given. The ops it returns, and its own map edits, belong to the same change. |
 
 ## `KindDoc`
 

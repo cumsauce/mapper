@@ -7,6 +7,7 @@
 local v = require("vec")
 local data = require("building/data")
 local layouts = require("building/garage_layouts")
+local presets = require("road/presets")
 local M = {}
 
 local K = layouts.K
@@ -119,10 +120,69 @@ local function overlaps(a, b)
 	return false
 end
 
+-- How far the segment a..b comes to the segment c..d.
+local function apart(a, b, c, d)
+	local function to(p, x, y)
+		local xy = v.sub(y, x)
+		local l2 = v.dot(xy, xy)
+		local t = 0
+		if l2 > 1e-12 then
+			t = math.clamp(v.dot(v.sub(p, x), xy) / l2, 0, 1)
+		end
+		return v.length(v.sub(p, v.add(x, v.scale(xy, t))))
+	end
+	local ab, cd = v.sub(b, a), v.sub(d, c)
+	local d1, d2 = v.cross(ab, v.sub(c, a)), v.cross(ab, v.sub(d, a))
+	local d3, d4 = v.cross(cd, v.sub(a, c)), v.cross(cd, v.sub(b, c))
+	if d1 * d2 < 0 and d3 * d4 < 0 then
+		return 0
+	end
+	return math.min(to(a, c, d), to(b, c, d), to(c, a, b), to(d, a, b))
+end
+
+-- Whether a road's axis `points` with `half` its width each side comes
+-- onto the polygon `ring`.
+local function under_road(ring, points, half)
+	for i = 1, #points - 1 do
+		local a, b = points[i], points[i + 1]
+		if geo.inside(a, ring) or geo.inside(b, ring) then
+			return true
+		end
+		for j = 1, #ring do
+			if apart(a, b, ring[j], ring[j % #ring + 1]) < half then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+-- A road's axis in plan, from its from node through its via points to its
+-- to node, and half its width with sidewalks; nil when its ends are not
+-- nodes (a merge).
+local function road_axis(ctx, k)
+	local points = {}
+	local first = type(k.from) == "string" and ctx.get(k.from)
+	local last = type(k.to) == "string" and ctx.get(k.to)
+	if not (first and last and first.kind.type == "road_node" and last.kind.type == "road_node") then
+		return nil
+	end
+	local a = first.transform.translation
+	points[1] = { a[1], a[3] }
+	for _, p in ipairs(k.via or {}) do
+		points[#points + 1] = { p[1], p[3] }
+	end
+	local b = last.transform.translation
+	points[#points + 1] = { b[1], b[3] }
+	local profile = presets.profile(k.profile)
+	return points, presets.width(profile) / 2 + (profile.sidewalk or 0)
+end
+
 -- The helix tower outside the plan, in the world; warns when it overlaps
--- another building. This reads every entity, so only such a garage's
--- result depends on the rest of the map.
-local function tower(ctx, e, G, r)
+-- another building, a road (its axis and width, roughly) or a ground other
+-- than the one the garage stands on, or leaves that one. This reads every
+-- entity, so only such a garage's result depends on the rest of the map.
+local function tower(ctx, e, G, r, ring_of_garage)
 	local corners = { { r[1], r[3] }, { r[2], r[3] }, { r[2], r[4] }, { r[1], r[4] } }
 	local ring, shrunk = {}, {}
 	local mu, mv = (r[1] + r[2]) / 2, (r[3] + r[4]) / 2
@@ -145,6 +205,42 @@ local function tower(ctx, e, G, r)
 				ctx.out.warn(
 					string.format("%s: the helix tower outside the garage overlaps %s; move one or pick other ramps", e.id, other.id)
 				)
+			end
+		elseif other.id ~= e.id and not other.hidden and type(k) == "table" and k.type == "road" then
+			local points, half = road_axis(ctx, k)
+			if points and under_road(shrunk, points, half) then
+				ctx.out.warn(
+					string.format("%s: the helix tower outside the garage overlaps road %s; move one or pick other ramps", e.id, other.id)
+				)
+			end
+		elseif not other.hidden and type(k) == "table" and k.type == "ground" and type(k.outline) == "table" then
+			local outline = {}
+			for i, p in ipairs(k.outline) do
+				local q = geo.transform(p, other.transform)
+				outline[i] = { q[1], q[3] }
+			end
+			if #outline >= 3 then
+				local middle = { 0, 0 }
+				for _, p in ipairs(ring_of_garage) do
+					middle = v.add(middle, v.scale(p, 1 / #ring_of_garage))
+				end
+				if geo.inside(middle, outline) then
+					local off = false
+					for _, p in ipairs(shrunk) do
+						if not geo.inside(p, outline) then
+							off = true
+						end
+					end
+					if off then
+						ctx.out.warn(
+							string.format("%s: the helix tower outside the garage stands partly off its ground %s", e.id, other.id)
+						)
+					end
+				elseif overlaps(shrunk, outline) then
+					ctx.out.warn(
+						string.format("%s: the helix tower outside the garage overlaps ground %s; move one or pick other ramps", e.id, other.id)
+					)
+				end
 			end
 		end
 	end
@@ -295,7 +391,7 @@ function M.publish(ctx, e, G, lay, stalls, ring, col)
 		for i, p in ipairs(path.points) do
 			points[i] = world(p)
 		end
-		local width = path.kind == "ramp" and G.width or 3
+		local width = path.width or (path.kind == "ramp" and G.width or 3)
 		data.chain(col, points, width, path.kind, level(path.points[1][3]))
 	end
 
@@ -303,8 +399,15 @@ function M.publish(ctx, e, G, lay, stalls, ring, col)
 	entry.use = "garage"
 	data.door(entry, entry_at, { outward[1], outward[3] }, "garage", G.width + 1)
 	entry.garage = { levels = #heights, bays = #stalls, entry = data.point(entry_at) }
+	-- The stair core's street door, people's way in.
+	local core = lay.core
+	if core then
+		local at = frame.at(core.door[1], core.door[2], G.base)
+		data.door(entry, at, { outward[1], outward[3] }, "service", core.width)
+		data.walk(col, world(core.inside), frame.at(core.door[1], -1.5, G.base), core.width, "door", 0)
+	end
 	if lay.tower then
-		entry.garage.tower = tower(ctx, e, G, lay.tower)
+		entry.garage.tower = tower(ctx, e, G, lay.tower, ring)
 	end
 	col.buildings[#col.buildings + 1] = entry
 end

@@ -69,9 +69,11 @@ fn two_crossing_roads_walk_as_one_piece_with_signalled_crossings() {
     let walks = data(&editor.project, "walks");
     assert!(!walks.is_empty());
     // A crosswalk over each of the four arms, governed by the signals.
-    let crossings: Vec<&Value> = walks.iter().filter(|w| w["kind"] == "crossing").collect();
+    let crossings: Vec<&Value> = walks
+        .iter()
+        .filter(|w| w["kind"] == "crossing" && w["signal"].is_string())
+        .collect();
     assert_eq!(crossings.len(), 4, "{crossings:?}");
-    assert!(crossings.iter().all(|w| w["signal"].is_string()));
     assert!(walks.iter().all(|w| w["width"].as_f64().unwrap() > 0.));
     // Sidewalks along both sides of every arm, round the corners and over
     // the crosswalks: one piece.
@@ -104,7 +106,8 @@ fn two_crossing_roads_walk_as_one_piece_with_signalled_crossings() {
     }
     let report = roads_report(&editor.project);
     assert_eq!(report["walk_count"].as_f64().unwrap() as usize, walks.len());
-    assert_eq!(report["crossing_count"].as_f64(), Some(4.));
+    // Those four and one across each of the four dead ends.
+    assert_eq!(report["crossing_count"].as_f64(), Some(8.));
 }
 
 #[test]
@@ -264,5 +267,106 @@ fn a_level_crossing_publishes_barrier_arms_to_turn() {
         walks
             .iter()
             .any(|w| w["kind"] == "crossing" && w["owner"] == c["node"])
+    );
+}
+
+#[test]
+fn a_dead_end_street_walks_as_one_piece() {
+    let editor = roads(json!([road("a", json!([[-100, 0, 0], [100, 0, 0]]))]));
+    let walks = data(&editor.project, "walks");
+    // Each end joins its two sidewalks across the road.
+    let across: Vec<&Value> = walks.iter().filter(|w| w["kind"] == "crossing").collect();
+    assert_eq!(across.len(), 2, "{walks:?}");
+    for w in across {
+        let (a, b) = (point(&w["a"]), point(&w["b"]));
+        assert!((a[0] - b[0]).abs() < 0.01 && a[2] * b[2] < 0., "{w}");
+    }
+    assert_eq!(pieces(&walks), 1, "{walks:?}");
+}
+
+#[test]
+fn bus_stops_are_where_their_props_stand_and_not_in_a_tunnel() {
+    let editor = roads(json!([
+        {"op": "terrain_create", "id": "land", "center": [0, 0, 0], "size": [240, 200], "spacing": 4},
+        {"op": "terrain_sculpt", "id": "land", "mode": "raise", "at": [0, 0], "radius": 60, "amount": 24},
+        {"op": "road", "id": "a", "points": [[-110, 0, 0], [110, 0, 0]],
+         "profile": {"props": {"bus_stop": {"spacing": 20, "asset": "stop.glb"}}}},
+        {"op": "road_conform", "terrain": "land"},
+    ]));
+    let stops: Vec<Value> = data(&editor.project, "stops")
+        .into_iter()
+        .filter(|s| s["kind"] == "bus")
+        .collect();
+    let (lowered, _) = lower(&editor.project);
+    let placed: Vec<[f32; 3]> = lowered
+        .entities
+        .values()
+        .filter(|e| e.id.contains("#bus_stop"))
+        .map(|e| e.transform.translation)
+        .collect();
+    assert!(!placed.is_empty());
+    assert_eq!(stops.len(), placed.len(), "{stops:?} {placed:?}");
+    for s in &stops {
+        let at = point(&s["at"]);
+        assert!(
+            placed.iter().any(|p| (p[0] as f64 - at[0]).abs() < 0.01),
+            "{s} {placed:?}"
+        );
+        // None under the hill, where the road tunnels.
+        assert!(at[0].abs() > 20., "{s}");
+    }
+}
+
+#[test]
+fn a_ramp_sidewalk_joins_its_host_and_the_host_sidewalk_bends_round_the_slip_lane() {
+    let mut editor = roads(json!([
+        {"op": "road", "id": "a", "preset": "street", "points": [[-200, 0, 0], [200, 0, 0]]},
+        road("c", json!([[0, 0, 60], [0, 0, 120]])),
+    ]));
+    let node = editor
+        .project
+        .entities
+        .values()
+        .find(|e| {
+            matches!(&e.kind, crate::EntityKind::Custom { kind, .. } if kind == "road_node")
+                && (e.transform.translation[2] - 60.).abs() < 0.5
+        })
+        .unwrap()
+        .id
+        .clone();
+    let host = editor
+        .project
+        .entities
+        .values()
+        .find(|e| {
+            matches!(&e.kind, crate::EntityKind::Custom { kind, .. } if kind == "road")
+                && e.id.starts_with('a')
+        })
+        .unwrap()
+        .id
+        .clone();
+    let ramp: crate::Command = serde_json::from_value(json!({"command": "put", "entity": {
+        "id": "ramp", "name": "On ramp", "revision": 0,
+        "transform": {"translation": [0, 0, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1]},
+        "kind": {"type": "road", "from": node, "to": host, "radius": 60, "spiral": 20,
+            "profile": {"lanes_forward": 1, "lanes_back": 0, "sidewalk": 2},
+            "merge": {"at": [40, 0, 7.6], "lane": 30, "taper": 20}}}}))
+    .unwrap();
+    editor.apply(vec![ramp]).unwrap();
+    let walks = data(&editor.project, "walks");
+    // The ramp's sidewalks run on into the host's: one piece in all.
+    assert!(walks.iter().any(|w| w["owner"] == "ramp"));
+    assert_eq!(pieces(&walks), 1, "{walks:?}");
+    // Beside the slip lane the host's sidewalk is pushed out past its usual
+    // line (5.4 m half width + 1.25 m).
+    assert!(
+        walks
+            .iter()
+            .filter(|w| w["owner"] == host.as_str() && w["kind"] == "sidewalk")
+            .any(|w| {
+                let a = point(&w["a"]);
+                a[2] > 7.5 && a[2] < 10.5
+            }),
+        "{walks:?}"
     );
 }

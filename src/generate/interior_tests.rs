@@ -65,8 +65,14 @@ fn handrails_follow_the_stair_only_when_asked() {
     assert!(vertices(&railed, RAIL) > 200);
     let rail = railed.iter().find(|(_, e)| is(e, RAIL));
     assert_eq!(rail.unwrap().1.group.as_deref(), Some("block"));
-    // Nothing else changed.
-    assert_eq!(without(&plain, RAIL), without(&railed, RAIL));
+    // Nothing else changed. Patches are numbered in the order their
+    // materials were first drawn, so the rails shift the numbers of those
+    // after them: compare them in any order.
+    let (a, b) = (without(&plain, RAIL), without(&railed, RAIL));
+    assert_eq!(a.len(), b.len());
+    for kind in &a {
+        assert!(b.contains(kind), "{kind:?}");
+    }
 }
 
 #[test]

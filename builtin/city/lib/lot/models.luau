@@ -5,8 +5,12 @@
 --
 --   local models = require("lot/models")
 --   models.KINDS                    every item kind
---   models.draw(ctx, d, owner, props, item, id, base, facing, to, height)
---       height(p) is the ground's height at a plan point
+--   models.draw(ctx, d, owner, props, item, id, base, facing, to, height, joint)
+--       height(p) is the ground's height at a plan point; joint (line items):
+--       {before, after}, the directions of the pieces of the same kind
+--       meeting this one's ends (models.joints finds them)
+--   models.joints(items, plan) -> {[index]: {before, after}}
+--   models.coping(a, b, before, after, half) -> the 4 corners of a quay's coping
 local vec = require("vec")
 local place = require("lot/place")
 
@@ -112,27 +116,61 @@ local function railing(d, a, b, height)
 	end
 end
 
+-- The way to push a joint's point out to the right so both sides it joins
+-- stay `1` from their lines: d1 runs into the joint, d2 out of it.
+local function mitre(d1, d2)
+	local n = vec.unit(vec.add(vec.right(d1), vec.right(d2)))
+	local c = math.max(vec.dot(n, vec.right(d2)), 0.5)
+	return vec.scale(n, 1 / c)
+end
+
+-- The coping on a quay piece from `a` to `b`, `half` meters each side of
+-- the line, mitred against the piece before (running `before`) and after
+-- (running `after`): {a left, b left, b right, a right}. Neighbours
+-- computed this way share their corners exactly.
+function M.coping(a, b, before, after, half)
+	local d = vec.unit(vec.sub(b, a))
+	local ma, mb = mitre(before or d, d), mitre(d, after or d)
+	return {
+		vec.sub(a, vec.scale(ma, half)),
+		vec.sub(b, vec.scale(mb, half)),
+		vec.add(b, vec.scale(mb, half)),
+		vec.add(a, vec.scale(ma, half)),
+	}
+end
+
 -- A quay wall: a stone face dropping `drop` meters from the ground's edge
--- toward the water on the right, with coping along the top.
-local function quay(d, a, b, drop, height)
+-- toward the water on the right, with coping along the top. Pieces of one
+-- quay meeting at a bend share the face's edge and the coping's corners.
+local function quay(d, a, b, drop, height, before, after)
 	local ab = vec.sub(b, a)
 	local side = vec.length(ab)
 	if side < 0.1 then
 		return
 	end
-	local out = vec.right(vec.unit(ab))
+	local dir = vec.unit(ab)
+	local out = vec.right(dir)
+	local toward = { out[1], 0, out[2] }
 	local pieces = math.max(1, math.ceil(side / 2))
 	for m = 0, pieces - 1 do
 		local p = vec.add(a, vec.scale(ab, m / pieces))
 		local q = vec.add(a, vec.scale(ab, (m + 1) / pieces))
-		local top = math.min(height(p), height(q))
-		d:wall(QUAY, p, q, top - drop, top, out)
-		local mid = vec.scale(vec.add(p, q), 0.5)
-		place.block(d, STONE, vec.at(mid, top - 0.02), out, { side / pieces, 0.14, 0.6 })
+		local hp, hq = height(p), height(q)
+		d:quad(QUAY, { vec.at(p, hp - drop), vec.at(q, hq - drop), vec.at(q, hq), vec.at(p, hp) }, toward)
 	end
+	local c = M.coping(a, b, before, after, 0.3)
+	local function low(p)
+		return vec.at(p, height(p) - 0.02)
+	end
+	local function high(p)
+		return vec.at(p, height(p) + 0.12)
+	end
+	d:quad(STONE, { high(c[1]), high(c[2]), high(c[3]), high(c[4]) }, { 0, 1, 0 })
+	d:quad(STONE, { low(c[4]), low(c[3]), high(c[3]), high(c[4]) }, toward)
+	d:quad(STONE, { low(c[2]), low(c[1]), high(c[1]), high(c[2]) }, { -out[1], 0, -out[2] })
 end
 
-function M.draw(ctx, d, owner, props, item, id, base, facing, to, height)
+function M.draw(ctx, d, owner, props, item, id, base, facing, to, height, joint)
 	local kind = item.kind
 	if kind == "railing" or kind == "quay" then
 		if not to then
@@ -142,7 +180,8 @@ function M.draw(ctx, d, owner, props, item, id, base, facing, to, height)
 		if kind == "railing" then
 			railing(d, a, to, height)
 		else
-			quay(d, a, to, item.size or 3, height)
+			joint = joint or {}
+			quay(d, a, to, item.size or 3, height, joint.before, joint.after)
 		end
 		return
 	end
@@ -169,6 +208,36 @@ function M.draw(ctx, d, owner, props, item, id, base, facing, to, height)
 		place.block(d, STONE, base, facing, { 1.4, 0.55, 1.4 })
 		place.block(d, LEAVES, lift(base, 0.55), facing, { 1.1, 0.7, 1.1 })
 	end
+end
+
+-- For each line item, the directions of the items of the same kind whose
+-- far end is its start (before) and whose start is its far end (after).
+function M.joints(items, plan)
+	local ends = {}
+	for i, item in items do
+		if (item.kind == "quay" or item.kind == "railing") and item.to then
+			ends[i] = { plan(item.at), plan(item.to) }
+		end
+	end
+	local function near(p, q)
+		return vec.length(vec.sub(p, q)) < 0.01
+	end
+	local out = {}
+	for i, e in ends do
+		local joint = {}
+		for j, f in ends do
+			if i ~= j and items[i].kind == items[j].kind then
+				if near(f[2], e[1]) then
+					joint.before = vec.unit(vec.sub(f[2], f[1]))
+				end
+				if near(f[1], e[2]) then
+					joint.after = vec.unit(vec.sub(f[2], f[1]))
+				end
+			end
+		end
+		out[i] = joint
+	end
+	return out
 end
 
 return M

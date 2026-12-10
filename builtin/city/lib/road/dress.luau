@@ -4,6 +4,8 @@
 --   local dress = require("road/dress")
 --   dress.tunnel(net, index, placer) -> {{a, b}...}  stretches under the ground
 --   dress.dress(net, ctx, index, openings, placer)
+--       also lists each bus_stop it stands in net.bus_stops:
+--       {road (index), side, s, at (V3), facing (V2)}
 --   dress.exits(net, index, placer)
 --   dress.destination(net, ramp) -> what an exit ramp's signs read
 --   dress.furnish(ctx, road, openings)
@@ -343,6 +345,11 @@ function M.dress(net, ctx, index, openings, placer)
 					facing = scale(right(x.d), -side)
 				end
 				local id = `{owner.id}#{kind}{bit(side)}-{n}`
+				if kind == "bus_stop" then
+					-- Where each stop stands, for road/transit's `stops`.
+					net.bus_stops = net.bus_stops or {}
+					table.insert(net.bus_stops, { road = index, side = side, s = here, at = base, facing = facing })
+				end
 				if kind == "lamp" then
 					local lit = `{owner.id}#glow{bit(side)}-{n}`
 					placer:light(owner, profile.lamp_light, lit, base, facing)

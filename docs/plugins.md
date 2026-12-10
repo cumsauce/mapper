@@ -180,6 +180,25 @@ fields, checked against `params_schema` (`type`, `properties`, `required`,
 plain error with `error(text, 0)`. The built-in `city` plugin's ops (`road`,
 `city_fill` and the rest, in `builtin/city/ops`) are written this way.
 
+## Hooks
+
+`plugin.json` may name scripts that run after core edits, so a plugin can tidy
+what they leave behind:
+
+```json
+"hooks": { "deleted": "hooks/deleted.luau" }
+```
+
+`deleted` returns `function(deleted: {Entity}, group: string?) -> {ShapeOp}?`.
+It runs after every `delete` op (also one a script or plugin op asks for with
+`map.shape`), once per plugin that declares it: the built-in plugins, then
+those the project enables. `deleted` holds the removed entities as they were,
+`group` the op's `group` (nil if it gave none). It runs in the plugin op
+sandbox (`map.*`, `require` of the plugin's `lib`), and its edits and the ops
+it returns belong to the same change. Deletes made while a hook runs run no
+hooks. The city plugin's hook rejoins a road that a deleted group's
+cul-de-sacs had split.
+
 ## Writing a tool
 
 `run` is the name of the run being made. Build the IDs and group of what you

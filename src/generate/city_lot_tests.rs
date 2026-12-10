@@ -341,3 +341,137 @@ fn a_car_parks_entry_and_the_sidewalks_meet_the_lots_aisles() {
     assert!(f(&found["worst"]) < 3., "{found}");
     assert!(found["linked"].as_u64().unwrap() >= 2, "{found}");
 }
+
+/// A ±50 block with water beyond a bent edge: z = 12 at x = 0, rising to 30
+/// at x = ±90, filled as waterfront.
+fn bent_waterfront() -> Editor {
+    let mut editor = block(50);
+    put(
+        &mut editor,
+        json!({"id": "water", "name": "water", "revision": 0,
+            "transform": {"translation": [0, 0, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1]},
+            "kind": {"type": "ground", "surface": "water",
+                "outline": [[-90, -1, 30], [0, -1, 12], [90, -1, 30], [90, -1, 75], [-90, -1, 75]]}}),
+    );
+    fill(&mut editor, "waterfront");
+    editor
+}
+
+#[test]
+fn quay_pieces_meet_mitred_at_a_bend() {
+    let editor = bent_waterfront();
+    let found = luau(
+        &editor.project,
+        r#"
+        local v = require("vec")
+        local models = require("lot/models")
+        local items = {}
+        for _, e in map.list("ground") do
+            if e.group == "d" then
+                for _, item in e.kind.items or {} do table.insert(items, item) end
+            end
+        end
+        local joints = models.joints(items, function(q) return q end)
+        local bends, pairs_, worst = 0, 0, 0
+        for i, item in items do
+            if item.kind == "quay" then
+                for k, other in items do
+                    if k ~= i and other.kind == "quay" and v.length(v.sub(other.at, item.to)) < 0.01 then
+                        pairs_ += 1
+                        local d1 = v.unit(v.sub(item.to, item.at))
+                        local d2 = v.unit(v.sub(other.to, other.at))
+                        if math.abs(v.cross(d1, d2)) > math.sin(math.rad(1)) then bends += 1 end
+                        local c1 = models.coping(item.at, item.to, joints[i].before, joints[i].after, 0.3)
+                        local c2 = models.coping(other.at, other.to, joints[k].before, joints[k].after, 0.3)
+                        worst = math.max(worst, v.length(v.sub(c1[2], c2[1])), v.length(v.sub(c1[3], c2[4])))
+                    end
+                end
+            end
+        end
+        return { bends = bends, pairs = pairs_, worst = worst }
+        "#,
+    );
+    assert!(found["bends"].as_u64().unwrap() >= 1, "{found}");
+    assert!(f(&found["worst"]) < 0.02, "{found}");
+}
+
+#[test]
+fn a_promenade_keeps_its_width_along_a_bent_quay() {
+    let editor = bent_waterfront();
+    let found = luau(
+        &editor.project,
+        r#"
+        local v = require("vec")
+        local quays, outline = {}, nil
+        for _, e in map.list("ground") do
+            if e.group == "d" and e.kind.surface == "plaza" then
+                outline = {}
+                for i, p in e.kind.outline do outline[i] = { p[1], p[3] } end
+                for _, item in e.kind.items or {} do
+                    if item.kind == "quay" then table.insert(quays, item) end
+                end
+            end
+        end
+        local function to_quay(p)
+            local best = math.huge
+            for _, q in quays do
+                local ab = v.sub(q.to, q.at)
+                local t = math.clamp(v.dot(v.sub(p, q.at), ab) / v.dot(ab, ab), 0, 1)
+                best = math.min(best, v.length(v.sub(p, v.add(q.at, v.scale(ab, t)))))
+            end
+            return best
+        end
+        -- The promenade's back: sides of its outline off the quay, sampled
+        -- every meter clear of the side streets.
+        local widths = {}
+        for i, p in outline do
+            local q = outline[i % #outline + 1]
+            if to_quay(p) > 1 and to_quay(q) > 1 then
+                local long = v.length(v.sub(q, p))
+                for k = 0, math.floor(long) do
+                    local x = v.add(p, v.scale(v.sub(q, p), k / math.max(long, 1e-6)))
+                    if math.abs(x[1]) < 35 then table.insert(widths, to_quay(x)) end
+                end
+            end
+        end
+        return widths
+        "#,
+    );
+    let widths: Vec<f64> = found.as_array().unwrap().iter().map(f).collect();
+    assert!(widths.len() >= 4, "{widths:?}");
+    let low = widths.iter().cloned().fold(f64::MAX, f64::min);
+    let high = widths.iter().cloned().fold(f64::MIN, f64::max);
+    assert!(low >= 7.5 && high <= low * 1.1, "{widths:?}");
+}
+
+#[test]
+fn a_plugin_hook_rejoins_the_outer_road_when_a_suburb_group_is_deleted() {
+    let mut editor = block(80);
+    let census = r#"
+        local ids, two, streets = {}, 0, 0
+        for _, e in map.list("road") do
+            if e.group == "d" then streets += 1 else table.insert(ids, e.id) end
+        end
+        for _, n in map.list("road_node") do
+            local legs = 0
+            for _, r in map.list("road") do
+                if r.kind.from == n.id then legs += 1 end
+                if r.kind.to == n.id then legs += 1 end
+            end
+            if legs == 2 then two += 1 end
+        end
+        table.sort(ids)
+        return { roads = ids, two = two, streets = streets }
+    "#;
+    let before = luau(&editor.project, census);
+    fill(&mut editor, "suburb");
+    let filled = luau(&editor.project, census);
+    assert!(filled["streets"].as_u64().unwrap() >= 1, "{filled}");
+    assert_ne!(filled["roads"], before["roads"], "{filled}");
+    shape(&mut editor, json!([{"op": "delete", "group": "d"}]));
+    let after = luau(&editor.project, census);
+    assert_eq!(after["two"], 0, "{after}");
+    assert_eq!(after["streets"], 0, "{after}");
+    assert_eq!(after["roads"], before["roads"], "{after}");
+    evaluate(&editor.project).unwrap();
+}

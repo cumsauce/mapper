@@ -33,10 +33,62 @@ local function view(frame, source, fl)
 	return out
 end
 
+-- Which of `points` (plan points just inside other doors) the walk check
+-- reaches on the ground floor from the front door: a list of booleans.
+function M.reachable(frame, facade, interior, door, points)
+	local plans = P.plans(frame, facade, interior, door)
+	local source = plans[1]
+	local fl = frame.floors[1]
+	if not source or not fl then
+		return {}
+	end
+	local plan = view(frame, source, fl)
+	-- Clear of the stair's landing too, where the walk check does not look.
+	local ok = grid.walk(frame, plan, { P.start(frame, door) }, points, {}, false, fl)
+	for i, p in ipairs(points) do
+		for _, st in ipairs(plan.stairs) do
+			if p[1] > st[1] - 0.6 and p[1] < st[1] + C.SHAFT + 0.6 and p[2] > st[2] - 0.6 then
+				ok[i] = false
+			end
+		end
+	end
+	return ok
+end
+
+-- Wear paths for a floor's surface from its walk edges and its `doors`
+-- (plan segments from just inside a doorway to the wall), scaled by
+-- `weather`: the 32 longest.
+local function wear(edges, doors)
+	local found = {}
+	for _, e in ipairs(edges) do
+		local half = e.kind == "room" and 0.35 or 0.45
+		found[#found + 1] = { a = e.a, b = e.b, half = half, length = v.length(v.sub(e.b, e.a)) }
+	end
+	for _, d in ipairs(doors) do
+		found[#found + 1] = { a = d[1], b = d[2], half = 0.4, length = 1e9 }
+	end
+	table.sort(found, function(x, y)
+		return x.length > y.length
+	end)
+	local out = {}
+	for i = 1, math.min(#found, 32) do
+		local f = found[i]
+		-- Scuffed and polished down the middle, a little darker; floors do
+		-- not sink.
+		out[i] = { a = f.a, b = f.b, half = f.half, grime = 2, polish = 2.5, scuff = 0.3, mottle = 0.4 }
+	end
+	return out
+end
+
 -- `door` is the front door's u in the frame. With `col` (building/data)
 -- it adds each floor's walk graph and stairs to the game data, and returns
--- the rooms of every floor as the `buildings` entry lists them.
-function M.build(ctx, e, frame, facade, interior, door, drawing, col)
+-- the rooms of every floor as the `buildings` entry lists them, and the
+-- floor materials it drew (for the shell's clean list). `service` lists
+-- the other ground-floor doors as {inside, wall} plan points (just inside
+-- the doorway, and on the wall): the walks reach them and the furniture
+-- keeps clear of them.
+function M.build(ctx, e, frame, facade, interior, door, drawing, col, service)
+	service = service or {}
 	local w, d = frame.width, frame.depth
 	local base = e.transform.translation[2]
 	local plans = P.plans(frame, facade, interior, door)
@@ -59,8 +111,9 @@ function M.build(ctx, e, frame, facade, interior, door, drawing, col)
 	local inner = { C.SHELL, w - C.SHELL, C.SHELL, d - C.SHELL }
 	-- Rooms of every floor, and the walks and rooms worked out once for each
 	-- plan on each outline.
-	local rooms = {}
-	local walked, measured = {}, {}
+	local found_rooms = {}
+	local walked, measured, sheets = {}, {}, {}
+	local floor_materials = {}
 	local function world(p, y)
 		return frame.at(p[1], p[2], y)
 	end
@@ -78,18 +131,29 @@ function M.build(ctx, e, frame, facade, interior, door, drawing, col)
 			height = facade.floor_height
 		end
 		local thick = floor == 0 and 0.1 or C.SLAB
-		if fl.simple then
-			for _, r in ipairs(S.around(inner, holes)) do
-				S.block(drawing, frame, C.FLOOR, r, low - thick, low + 0.02)
-			end
-		else
-			for _, q in ipairs(shape.pieces(fl.inner, holes)) do
-				S.prism(drawing, frame, C.FLOOR, q, low - thick, low + 0.02)
+		-- The floor, under the openings of the stairs below; `top` is its
+		-- upper face's material, the floor colour as a worn surface sheet.
+		local below = holes
+		local function lay_floor(top)
+			if fl.simple then
+				for _, r in ipairs(S.around(inner, below)) do
+					if top == C.FLOOR then
+						S.block(drawing, frame, C.FLOOR, r, low - thick, low + 0.02)
+					else
+						local ring = { { r[1], r[3] }, { r[2], r[3] }, { r[2], r[4] }, { r[1], r[4] } }
+						S.prism(drawing, frame, C.FLOOR, ring, low - thick, low + 0.02, top)
+					end
+				end
+			else
+				for _, q in ipairs(shape.pieces(fl.inner, below)) do
+					S.prism(drawing, frame, C.FLOOR, q, low - thick, low + 0.02, top)
+				end
 			end
 		end
 		local which = math.min(floor, #plans - 1) + 1
 		local source = plans[which]
 		if not source then
+			lay_floor(C.FLOOR)
 			break
 		end
 		local plan = view(frame, source, fl)
@@ -178,13 +242,22 @@ function M.build(ctx, e, frame, facade, interior, door, drawing, col)
 		for _, l in ipairs(landings) do
 			targets[#targets + 1] = l
 		end
-		local reached = grid.walk(frame, plan, starts, targets, {}, false, fl)
-		if col then
-			local key = which .. "/" .. fl.tier
-			for _, p in ipairs(starts) do
-				key ..= string.format("/%.2f,%.2f", p[1], p[2])
+		if floor == 0 then
+			for _, sd in ipairs(service) do
+				targets[#targets + 1] = sd.inside
 			end
-			local edges = walked[key]
+		end
+		local reached = grid.walk(frame, plan, starts, targets, {}, false, fl)
+		local edges = {}
+		local key = which .. "/" .. fl.tier
+		for _, p in ipairs(starts) do
+			key ..= string.format("/%.2f,%.2f", p[1], p[2])
+		end
+		if floor == 0 then
+			key ..= "/0"
+		end
+		if col then
+			edges = walked[key]
 			if not edges then
 				edges = walks.floor(frame, plan, fl, starts, targets, reached, #plan.rooms)
 				walked[key] = edges
@@ -204,9 +277,40 @@ function M.build(ctx, e, frame, facade, interior, door, drawing, col)
 					local q = world(p, low)
 					outline[i] = { q[1], q[3] }
 				end
-				rooms[#rooms + 1] = { floor = floor, use = r.use, outline = outline, area = r.area }
+				found_rooms[#found_rooms + 1] = { floor = floor, use = r.use, outline = outline, area = r.area }
 			end
 		end
+		-- Worn lines along the walks and through the doorways, the more
+		-- weathered the building; none when it is new.
+		local top = C.FLOOR
+		if facade.weather > 0 then
+			local doors = {}
+			if floor == 0 then
+				local inside = P.start(frame, door)
+				doors[#doors + 1] = { inside, { inside[1], frame.front_v } }
+				for _, sd in ipairs(service) do
+					doors[#doors + 1] = { sd.inside, sd.wall }
+				end
+			end
+			local paths = wear(edges, doors)
+			if #paths > 0 then
+				top = sheets[key]
+				if not top then
+					top = paint.material({
+						materials = { C.FLOOR },
+						recipe = {
+							age = math.clamp(facade.weather, 0, 1) * 0.3,
+							grain = 0,
+							seed = geo.seed(e.id) % 4,
+							paths = paths,
+						},
+					})
+					sheets[key] = top
+					floor_materials[#floor_materials + 1] = top
+				end
+			end
+		end
+		lay_floor(top)
 		for i, target in ipairs(targets) do
 			if not reached[i] then
 				ctx.out.warn(
@@ -259,7 +363,7 @@ function M.build(ctx, e, frame, facade, interior, door, drawing, col)
 			frame.at(w - C.SHELL, d - C.SHELL, ceiling),
 			frame.at(C.SHELL, d - C.SHELL, ceiling),
 		}, { 0, -1, 0 })
-		return rooms
+		return found_rooms, floor_materials
 	end
 	for floor = 0, facade.floors - 1 do
 		local fl, up = frame.floors[floor + 1], frame.floors[floor + 2]
@@ -276,7 +380,7 @@ function M.build(ctx, e, frame, facade, interior, door, drawing, col)
 			end
 		end
 	end
-	return rooms
+	return found_rooms, floor_materials
 end
 
 return M

@@ -286,6 +286,7 @@ local function build(ctx, e)
 			row = row + ROWS
 		end
 	end
+	local joints = models.joints(k.items or {}, plan)
 	for m, item in ipairs(k.items or {}) do
 		local at = plan(item.at)
 		local facing = along
@@ -296,7 +297,7 @@ local function build(ctx, e)
 		end
 		local to = item.to and plan(item.to)
 		local id = e.id .. "#" .. item.kind .. m
-		models.draw(ctx, d, e, props, item, id, vec.at(at, height(at)), facing, to, height)
+		models.draw(ctx, d, e, props, item, id, vec.at(at, height(at)), facing, to, height, joints[m])
 	end
 	d:emit(e.id, e.name, e.group)
 	if #bays > 0 then

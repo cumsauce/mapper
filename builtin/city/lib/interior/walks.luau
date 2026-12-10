@@ -1,13 +1,14 @@
 -- The walk graph of an interior for games (the `walks` data): on each floor
 -- a graph from where one arrives (the front door, the stair heads) through
 -- the doorways to every room and stair, and each stair as a chain of
--- segments from its foot to the floor above. Also each room's outline,
--- measured by a flood from its point with the doors shut. All in [u, v]
--- plan meters of the frame; build.luau puts them in the world.
+-- segments from its foot to the floor above. A place the straight graph
+-- cannot reach is walked to along the walk check's own grid
+-- (`geo.flood_trace`), straightened, so no segment cuts a wall. Also each
+-- room's outline, traced round a flood from its point with the doors shut.
+-- All in [u, v] plan meters of the frame; build.luau puts them in the world.
 local v = require("vec")
 local C = require("interior/consts")
 local shape = require("interior/shape")
-local grid = require("interior/grid")
 local M = {}
 
 -- How far a walk keeps from a wall, and how far in front of a doorway the
@@ -73,6 +74,33 @@ local function clear_of(a, b, walls, least)
 		end
 	end
 	return true
+end
+
+-- The walk check's grid (as interior/grid builds it) for geo.flood_trace.
+local function grid_spec(frame, plan, fl)
+	local segments = shape.spans(plan, fl)
+	if not (fl == nil or fl.simple) then
+		for _, s in ipairs(fl.segments) do
+			segments[#segments + 1] = s
+		end
+	end
+	local boxes = {}
+	for _, s in ipairs(plan.stairs or {}) do
+		local far = 1e30
+		if not fl.simple and s.back then
+			far = s.back + C.BODY
+		end
+		boxes[#boxes + 1] = { s[1] - C.BODY, s[1] + C.SHAFT + C.BODY, s[2] + C.LANDING + C.BODY, far }
+	end
+	return {
+		width = frame.width,
+		depth = frame.depth,
+		cell = 0.15,
+		edge = C.SHELL + C.BODY,
+		clear = C.BODY + C.WALL / 2,
+		segments = segments,
+		boxes = boxes,
+	}
 end
 
 -- Whether a plan point is on floor `fl`, away from its outer walls.
@@ -219,20 +247,10 @@ function M.floor(frame, plan, fl, starts, targets, reached, rooms)
 		end
 		edges[#edges + 1] = { a = a.p, b = b.p, kind = kind, width = width }
 	end
+	local missed = {}
 	for _, g in ipairs(goal) do
 		if cost[g] == math.huge then
-			-- The walk check reached it some way this graph misses: join it
-			-- to the nearest place the graph reaches.
-			local near, far = nil, math.huge
-			for i = 1, n do
-				local d = v.length(v.sub(nodes[i].p, nodes[g].p))
-				if cost[i] < math.huge and d < far then
-					near, far = i, d
-				end
-			end
-			if near then
-				edge(near, g)
-			end
+			missed[#missed + 1] = g
 		else
 			local i = g
 			while from[i] do
@@ -241,25 +259,78 @@ function M.floor(frame, plan, fl, starts, targets, reached, rooms)
 			end
 		end
 	end
+	if #missed == 0 then
+		return edges
+	end
+	-- The walk check reached them some way this graph misses: follow its
+	-- grid from the starts, cutting corners only where the walk stays clear.
+	local spec = grid_spec(frame, plan, fl)
+	spec.starts, spec.targets = starts, {}
+	for i, g in ipairs(missed) do
+		spec.targets[i] = nodes[g].p
+	end
+	local traced = geo.flood_trace(spec)
+	for _, path in ipairs(traced.paths) do
+		local g = missed[path.target]
+		local way = {}
+		for _, p in ipairs(path.points) do
+			way[#way + 1] = p
+		end
+		way[#way + 1] = nodes[g].p
+		-- From the start the grid set out from: the one nearest its first cell.
+		local first, near = nil, math.huge
+		for _, p in ipairs(starts) do
+			local d = v.length(v.sub(p, way[1]))
+			if d < near then
+				first, near = p, d
+			end
+		end
+		if first then
+			table.insert(way, 1, first)
+		end
+		local i = 1
+		while i < #way do
+			local j = #way
+			while j > i + 1 and not clear_of(way[i], way[j], walls, CLEAR) do
+				j -= 1
+			end
+			local last = j == #way
+			local kind, width = "corridor", C.CORRIDOR
+			if last and nodes[g].room then
+				kind, width = "room", 1.5
+			end
+			edges[#edges + 1] = { a = way[i], b = way[j], kind = kind, width = width }
+			i = j
+		end
+	end
 	return edges
 end
 
 -- The rooms of a floor: {use, ring, area} for each room point, its ring
--- the rectangle a flood from the point covers with every door shut.
+-- the outline of a flood from the point with every door shut, grown back
+-- out to about the walls' middles and simplified within 0.15 m: an L-shaped
+-- room is an L.
 function M.rooms(frame, plan, fl, uses)
 	local shut = { walls = {}, stairs = plan.stairs }
 	for i, w in ipairs(plan.walls or {}) do
 		shut.walls[i] = { from = w.from, to = w.to }
 	end
+	local spec = grid_spec(frame, shut, fl)
+	spec.outline, spec.grow, spec.simplify = true, C.BODY, 0.15
 	local out = {}
 	for i, p in ipairs(plan.rooms or {}) do
-		local _, b = grid.walk(frame, shut, { p }, {}, {}, true, fl)
-		if b then
-			out[#out + 1] = {
-				use = uses[i] or "room",
-				ring = { { b[1], b[3] }, { b[2], b[3] }, { b[2], b[4] }, { b[1], b[4] } },
-				area = (b[2] - b[1]) * (b[4] - b[3]),
-			}
+		spec.starts = { p }
+		local ring = geo.flood_trace(spec).rings[1]
+		if ring and #ring >= 3 then
+			local area = geo.area(ring)
+			if area < 0 then
+				local flipped = {}
+				for k = #ring, 1, -1 do
+					flipped[#flipped + 1] = ring[k]
+				end
+				ring, area = flipped, -area
+			end
+			out[#out + 1] = { use = uses[i] or "room", ring = ring, area = area }
 		end
 	end
 	return out

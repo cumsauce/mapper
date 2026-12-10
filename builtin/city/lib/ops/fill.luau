@@ -335,7 +335,8 @@ return function(args)
 			if corners then
 				building(corners, garage_facade(`{id}-{#made + 1}`, lit), corners[1], { garage = {} })
 				-- The aisles go round the car park and reach its entry: the
-				-- middle of its longest wall, 1.5 m out (lib/building/garage).
+				-- middle of its longest wall, 1.5 m out (lib/building/garage),
+				-- and run along that wall, 1.5 m out, past its stair door.
 				local long = geo.longest(corners)
 				local a, b = corners[long], corners[long % #corners + 1]
 				local middle = v.scale(v.add(a, b), 0.5)
@@ -344,7 +345,8 @@ return function(args)
 					out = v.scale(out, -1)
 				end
 				local door = v.add(middle, v.scale(out, 1.5))
-				block.kind.walks = aisles.walks(ring, { corners }, { door })
+				local front = { v.add(a, v.scale(out, 1.5)), v.add(b, v.scale(out, 1.5)) }
+				block.kind.walks = aisles.walks(ring, { corners }, { door }, { front })
 			end
 		end
 		for _, lot in lots(ring, district) do

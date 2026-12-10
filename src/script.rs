@@ -141,6 +141,12 @@ enum Program<'a> {
     Chunk(&'a str),
     Op(&'a str),
     Report(&'a str),
+    /// A `deleted` hook: `function(deleted, group)`, which may return ops.
+    Hook {
+        source: &'a str,
+        deleted: &'a serde_json::Value,
+        group: Option<&'a str>,
+    },
 }
 
 /// Runs a script against the project, noting what it changed.
@@ -188,6 +194,40 @@ pub fn run_op(
     )
     .map(|_| ())
     .map_err(|e| message(&e))
+}
+
+/// Runs a plugin's `deleted` hook: `source` returns `function(deleted,
+/// group)`, called with the entities a delete removed. Returns the ops it
+/// asks for, to run after it.
+pub fn run_hook(
+    project: &mut Project,
+    source: &str,
+    modules: &BTreeMap<String, String>,
+    deleted: &[Entity],
+    group: Option<&str>,
+    touched: &mut BTreeSet<String>,
+) -> Result<Vec<ShapeOp>, String> {
+    let deleted = serde_json::to_value(deleted).map_err(|e| e.to_string())?;
+    let found = execute(
+        project,
+        Program::Hook {
+            source,
+            deleted: &deleted,
+            group,
+        },
+        &serde_json::Value::Null,
+        0,
+        modules,
+        None,
+        touched,
+    )
+    .map_err(|e| message(&e))?;
+    match found {
+        serde_json::Value::Null => Ok(Vec::new()),
+        // Luau cannot tell an empty list from an empty table.
+        serde_json::Value::Object(map) if map.is_empty() => Ok(Vec::new()),
+        ops => serde_json::from_value(ops).map_err(|e| format!("the hook's ops: {e}")),
+    }
 }
 
 /// Runs a plugin report: `source` returns `function(args)`, whose table comes
@@ -386,6 +426,18 @@ fn execute(
                     .set_name("report")
                     .eval::<mlua::Function>()?
                     .call(args)?;
+                read(&lua, found)
+            }
+            Program::Hook {
+                source,
+                deleted,
+                group,
+            } => {
+                let found: Value = lua
+                    .load(source)
+                    .set_name("hook")
+                    .eval::<mlua::Function>()?
+                    .call((give(&lua, deleted)?, group))?;
                 read(&lua, found)
             }
         }

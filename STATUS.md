@@ -6,6 +6,23 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
 
 ## Current checkpoint
 
+- City gaps closed (Dec 10, 2026, round 3): bus stops come from where dress
+  stands each prop; dead ends, ramp sidewalks and slip-lane pushes join the
+  walk graph; interior walks never cut a wall (generic `geo.flood_trace`),
+  room outlines are traced polygons, buildings with interiors get a
+  `service` door (`service_door`), garages a stair core with stair walks,
+  helix towers are checked against roads and grounds too, interior floors
+  wear along their walks; quays are closed, mitred walls and promenades keep
+  their width; wear paths combine as a union (no dark joints); a generic
+  plugin `hooks.deleted` runs after `delete`, and the city's rejoins the road
+  a deleted suburb split. Open: a ramp sidewalk joins its host by a straight
+  segment; the garage stair core does not serve a split level's back half
+  and is silently left out where it does not fit; road overlap uses the
+  polyline, not the curve; floors age slightly overall with weather; very
+  sharp quay bends (>120°) don't keep the promenade's width. Evidence: 216
+  lib tests, workspace, Luau suite, export of a 3x3 town (walks one graph with
+  garages and stair cores; dead-end avenue one piece), GPU plaza render, smoke
+  on the release and installed app.
 - City game data and loose ends (Dec 10, 2026, five parallel agents, merged):
   core joins same-named generator results across entities (lists
   concatenated, objects merged; `generate/cache.rs`), so every road, ground
@@ -25,11 +42,7 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
   Evidence: full workspace tests (201 lib), Luau suite, GPU renders (tram
   roundabout, plaza wear), an exported 3x3 town whose walks form one graph
   with its garages, stdio smoke on the release and installed app.
-  Open: deleting a suburb group with core `delete` leaves its junction
-  nodes; bus stops from props repeat dress's placement maths; dead ends
-  leave sidewalks unjoined; interior walks may cut a wall where the graph
-  misses a room; room outlines are boxes; the helix overlap check ignores
-  roads and grounds; interior floors have no worn paths; no service doors.
+  (Its open items are closed in round 3 above.)
 - City plugin gaps filled (Dec 10, 2026), built by five parallel agents and
   merged; generic pieces are Rust, city pieces Luau:
   - Core (Rust): the `delete` shaping op (ids, group or kind, with their cuts),

@@ -4,7 +4,10 @@
 -- only the two halves of the road it split; they are joined back into one
 -- (`ops/edit` join, only when they still match in every way), so no
 -- through-node of degree two is left behind.
---   require("lot/clear")(group)
+--   local clear = require("lot/clear")
+--   clear(group) or clear.group(group)   deletes the group, rejoins its junctions
+--   clear.ends(group, entities)          the junctions its streets end on
+--   clear.rejoin(nodes)                  rejoins the road at those still there
 local edit = require("ops/edit")
 local net = require("ops/net")
 local v = require("vec")
@@ -53,25 +56,13 @@ local function straighten(id, at)
 	end
 end
 
-return function(group)
-	local prefix = `{group}-cul`
-	local ends, seen = {}, {}
-	for _, e in map.list("road") do
-		if e.group == group then
-			for _, n in { e.kind.from, e.kind.to } do
-				if type(n) == "string" and string.sub(n, 1, #prefix) == prefix and not seen[n] then
-					seen[n] = true
-					ends[#ends + 1] = n
-				end
-			end
-		end
-	end
-	for _, e in map.list() do
-		if e.group == group then
-			map.delete(e.id)
-		end
-	end
-	for _, node in ends do
+local M = {}
+
+-- Rejoins the road at each junction of `nodes` that still exists: one no
+-- road uses any more goes, and one where only the two halves of a road it
+-- split meet is joined back (only when they match in every way).
+function M.rejoin(nodes)
+	for _, node in nodes do
 		local e = map.get(node)
 		if e and e.kind.type == "road_node" then
 			local legs = edit.legs(node)
@@ -87,3 +78,37 @@ return function(group)
 		end
 	end
 end
+
+-- The junctions the group's own streets (`<group>-cul-N`) end on.
+function M.ends(group, roads)
+	local prefix = `{group}-cul`
+	local ends, seen = {}, {}
+	for _, e in roads do
+		if e.group == group and e.kind.type == "road" then
+			for _, n in { e.kind.from, e.kind.to } do
+				if type(n) == "string" and string.sub(n, 1, #prefix) == prefix and not seen[n] then
+					seen[n] = true
+					ends[#ends + 1] = n
+				end
+			end
+		end
+	end
+	return ends
+end
+
+function M.group(group)
+	local ends = M.ends(group, map.list("road"))
+	for _, e in map.list() do
+		if e.group == group then
+			map.delete(e.id)
+		end
+	end
+	M.rejoin(ends)
+end
+
+-- Called as a function, it clears a group.
+return setmetatable(M, {
+	__call = function(_, group)
+		M.group(group)
+	end,
+})

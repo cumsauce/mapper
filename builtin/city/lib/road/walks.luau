@@ -1,8 +1,10 @@
 -- Where people walk on the road network, as `walks` segments (see
 -- docs/cities.md, "Game data"): sidewalk centre lines along each road side,
 -- crosswalks at intersections, the sidewalk round each corner joining them,
--- footpaths and pedestrian streets along their axis, and the ways across
--- rails at level crossings. Segments meet at shared endpoints.
+-- footpaths and pedestrian streets along their axis, the ways across
+-- rails at level crossings, across a dead end's road end and from a ramp's
+-- sidewalks to its host's. Sidewalks follow the kerb's push round slip
+-- lanes. Segments meet at shared endpoints.
 --
 --   local walks = require("road/walks")
 --   walks.walks(net) -> {{a, b, width, kind, owner, signal?}}
@@ -14,6 +16,7 @@ local util = require("road/util")
 local ax = require("road/axis")
 local pgeo = require("road/profile_geo")
 local network = require("road/network")
+local place = require("road/place")
 
 local add, sub, scale, right, length = vec.add, vec.sub, vec.scale, vec.right, vec.length
 local PI, TAU = util.PI, util.TAU
@@ -102,8 +105,11 @@ function M.walks(net)
 			seg(points[i], points[i + 1], wide, kind, owner)
 		end
 	end
+	-- Each road's sidewalk points by side, for ramps to join.
+	local verts = {}
 	-- Along each road.
 	for index, road in net.roads do
+		verts[index] = { [-1] = {}, [1] = {} }
 		local p = road.profile
 		local from, to = road.setback[1], road.axis.length - road.setback[2]
 		if to - from < 0.05 then
@@ -142,8 +148,49 @@ function M.walks(net)
 				table.insert(cuts, cw.tail)
 			end
 			table.insert(cuts, to)
+			-- Round a slip lane the sidewalk is pushed out as the kerb is
+			-- (road/cross): the station moved out by the push.
+			local joining = {}
+			for _, o in openings do
+				if o.slip.side == side then
+					table.insert(joining, o)
+				end
+			end
+			local function pushed(x)
+				local push = 0
+				for _, o in joining do
+					push = math.max(push, place.shift(o, x.s))
+				end
+				if push > 0 then
+					local r = right(x.d)
+					x.p = { x.p[1] + r[1] * side * push, x.p[2] + r[2] * side * push }
+				end
+				return ax.point(x, offset, up)
+			end
 			local function point_at(s)
-				return ax.point(ax.sample(road.axis, s), offset, up)
+				return pushed(ax.sample(road.axis, s))
+			end
+			-- Stations along [a, b]: every 3 m where a slip lane pushes.
+			local function line_of(a, b)
+				local slipping = false
+				for _, o in joining do
+					local sp = place.span(o.slip)
+					if sp[2] > a and sp[1] < b then
+						slipping = true
+					end
+				end
+				local pts = {}
+				if slipping then
+					local steps = math.max(math.ceil((b - a) / 3), 1)
+					for k = 0, steps do
+						table.insert(pts, point_at(a + (b - a) * k / steps))
+					end
+				else
+					for _, x in ax.span(road.axis, a, b) do
+						table.insert(pts, pushed(x))
+					end
+				end
+				return pts
 			end
 			for i = 1, #cuts - 1 do
 				local a, b = cuts[i], cuts[i + 1]
@@ -164,9 +211,9 @@ function M.walks(net)
 					table.insert(pieces, { start, b })
 				end
 				for _, piece in pieces do
-					local pts = {}
-					for _, x in ax.span(road.axis, piece[1], piece[2]) do
-						table.insert(pts, ax.point(x, offset, up))
+					local pts = line_of(piece[1], piece[2])
+					for _, q in pts do
+						table.insert(verts[index][side], q)
 					end
 					chain(pts, p.sidewalk, "sidewalk", road.id)
 				end
@@ -183,6 +230,39 @@ function M.walks(net)
 			local l, up = M.line(road, -1)
 			local r = M.line(road, 1)
 			seg(ax.point(x, l, up), ax.point(x, r, up), M.CROSS_WIDE, "crossing", road.id, signal)
+		end
+	end
+	-- A ramp's sidewalks run on to the nearest point of the host road's
+	-- sidewalk on its side (a gap's end, where the ramp cuts it).
+	for _, road in net.roads do
+		local p = road.profile
+		if p.sidewalk <= 0 or p.traffic == false then
+			continue
+		end
+		local from, to = road.setback[1], road.axis.length - road.setback[2]
+		if to - from < 0.05 then
+			continue
+		end
+		for _, item in { { road.slip, to }, { road.branch, from } } do
+			local slip, s = item[1], item[2]
+			if not slip then
+				continue
+			end
+			local x = ax.sample(road.axis, s)
+			for _, side in { -1, 1 } do
+				local offset, up = M.line(road, side)
+				local q = ax.point(x, offset, up)
+				local best, far = nil, 30
+				for _, v in verts[slip.host][slip.side] do
+					local d = d3(q, v)
+					if d < far then
+						best, far = v, d
+					end
+				end
+				if best then
+					seg(q, best, p.sidewalk, "sidewalk", road.id)
+				end
+			end
 		end
 	end
 	-- Round each intersection's corners.
@@ -218,6 +298,12 @@ function M.walks(net)
 				if a and b and net.roads[leg.road].profile.traffic ~= false then
 					local sweep = util.rem(angle_of(b[1]) - angle_of(a[1]), TAU)
 					arc(a[1], b[1], node.bulb + leg.sidewalk / 2, sweep, a[2])
+				end
+			else
+				-- A dead end: across the road's end between its sidewalks.
+				local a, b = leg_end(net, leg, 1), leg_end(net, leg, -1)
+				if a and b then
+					seg(a[1], b[1], math.min(a[2], b[2]), "crossing", id)
 				end
 			end
 			continue

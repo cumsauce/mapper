@@ -282,6 +282,12 @@ fn fragment(
             height -= look.y * 0.05 * pow(1.0 - r * r, 2.0);
         }
     }
+    // Paths wear as a union: where they overlap, the most of each.
+    var path_grime = 0.0;
+    var path_polish = 0.0;
+    var path_sink = 0.0;
+    var path_rut = 0.0;
+    var path_dip = 0.0;
     for (var i = 0u; i < u32(road.shape.w); i += 1u) {
         if !path_near(i, p) {
             continue;
@@ -294,20 +300,21 @@ fn fragment(
             continue;
         }
         let whole = max(path_profile(i, d), 0.0);
-        height -= band.w * age * whole;
+        path_sink = max(path_sink, band.w * whole);
         var w = whole;
         if w > 0.0 && look.z > 0.0 {
             let blot = clamp((noise(p, vec2(0.4, 2.5), road.seed ^ 41u) - 0.35) * 2.0, 0.0, 1.0);
             w *= 1.0 - look.z * (1.0 - blot);
         }
-        shade *= 1.0 - age * band.y * w;
-        rough -= age * band.z * w;
-        if look.x > 0.0 {
-            let r = min(d / (band.x * (0.75 + 0.3 * patched)), 1.0);
-            shade *= 1.0 - look.x * 0.35 * (1.0 - r * r);
-            height -= look.x * 0.05 * pow(1.0 - r * r, 2.0);
-        }
+        path_grime = max(path_grime, band.y * w);
+        path_polish = max(path_polish, band.z * w);
+        let r = min(d / (band.x * (0.75 + 0.3 * patched)), 1.0);
+        path_rut = max(path_rut, look.x * (1.0 - r * r));
+        path_dip = max(path_dip, look.x * pow(1.0 - r * r, 2.0));
     }
+    shade *= (1.0 - age * path_grime) * (1.0 - path_rut * 0.35);
+    rough -= age * path_polish;
+    height -= path_sink * age + path_dip * 0.05;
     // Worked out once, and only where something needs it.
     var rough_p = p;
     if aa < 0.08 && max(road.state.x, age) > 0.0 {

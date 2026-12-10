@@ -570,10 +570,12 @@ pub(super) fn run(
                 .map(|e| e.id.clone())
                 .collect();
             gone.extend(cuts);
+            let mut removed = Vec::new();
             for id in gone {
-                project.entities.remove(&id);
+                removed.extend(project.entities.remove(&id));
                 touched.insert(id);
             }
+            after_delete(project, &removed, group.as_deref(), touched)?;
         }
         ShapeOp::RenameGroup { from, to } => {
             let mut found = false;

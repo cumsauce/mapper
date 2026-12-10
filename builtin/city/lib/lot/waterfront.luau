@@ -2,9 +2,10 @@
 -- surface `water` on the map (the `river` op's), or terrain under the op's
 -- `water_level`. Where the water reaches into the block it is cut off along a
 -- quay wall that follows the water's edge 1.5 m back (lib/lot/shore, simplified
--- to within 0.3 m); a paved promenade with a railing, bollards, benches,
--- lamps and trees runs along the water side, and low mixed buildings stand
--- behind it, and a walk runs down its middle. A block with no water near
+-- to within 0.3 m), its pieces mitred at the bends (lib/lot/models); a paved
+-- promenade of even width (its back the quay line moved square to each
+-- piece) with a railing, bollards, benches, lamps and trees runs along the
+-- water side, a walk down its middle, and low mixed buildings stand behind. A block with no water near
 -- gets the buildings only.
 --   require("lot/waterfront").layout(F, ring)    F: the helpers lib/ops/fill passes
 --   require("lot/waterfront").side(ring, waters, level)
@@ -186,10 +187,22 @@ function M.layout(F, ring)
 	end
 	local least = math.max(LEAST * 0.6, promenade + 4)
 	local edge = shore.simplify(shore.edge(ring, dir, is_wet, LOOK, least), TOLERANCE)
+	if #edge < 2 then
+		F.base(ring, "paving", 0, 0)
+		buildings(F, ring)
+		return
+	end
 	local land = shore.clip(ring, dir, edge, 0, false)
-	local inner = shore.clip(land, dir, edge, -promenade, false)
-	local walk = shore.clip(land, dir, edge, -promenade, true)
-	if #edge < 2 or #inner < 3 or #walk < 3 then
+	-- The land's edge on the plan, and the promenade's back: that line moved
+	-- square to each piece by the promenade's width, mitred at the bends.
+	local line = {}
+	for i, e in edge do
+		line[i] = shore.plan(dir, { e[1], e[2] })
+	end
+	local back = shore.as_edge(dir, offset(line, promenade))
+	local inner = shore.clip(land, dir, back, 0, false)
+	local walk = shore.clip(land, dir, back, 0, true)
+	if #edge < 2 or #back < 2 or #inner < 3 or #walk < 3 then
 		F.base(ring, "paving", 0, 0)
 		buildings(F, ring)
 		return
@@ -223,15 +236,11 @@ function M.layout(F, ring)
 			s += 7
 		end
 	end
-	-- Benches, lamps and trees along the whole promenade, facing the water.
-	local line = {}
-	for i, e in edge do
-		line[i] = shore.plan(dir, { e[1], e[2] })
-	end
+	-- Benches, lamps and trees along the whole promenade, facing the water,
+	-- each row square to the quay.
 	local total = length(line)
 	local function at(s, back)
-		local p, d = along(line, s)
-		return v.sub(p, v.scale(v.right(d), back)), d
+		return along(offset(line, back), s)
 	end
 	local s = 6
 	while s < total - 2 do
@@ -255,11 +264,8 @@ function M.layout(F, ring)
 	end
 	-- People walk down the promenade's middle, from one side street to the
 	-- other: its ends lie on the block's edge.
-	local middle = {}
-	for i, e in edge do
-		middle[i] = shore.plan(dir, { e[1], e[2] - promenade / 2 })
-	end
-	local walks = { { points = middle, width = math.max(promenade - 5, 3), kind = "promenade" } }
+	local middle = shore.within(offset(line, promenade / 2), ring)
+	local walks = if middle then { { points = middle, width = math.max(promenade - 5, 3), kind = "promenade" } } else nil
 	F.base(inner, "paving", 0, 0)
 	F.add(F.ground(walk, 0.1, "plaza", 0, 0, 0, true, { items = if next(items) then items else nil, walks = walks }), "Promenade", 0)
 	buildings(F, inner)

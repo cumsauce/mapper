@@ -370,3 +370,65 @@ fn a_plugin_adds_road_presets_for_its_projects() {
         assert!(fields.is_object());
     }
 }
+
+#[test]
+fn a_deleted_hook_tidies_after_a_delete() {
+    let (library, source, folder) = (Temp::new(), Temp::new(), Temp::new());
+    // Takes away what pointed at a deleted entity, and asks for a group op.
+    std::fs::write(
+        source.0.join("gone.luau"),
+        r#"return function(deleted, group)
+            for _, e in deleted do
+                if map.has(e.id .. "-tag") then map.delete(e.id .. "-tag") end
+            end
+            return { { op = "group", ids = { "keep" }, group = group } }
+        end"#,
+    )
+    .unwrap();
+    let mut manifest = json!({"id": "tidy", "name": "T", "version": "1",
+        "hooks": {"deleted": "missing.luau"}});
+    std::fs::write(source.0.join(MANIFEST), manifest.to_string()).unwrap();
+    assert!(install(&library.0, &source.0).is_err());
+    manifest["hooks"]["deleted"] = json!("gone.luau");
+    std::fs::write(source.0.join(MANIFEST), manifest.to_string()).unwrap();
+    install(&library.0, &source.0).unwrap();
+    assert!(enabled_hooks(&library.0, &folder.0).is_empty());
+    enable(&library.0, &folder.0, "tidy", true).unwrap();
+    let hooks = enabled_hooks(&library.0, &folder.0);
+    assert_eq!(hooks.len(), 1);
+
+    let brush = |id: &str| {
+        crate::Entity::new(
+            id,
+            id,
+            crate::EntityKind::Brush {
+                operation: crate::BrushOperation::Add,
+                size: [1.; 3],
+                material: None,
+                targets: vec![],
+                mapping: Default::default(),
+                faces: Default::default(),
+                shape: Default::default(),
+            },
+        )
+    };
+    let mut project = crate::Project::new("t");
+    for id in ["a-tag", "keep", "b-tag"] {
+        project.entities.insert(id.into(), brush(id));
+    }
+    let mut touched = BTreeSet::new();
+    let ops = crate::script::run_hook(
+        &mut project,
+        &hooks[0].source,
+        &hooks[0].modules,
+        &[brush("a")],
+        Some("g"),
+        &mut touched,
+    )
+    .unwrap();
+    assert!(!project.entities.contains_key("a-tag"));
+    assert!(project.entities.contains_key("b-tag"));
+    assert_eq!(ops.len(), 1);
+    crate::shaping::nested(&mut project, &ops[0], &mut touched).unwrap();
+    assert_eq!(project.entities["keep"].group.as_deref(), Some("g"));
+}

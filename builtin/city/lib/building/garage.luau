@@ -10,6 +10,7 @@ local S = require("interior/solids")
 local shape = require("interior/shape")
 local layouts = require("building/garage_layouts")
 local garage_data = require("building/garage_data")
+local garage_core = require("building/garage_core")
 local M = {}
 
 local K = layouts.K
@@ -325,6 +326,8 @@ function M.build(ctx, e, facade, g, ring, col)
 		ctx.out.warn(string.format("%s: %s, so the garage has one level", e.id, why))
 		lay = layouts.none(G)
 	end
+	-- People climb a stair core in a front corner, where there is room.
+	garage_core.add(G, lay)
 	local stalls = {}
 	local d = render(G, lay, facade, stalls)
 	d:emit(e.id, e.name, e.group, "all")

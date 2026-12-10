@@ -326,6 +326,11 @@ combine.
   not fit and floors with no way up appear as warnings.
 - `city_fill` buildings are solid unless given an interior.
 
+Interior floors are drawn as a surface sheet in the floor colour
+(`#8a7a66`) with worn `paths` along the floor's corridor and room walks and
+through its doorways (the 32 longest), the recipe's age being 0.3 x
+facade.weather; at weather 0 the floor is the plain colour, as before.
+
 ### Garages
 
 `"garage": {}` makes a `building` an open-deck multi-storey car park on its
@@ -397,7 +402,7 @@ the garage gets one level.
     ground's `items`.
   - `waterfront` is for blocks beside water: grounds of surface `water` (the
     `river` op's) or terrain under `water_level`. Where the water reaches into
-    the block the land stops at a straight quay wall (`quay` item, dropping a
+    the block the land stops at a quay wall following the water's edge (`quay` items, dropping a
     meter below the water) with a railing and bollards; a paved promenade of
     8 to 11 m runs along the water side with benches, lamps and trees, and low
     mixed buildings (2 to 4 floors, shops, some gables) stand behind it. A
@@ -447,8 +452,13 @@ A waterfront's quay follows the water's edge 1.5 m back: the land's edge is
 sampled every ~2 m across the block, found to 5 cm, and simplified to within
 0.3 m (`lib/lot/shore`), and the block is cut along that line rather than a
 straight one. Where the water reaches in, each straight piece of it is a
-`quay` item with a `railing` 0.35 m behind (mitred at the bends) and
-bollards every 7 m; benches, lamps and trees follow the promenade's line.
+`quay` item with a `railing` 0.35 m behind and bollards every 7 m. Pieces of
+one quay whose ends meet (within 1 cm) are drawn as one closed wall: the face
+runs piece to piece at the ground's height at each point, and the coping and
+railing are mitred at the bends. The promenade keeps its width round bends
+and slants: its back is the quay line moved square to each piece, mitred and
+carried on to the block's side streets; its walk runs down the middle the
+same way, and benches, lamps and trees stand in rows square to the quay.
 
 Filling a suburb again (or `city_grid` again) removes the junctions its
 cul-de-sacs made on the outer road: the outer road's two halves are joined
@@ -501,6 +511,10 @@ publishes those instead. When `city_fill` puts a car park on a parking
 block, it writes the aisles onto the ground itself: cut where the car park
 stands, and joined by a short aisle to its entry (the middle of the
 building's longest wall, 1.5 m out, where the garage's `door` walk ends).
+
+Line items (`quay`, `railing`) of one ground that meet end to start join:
+the generator mitres a quay's coping and keeps its wall closed at the bend
+(`models.joints`, `models.coping` in lib/lot/models).
 
 ### A whole town at once
 
@@ -625,6 +639,20 @@ The road generator publishes, besides `lanes` and `signals`:
 The `roads` report adds `walk_count` (the roads' walk segments),
 `crossing_count`, `bay_count` (street bays), `stop_count` and `route_count`.
 
+- Walks: a dead end (one road, no turnaround bulb) joins its two sidewalks
+  with a `crossing` segment across the road's end, owned by the node, so a
+  dead-end street walks as one piece. A ramp with sidewalks runs each of
+  them on, as a `sidewalk` segment owned by the ramp, to the nearest point
+  (within 30 m) of the host road's sidewalk on the ramp's side, usually the
+  end of the gap the ramp cuts. Beside a slip lane the host's sidewalk walk
+  is pushed out with its kerb (the same push as road/cross), sampled every
+  3 m along the slip lane.
+- Stops: bus stops from `bus_stop` props are exactly where road/dress stood
+  each prop (dress lists them in `net.bus_stops`), so none is published
+  where dress left one out (tunnels, ramps merging, coned stretches). A road
+  given `bus_stop` props gets its stops there only; `bus_stops` spacing
+  applies to bus_lane roads without them.
+
 ### Buildings
 
 Every building publishes its part of four results (joined across buildings
@@ -674,6 +702,41 @@ the generator passes it through.
 
 Interior floors are drawn in flat colors, not procedural surface sheets, so
 the new surface `paths` area wear is not used for them.
+
+Room `outline`s are traced round a flood from the
+room's point with its doors shut (a 0.15 m grid, grown back to about the
+walls' middles and simplified within 0.15 m), so an L-shaped room reports an
+L, and `area` is that outline's.
+
+Interior walks keep 0.25 m clear of every wall's centre line: the straight
+graph through doorways, wall ends, stair corners and floor corners is tried
+first; a room or stair it cannot reach is walked to along the walk check's
+own grid (`geo.flood_trace`), cut short only where the straight line stays
+clear. Nothing is ever joined by a line through a wall; a place the walk
+check cannot reach is warned about as before and gets no walk.
+
+Doors: buildings with an interior get a `service` door (kind `service`) on
+the ground floor of the back or a side wall at least 3 m long that does not
+face the street, in the middle-most window bay whose inside the front door's
+walk reaches and that is clear of the stair. `service_door: true` asks for
+one on any building, `false` leaves it out. It is drawn as a plain door
+(facade.door; an open doorway in a hollow building), published in `doors`
+with a `door` walk joined to the floor's walks.
+
+Garages: a stair core (an enclosed switchback stair, 3 m wide and about 6 m
+deep, from the ground to the roof deck, with a small head house) stands in a
+front corner where no ramp, ramp approach, entry or split-level gap needs the
+room, with a street door in the front wall (published as a `service` door
+1.2 m wide with its `door` walk) and a door onto every full-storey deck in
+its side facing the garage. Its flights are `stair` walks (level = the deck
+they climb from) joined by `deck` links through those doors to each deck's
+walk. In a split-level garage it serves the front half's decks. A footprint
+with no room for it gets none (no warning).
+
+Helix towers standing outside the footprint are also checked against roads
+(their axis from node to node through `via`, with half the profile's width
+plus its sidewalk each side) and grounds: a warning when the tower overlaps
+another ground, or leaves the ground the garage stands on.
 
 ## Check and export
 

@@ -17,6 +17,7 @@ use mlua::{Lua, Table, Value};
 
 pub(crate) mod curve;
 pub(crate) mod faces;
+pub(crate) mod flood_trace;
 pub(crate) mod grid;
 pub(crate) mod simplify;
 pub(crate) mod skeleton;
@@ -221,5 +222,6 @@ pub(crate) fn geo(lua: &Lua) -> mlua::Result<Table> {
         lua.create_function(|lua, edges: Value| faces::faces(lua, edges))?,
     )?;
     skeleton::add(lua, &geo)?;
+    flood_trace::add(lua, &geo)?;
     Ok(geo)
 }

@@ -87,8 +87,9 @@ function M.block(drawing, frame, material, r, low, high)
 end
 
 -- A solid of a convex plan `ring` (wound with positive area) from `low` to
--- `high`.
-function M.prism(drawing, frame, material, ring, low, high)
+-- `high`; its upper face in `top` if given, with the plan [u, v] as its
+-- surface coordinates (for a surface sheet such as a worn floor).
+function M.prism(drawing, frame, material, ring, low, high, top)
 	local n = #ring
 	for i = 1, n do
 		local a, b = ring[i], ring[i % n + 1]
@@ -105,7 +106,13 @@ function M.prism(drawing, frame, material, ring, low, high)
 		local y = s[1]
 		for k = 2, n - 1 do
 			local a, b, c = ring[1], ring[k], ring[k + 1]
-			drawing:triangle(material, { frame.at(a[1], a[2], y), frame.at(b[1], b[2], y), frame.at(c[1], c[2], y) }, { 0, s[2], 0 })
+			local p = { frame.at(a[1], a[2], y), frame.at(b[1], b[2], y), frame.at(c[1], c[2], y) }
+			if top and s[2] > 0 and top ~= material then
+				-- A repeated corner pads the triangle out to a quad.
+				drawing:textured(top, { p[1], p[2], p[3], p[3] }, { a, b, c, c }, { 0, 1, 0 })
+			else
+				drawing:triangle(material, p, { 0, s[2], 0 })
+			end
 		end
 	end
 end

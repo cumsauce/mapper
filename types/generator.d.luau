@@ -13,6 +13,10 @@ export type FaceEdge = { id: string, a: string, b: string, points: {Vec3}, inset
 export type Face = { corners: Ring, area_m2: number, y: number, ids: {string} }
 --- A face of a straight skeleton: the one-based ring edge it rises from and its corners, the edge's two first; y is the distance from the edge's line.
 export type SkeletonFace = { edge: number, points: {Vec3} }
+--- A walk grid as in `GridSpec` (boxes `[x0, x1, z0, z1]`), for `geo.flood_trace`.
+export type TraceSpec = { width: number, depth: number, cell: number, edge: number, clear: number, segments: {{Vec2}}?, boxes: {{number}}?, starts: {Vec2}?, targets: {Vec2}?, outline: boolean?, grow: number?, simplify: number? }
+--- The way to target number `target`, from a start's cell to its cell.
+export type TracePath = { target: number, points: {Vec2} }
 --- A point of an alignment: distance along it, plan point, height, direction, bank and lift.
 export type Station = { s: number, p: Vec2, y: number, d: Vec2, tilt: number, lift: number }
 --- An alignment from `curve.new`; pass it back to the other `curve` functions.
@@ -245,6 +249,8 @@ declare geo: {
 	faces: (edges: {FaceEdge}) -> {Face},
 	--- The straight skeleton of a simple ring: for each edge the face its wavefront sweeps, y being the distance from that edge.
 	skeleton: (ring: Ring) -> {SkeletonFace},
+	--- The walk grid of `grid.flood` traced: a shortest way from a start to each target it reaches, and with `outline` the outlines of the reached area grown by `grow` and simplified within `simplify`.
+	flood_trace: (spec: TraceSpec) -> { reached: {boolean}, paths: {TracePath}, rings: {Ring} },
 }
 declare paint: {
 	--- The name of a generated shader material for a paint sheet.

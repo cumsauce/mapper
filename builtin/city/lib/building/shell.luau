@@ -9,6 +9,7 @@ local roof_lib = require("building/roof")
 local facade_lib = require("building/facade")
 local garage = require("building/garage")
 local data = require("building/data")
+local service_lib = require("building/service")
 
 local TRIM = 0.25
 local OUT = 0.12
@@ -98,8 +99,33 @@ function M.build(ctx, e, col)
 		return s.floors == nil or (floor >= s.floors[1] and floor <= s.floors[2])
 	end
 	local windows = {}
-	-- The front door, as the facade cuts it: for the game data.
-	local entrance = nil
+	-- A service door at the back or a side: by default where there is an
+	-- interior (in a bay whose inside the front door's walk reaches),
+	-- `service_door: true` asks for one anyway and false for none.
+	local service = nil
+	local want = kind.service_door
+	if want == true or (want == nil and frame ~= nil) then
+		local found = service_lib.candidates(ring, front, facade)
+		if frame and #found > 0 then
+			local door_u = plan_lib.entrance(ring, front, facade) + frame.shift
+			local points = {}
+			for i, c in ipairs(found) do
+				points[i] = frame.plan(c.inside)
+			end
+			local ok = interior_build.reachable(frame, facade, inside, door_u, points)
+			for i, c in ipairs(found) do
+				if ok[i] then
+					service = c
+					service.plan = { inside = points[i], wall = frame.plan(c.wall) }
+					break
+				end
+			end
+		else
+			service = found[1]
+		end
+	end
+	-- The doors, as the facade cuts them: for the game data.
+	local entrance, back_entrance = nil, nil
 	for t = 0, #tiers - 1 do
 		local tier = tiers[t + 1]
 		local from, to, tring = tier.from, tier.to, tier.ring
@@ -143,7 +169,13 @@ function M.build(ctx, e, col)
 					local left = n * bay
 					local middle = left + bay / 2
 					local tag = string.format("%d-%d-%d-%d", t, edge, floor, n)
-					local door = floor == 0 and edge == front and n == math.floor(bays / 2)
+					local main = floor == 0 and edge == front and n == math.floor(bays / 2)
+					local back_door = floor == 0
+						and t == 0
+						and service ~= nil
+						and edge == service.edge
+						and n == service.n
+					local door = main or back_door
 					local w, sill, h
 					if door then
 						w, sill, h = math.min(hollow and 1.4 or 1.2, bay - 0.3), 0, 2.4
@@ -155,13 +187,18 @@ function M.build(ctx, e, col)
 					w = math.min(w, bay - 0.2)
 					h = math.min(h, height - sill - 0.2)
 					if door then
-						entrance = {
+						local found = {
 							at = v.at(point(middle, 0), low),
 							inside = v.at(point(middle, C.SHELL + C.BODY + 0.15), low),
 							outside = v.at(point(middle, -1.5), low),
 							outward = outward,
 							width = w,
 						}
+						if main then
+							entrance = found
+						else
+							back_entrance = found
+						end
 					end
 					if floor == 0 and not door and wants("ground_bay", floor, n) then
 						put("ground_bay", e.id .. "#g" .. tag, v.at(point(middle, 0), low), outward)
@@ -233,7 +270,7 @@ function M.build(ctx, e, col)
 					-- A hollow building's panes sit mid-wall, and its doorway is open.
 					depth = hollow and depth / 2 or depth
 					local sill_at = v.at(point(middle, depth), o.bottom)
-					if door and put("door", e.id .. "#door", sill_at, outward) then
+					if main and put("door", e.id .. "#door", sill_at, outward) then
 						continue
 					end
 					if facade.window_prefab and floor > 0 then
@@ -361,7 +398,11 @@ function M.build(ctx, e, col)
 	local rooms = nil
 	if frame then
 		local door = plan_lib.entrance(ring, front, facade) + frame.shift
-		rooms = interior_build.build(ctx, e, frame, facade, inside, door, d, col)
+		local others = {}
+		if service and service.plan then
+			others[1] = service.plan
+		end
+		rooms = interior_build.build(ctx, e, frame, facade, inside, door, d, col, others)
 	end
 	if entrance then
 		local kind = "main"
@@ -370,6 +411,10 @@ function M.build(ctx, e, col)
 		end
 		data.door(entry, entrance.at, entrance.outward, kind, entrance.width)
 		data.walk(col, entrance.inside, entrance.outside, entrance.width, "door", 0)
+	end
+	if back_entrance then
+		data.door(entry, back_entrance.at, back_entrance.outward, "service", back_entrance.width)
+		data.walk(col, back_entrance.inside, back_entrance.outside, back_entrance.width, "door", 0)
 	end
 	if rooms and #rooms > 0 then
 		entry.rooms = rooms

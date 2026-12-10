@@ -53,6 +53,27 @@ pub struct Manifest {
     /// `plugin_report`.
     #[serde(default)]
     pub reports: Vec<ReportDecl>,
+    /// Scripts run after core edits, so the plugin can tidy what they leave.
+    #[serde(default, skip_serializing_if = "Hooks::is_empty")]
+    pub hooks: Hooks,
+}
+
+/// A plugin's hooks: `.luau` files in its folder, run in the op sandbox.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Hooks {
+    /// Returns `function(deleted: {Entity}, group: string?) -> {ShapeOp}?`,
+    /// run after every `delete` op with the entities it removed (as they
+    /// were) and the group it was given. The ops it returns, and its own
+    /// map edits, belong to the same change.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deleted: Option<String>,
+}
+
+impl Hooks {
+    pub fn is_empty(&self) -> bool {
+        self.deleted.is_none()
+    }
 }
 
 fn api() -> u32 {
@@ -205,6 +226,14 @@ pub fn read(folder: &Path) -> Result<Manifest, String> {
     }
     if let Some(script) = manifest.ui.as_ref().filter(|s| !script_in(folder, s)) {
         return Err(format!("ui: no script `{script}`"));
+    }
+    if let Some(script) = manifest
+        .hooks
+        .deleted
+        .as_ref()
+        .filter(|s| !script_in(folder, s))
+    {
+        return Err(format!("hooks: no script `{script}`"));
     }
     let mut ops = BTreeSet::new();
     for op in &manifest.ops {
@@ -786,6 +815,39 @@ pub struct PluginReport {
     pub decl: ReportDecl,
     pub source: String,
     pub modules: BTreeMap<String, String>,
+}
+
+/// A `deleted` hook ready to run: its plugin, script and modules.
+#[derive(Clone, Debug)]
+pub struct PluginHook {
+    pub plugin: String,
+    pub source: String,
+    pub modules: BTreeMap<String, String>,
+}
+
+/// The `deleted` hooks of the plugins the project holding `folder` enables,
+/// installed in `library`. Plugins that cannot be read are left out.
+pub fn enabled_hooks(library: &Path, folder: &Path) -> Vec<PluginHook> {
+    let Ok((_, settings)) = project(folder) else {
+        return Vec::new();
+    };
+    let mut found = Vec::new();
+    for id in settings.plugins.iter().filter(|id| plain_id(id)) {
+        let home = library.join(id);
+        let Ok(manifest) = read(&home) else { continue };
+        let Some(script) = manifest.hooks.deleted else {
+            continue;
+        };
+        let (Ok(source), Ok(modules)) = (load(&home.join(&script)), modules(&home)) else {
+            continue;
+        };
+        found.push(PluginHook {
+            plugin: id.clone(),
+            source,
+            modules,
+        });
+    }
+    found
 }
 
 /// The ops of the plugins the project holding `folder` enables, installed
