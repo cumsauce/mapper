@@ -15,8 +15,13 @@ Types (V2 = {x, z}, V3 = {x, y, z}; Station as in road/axis.luau):
 
 Functions:
 
+  kerb.levels(d) -> near, far
+      from now on kerb stones drawn "into" d go into `near` and a plain
+      kerb strip into `far`, for the caller to emit at those levels of detail.
   kerb.kerb(d, material, rails: {Rail}, weather, seed)
       kerb stones along the rails, chipped and shifted by age.
+  kerb.plain(d, material, rails: {Rail})
+      a plain kerb along the rails: its face and top, two quads a rail.
   kerb.paved(d, profile, seed, stations: {Station}, {edge, far}, side, outer: bool,
              dips: {{a, b}})
       paving behind a kerb from offset `edge` to `far`, `side` the way from
@@ -66,7 +71,35 @@ local function clamp(v, lo, hi)
 	return v
 end
 
+-- Draws whose kerb stones go elsewhere: d -> {near, far}.
+local levels = setmetatable({}, { __mode = "k" })
+
+function M.levels(d)
+	local near, far = draw.new(), draw.new()
+	levels[d] = { near = near, far = far }
+	return near, far
+end
+
+function M.plain(d, material, rails)
+	local count = #rails
+	if count < 2 then
+		return
+	end
+	local r = rails[1]
+	local toward = { r.top[1] - r.back[1], 0, r.top[3] - r.back[3] }
+	for k = 1, count - 1 do
+		local a, b = rails[k], rails[k + 1]
+		d:quad(material, { a.top, b.top, b.back, a.back }, { 0, 1, 0 })
+		d:quad(material, { a.foot, b.foot, b.top, a.top }, toward)
+	end
+end
+
 function M.kerb(d, material, rails, weather, seed)
+	local split = levels[d]
+	if split then
+		M.plain(split.far, material, rails)
+		d = split.near
+	end
 	if stone then
 		-- The same, natively: it is most of a network's vertices.
 		stone.course(d, material, rails, weather, seed)

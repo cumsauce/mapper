@@ -8,6 +8,8 @@ local axis = require("road/axis")
 local kerb = require("road/kerb")
 local marks = require("road/marks")
 local pgeo = require("road/profile_geo")
+local bus = require("road/bus")
+local tram = require("road/tram")
 
 local M = {}
 
@@ -44,6 +46,8 @@ function M.surface_of(road, ends, openings, d)
 		and profile.grain == 0
 		and profile.weather == 0
 		and empty(profile.layers)
+		and not bus.on(profile)
+		and not tram.on(profile)
 	if plain or not marks.accepts(profile.asphalt) then
 		kerb.strip(d, profile.asphalt, axis.span(ax, from, to), { -half, half }, 0)
 		return
@@ -83,11 +87,16 @@ function M.surface_of(road, ends, openings, d)
 			end
 		end
 		for _, side in { -1, 1 } do
-			local inset = profile.parking + profile.bike
+			local inset = pgeo.inset(profile)
 			local offset = side * (half - math.max(inset, 0.25))
 			table.insert(lines, { white, offset, 0.12, false })
 			if profile.bike > 0 and profile.parking > 0 then
 				table.insert(lines, { white, side * (half - profile.parking), 0.12, false })
+			end
+			-- An added bus lane is lined on its curb side too.
+			if pgeo.bus_width(profile) > 0 then
+				local outside = profile.parking + profile.bike
+				table.insert(lines, { white, side * (half - math.max(outside, 0.25)), 0.12, false })
 			end
 		end
 		for e = 1, 2 do
@@ -127,13 +136,14 @@ function M.surface_of(road, ends, openings, d)
 				end
 			end
 			if crossings[e] and not ((to - from) < STOP * 2) then
+				-- No crosswalk before a level crossing.
 				local offset = -half + 0.4
-				while (offset + 0.5) <= (half - 0.3) do
+				while ends[e] ~= "rail" and (offset + 0.5) <= (half - 0.3) do
 					local zebra = span(0.8, 0.8 + CROSSWALK)
 					table.insert(polys, { white, rect({ offset, offset + 0.5 }, zebra) })
 					offset = offset + 1
 				end
-				-- Across the lanes that arrive here.
+				-- Across the lanes that arrive here, bus lanes too.
 				local inset = profile.parking + profile.bike
 				local across
 				if e == 2 then
@@ -142,7 +152,7 @@ function M.surface_of(road, ends, openings, d)
 					across = { -half + inset, divide - median }
 				end
 				if (across[2] - across[1]) > 0.5 then
-					if ends[e] == "stop" then
+					if ends[e] == "stop" or ends[e] == "rail" then
 						table.insert(polys, { white, rect(across, span(STOP - 0.4, STOP)) })
 					else
 						-- Give way: a dashed line where the circle begins.
@@ -167,12 +177,14 @@ function M.surface_of(road, ends, openings, d)
 	end
 	local sheet = marks.sheet(profile.asphalt)
 	local all = {}
-	local edge_at = half - math.max(profile.parking + profile.bike, 0.25)
+	local edge_at = half - math.max(pgeo.inset(profile), 0.25)
+	local kerb_at = half - math.max(profile.parking + profile.bike, 0.25)
 	for _, line in lines do
 		local color, offset, w, dashed = line[1], line[2], line[3], line[4]
 		local x = { offset - (w / 2), offset + (w / 2) }
 		local side = if offset >= 0 then 1 else -1
-		local edge = not dashed and math.abs(math.abs(offset) - edge_at) < 0.01
+		local edge = not dashed
+			and (math.abs(math.abs(offset) - edge_at) < 0.01 or math.abs(math.abs(offset) - kerb_at) < 0.01)
 		-- Edge lines break where slip lanes join.
 		local gaps = {}
 		if edge then
@@ -216,6 +228,20 @@ function M.surface_of(road, ends, openings, d)
 			mark["repeat"] = { ring[3][1], ring[3][2], 0, 0 }
 		end
 		table.insert(all, mark)
+	end
+	-- Bus lanes go under the lines; tram rails over them.
+	if profile.markings then
+		local painted = {}
+		for _, m in bus.marks(profile, bus.spans(profile, half, divide, median), { lines_from, lines_to }) do
+			table.insert(painted, m)
+		end
+		for _, m in all do
+			table.insert(painted, m)
+		end
+		all = painted
+	end
+	for _, m in tram.marks(tram.tracks(profile, divide, median), { from, to }) do
+		table.insert(all, m)
 	end
 	for _, m in marks.layers(profile, ax.length, sheet) do
 		table.insert(all, m)

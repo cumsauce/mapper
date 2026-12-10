@@ -10,6 +10,7 @@ use std::{
 mod collision;
 mod glb;
 mod heights;
+mod instancing;
 mod levels;
 use collision::{built_solids, encode_collision};
 use glb::encode_glb;
@@ -476,11 +477,11 @@ fn prepare_project(
         }
         Ok(s)
     };
-    let evaluated = crate::geometry::evaluate_levels(project, true).map_err(|e| e.to_string())?;
     // Blocks, roads and buildings export as what they are made of.
     let authored = project;
     let (lowered, _) = crate::generate::lower(project);
     let project = lowered.as_ref();
+    let evaluated = instancing::drawn(authored, project)?;
     let mut outputs: Vec<(String, Vec<u8>)> = Vec::new();
     let mut scene = Scene {
         world: Some(project.world.clone()),
@@ -603,11 +604,16 @@ fn prepare_project(
             variant: None,
         });
     }
-    if !evaluated.meshes.is_empty() {
+    if !evaluated.all.is_empty() {
         let name = relative(&format!("{stem}.mapper.glb"))?;
         outputs.push((
             name.clone(),
-            encode_glb(authored, &evaluated.meshes, &project_root)?,
+            encode_glb(
+                authored,
+                evaluated.meshes(),
+                &evaluated.copies,
+                &project_root,
+            )?,
         ));
         scene.entities.push(Entity {
             name: format!("{stem}_ground"),
@@ -669,7 +675,7 @@ fn prepare_project(
             serde_json::to_vec(&body).map_err(|e| e.to_string())?,
         ));
     }
-    let collision = encode_collision(project, &built_solids(authored, &evaluated.meshes))?;
+    let collision = encode_collision(project, &built_solids(authored, &evaluated.all))?;
     let has_collision = collision.is_some();
     if let Some(bytes) = collision {
         let name = relative(&format!("{stem}.collision"))?;

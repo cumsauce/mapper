@@ -9,7 +9,7 @@ local util = require("road/util")
 local M = {}
 
 -- A road's control points: its two ends and the points between, or nil when
--- `id` is not a road between two things on the map.
+-- `id` is not a road between two intersections (a ramp's `to` is a road).
 function M.path(id)
 	local e = map.get(id)
 	if not e or e.kind.type ~= "road" then
@@ -18,7 +18,7 @@ function M.path(id)
 	local k = e.kind
 	local function at(name)
 		local found = name and map.get(name)
-		return found and found.transform.translation
+		return found and found.kind.type == "road_node" and found.transform.translation
 	end
 	local first, last = at(k.from), at(k.to)
 	if not first or not last then

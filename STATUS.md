@@ -6,6 +6,33 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
 
 ## Current checkpoint
 
+- City plugin gaps filled (Dec 10, 2026), built by five parallel agents and
+  merged; generic pieces are Rust, city pieces Luau:
+  - Core (Rust): the `delete` shaping op (ids, group or kind, with their cuts),
+    `geo.skeleton` (straight skeleton of any simple polygon), and export
+    instancing (`src/export/instancing.rs`: prefab copies of 48+ triangles
+    written once as a shared mesh with a node per copy; core glTF, since
+    bevy_gltf 0.20 lacks `EXT_mesh_gpu_instancing`).
+  - Road revision ops `road_remove`, `road_split`, `road_join`, `road_edit`
+    (`lib/ops/edit.luau`); `net.cut` and ramp re-hosting; `query.path` no
+    longer treats ramps as roads.
+  - Roads: `profile.bus_lane`, `tram` (and `tram` preset), `speed_bumps`,
+    `rail` (level crossings), `traffic: false` (`footpath`, `pedestrian`),
+    road_node `turnaround` with `bulb_radius`, kerb far level.
+  - Districts `plaza`, `waterfront`, `suburb` (cul-de-sacs), parking garages;
+    ground `items`, `drape` (lots follow the terrain), surface `plaza`;
+    rippled procedural water.
+  - Buildings: gable and hip roofs on any footprint, interiors on any
+    footprint and with setbacks, room `use` with furniture sets, `garage`
+    car parks with ramps (route-checked from entry to roof).
+  Evidence: the full workspace suite (see the commit), Luau unit tests,
+  `tests/stdio_smoke.py`. Not checked: renders of the new features, the
+  hilly-city export measured with instancing, the editor window.
+  Open: tram rails stop at intersections; level-crossing barriers are drawn
+  raised; water is opaque; quays are straight; garage ramps are one straight
+  strip; the automatic join after remove/edit needs every road field equal;
+  a suburb refill leaves the junction node where a cul-de-sac met its road.
+
 - Scripts reach what MCP agents do (Dec 10, 2026): `map.find`, `map.patch`
   and `map.unset`, `map.world`/`set_world` (landing with the script's edits
   as one step through `Workspace::change_world`; not suggestable),
@@ -170,9 +197,8 @@ climbing, lamp brightness and large-map frame rate in play.
   (`../modeler/design/mapper/index.html`).
 - Props are built-in low-poly models, not warned about; replace them with
   real ones from Modeler through `profile.props`.
-- Interiors: rectangles only, none with setbacks; handrails and furniture are
-  opt-in placeholders (furniture is picked by room size, not room kind); separate
-  step boxes (0.17 m).
+- Interiors: handrails and furniture are opt-in placeholders; separate step
+  boxes (0.17 m).
 - Export is lighter and has levels of detail (2026-12-09; [format and
   levels](docs/mcp.md#levels-of-detail-collision-and-heights-in-a-game)).
   Collision is welded and simplified within 3 cm per entity; drawn meshes lose
@@ -200,7 +226,6 @@ climbing, lamp brightness and large-map frame rate in play.
   `stdio_smoke.py`, `cargo test -p mapper_terrain`; `export::budget_tests`
   (ignored) measure the city. Not run: `scripts/install-macos.sh`, the editor
   window.
-- Water is a flat color. Blocks fill flat from street heights.
 - Interchanges: a sidewalk meeting a sidewalk-less ramp now tapers away round
   the curb (the paving wedges are gone, checked in a GPU render). Two-lane
   roundabouts let an inner-circle exit cut across the outer circle at the

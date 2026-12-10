@@ -13,6 +13,10 @@
 --   net.node_near(p, snap)       the nearest intersection within snap, or nil
 --   net.add_node(base, p)        a new intersection `base-node-N` at p
 --   net.split(id, snap)          cuts roads running through intersection `id`
+--   net.cut(entity, points, t, id, snap)
+--                                cuts one road at intersection `id`, `t` along it
+--   net.hosts(entity)            the roads a ramp hangs off
+--   net.rehost(old, pieces)      points ramps on road `old` to the nearest piece
 --   net.crossing(a0, a1, b0, b1) fractions along two segments where they cross, or nil
 --   net.along(points, from, toward, distance)
 --                                the point that far along a path from its point
@@ -112,6 +116,39 @@ local function copy(t)
 end
 M.copy = copy
 
+-- Cuts `entity`, a road through `points`, in two at intersection `id`, which
+-- lies `t` along it (segment plus fraction, from 0). Points within `snap` of
+-- the intersection go. The first piece keeps the road's ID; returns the
+-- second's. Ramps hanging off the road move to the piece nearest them.
+function M.cut(entity, points, t, id, snap)
+	local at = map.get(id).transform.translation
+	local cut = math.floor(t) -- the segment, counted from 0
+	local function keep(p)
+		return dist(flat(p), flat(at)) > snap
+	end
+	local before, after = {}, {}
+	for i = 2, cut + 1 do
+		if keep(points[i]) then
+			before[#before + 1] = points[i]
+		end
+	end
+	for i = cut + 2, #points - 1 do
+		if keep(points[i]) then
+			after[#after + 1] = points[i]
+		end
+	end
+	local first, second = copy(entity), copy(entity)
+	second.id = M.unused(entity.id)
+	first.kind.to = id
+	first.kind.via = M.list(before)
+	second.kind.from = id
+	second.kind.via = M.list(after)
+	map.put(first)
+	map.put(second)
+	M.rehost(entity.id, { first.id, second.id })
+	return second.id
+end
+
 function M.split(id, snap)
 	local at = map.get(id).transform.translation
 	local through = {}
@@ -125,30 +162,56 @@ function M.split(id, snap)
 		end
 	end
 	for _, road in through do
-		local points = road.points
-		local cut = math.floor(road.t) -- the segment, counted from 0
-		local function keep(p)
-			return dist(flat(p), flat(at)) > snap
-		end
-		local before, after = {}, {}
-		for i = 2, cut + 1 do
-			if keep(points[i]) then
-				before[#before + 1] = points[i]
+		M.cut(road.entity, road.points, road.t, id, snap)
+	end
+end
+
+-- The roads a ramp hangs off: the one it joins (`to`) and, for a ramp
+-- between two roads, the one it leaves (`from`).
+function M.hosts(entity)
+	local k = entity.kind
+	if not k.merge then
+		return {}
+	end
+	local out = { k.to }
+	if k.merge.leaves then
+		out[2] = k.from
+	end
+	return out
+end
+
+-- Points ramps that name road `old` to whichever road in `pieces` lies
+-- nearest where they meet it.
+function M.rehost(old, pieces)
+	local function nearest(p)
+		local best, near = pieces[1], nil
+		for _, id in pieces do
+			local points = M.path(id)
+			if points then
+				local d = geo.nearest(points, { p[1], p[3] })
+				if near == nil or d < near then
+					best, near = id, d
+				end
 			end
 		end
-		for i = cut + 2, #points - 1 do
-			if keep(points[i]) then
-				after[#after + 1] = points[i]
+		return best
+	end
+	for _, e in map.list("road") do
+		local k = e.kind
+		if k.merge then
+			local changed = false
+			if k.to == old then
+				k.to = nearest(k.merge.at)
+				changed = true
+			end
+			if k.merge.leaves and k.from == old then
+				k.from = nearest(k.merge.leaves)
+				changed = true
+			end
+			if changed then
+				map.put(e)
 			end
 		end
-		local first, second = copy(road.entity), copy(road.entity)
-		second.id = M.unused(road.entity.id)
-		first.kind.to = id
-		first.kind.via = M.list(before)
-		second.kind.from = id
-		second.kind.via = M.list(after)
-		map.put(first)
-		map.put(second)
 	end
 end
 
@@ -205,11 +268,12 @@ end
 -- Adds a road through `road.points`, meeting the roads and intersections it
 -- crosses or ends on. `road` has id, points, profile (a full profile), radius,
 -- spiral, furniture, snap, drape and max_grade (nil to follow the ground).
+-- Its pieces are `id-N`, unless `first` names an ID for the first piece.
 function M.draw(road)
 	if #road.points < 2 then
 		M.fail("a road needs at least two points")
 	end
-	if map.has(road.id) or map.has(`{road.id}-1`) then
+	if not road.first and (map.has(road.id) or map.has(`{road.id}-1`)) then
 		M.fail(`\`{road.id}\` is already in use`)
 	end
 	local points = {}
@@ -312,6 +376,7 @@ function M.draw(road)
 		M.split(id, snap)
 		ids[n] = id
 	end
+	local first = road.first
 	for n = 1, #stops - 1 do
 		if ids[n] ~= ids[n + 1] then
 			local from, to = stops[n].s, stops[n + 1].s
@@ -322,8 +387,10 @@ function M.draw(road)
 					via[#via + 1] = p
 				end
 			end
+			local piece = first or M.unused(road.id)
+			first = nil
 			map.put({
-				id = M.unused(road.id),
+				id = piece,
 				name = road.name or "Road",
 				kind = {
 					type = "road",

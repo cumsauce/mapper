@@ -3,12 +3,14 @@
 --   local junction = require("road/junction")
 --   junction.junction(net, node, drawing)
 --   junction.circulating(node, road, outline, drawing)
+-- A one-road turnaround is road/bulb.
 local vec = require("vec")
 local util = require("road/util")
 local ax = require("road/axis")
 local kb = require("road/kerb")
 local marks = require("road/marks")
 local network = require("road/network")
+local bulb = require("road/bulb")
 
 local add, sub, scale, unit, right, dot, cross, length = vec.add, vec.sub, vec.scale, vec.unit, vec.right, vec.dot, vec.cross, vec.length
 local PI, TAU = util.PI, util.TAU
@@ -36,6 +38,10 @@ end
 
 function M.junction(net, node, drawing)
 	local n = #node.legs
+	if n == 1 and node.control == "turnaround" then
+		bulb.draw(net, node, drawing)
+		return
+	end
 	if n < 2 then
 		return
 	end
@@ -235,9 +241,10 @@ function M.junction(net, node, drawing)
 			table.insert(pavement, p)
 		end
 	end
-	-- The widest road paves the intersection.
+	-- The widest road paves the intersection; at a level crossing, the
+	-- widest that is not the railway.
 	local widest = util.maxf(node.legs, function(l)
-		return l.half
+		return if node.level_crossing and l.rail then -1 else l.half
 	end)
 	local road = net.roads[widest.road]
 	if node.circles > 1 and node.ring > 0 and marks.accepts(road.profile.asphalt) then

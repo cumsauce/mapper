@@ -11,7 +11,9 @@ Types ( V2 = {x, z}; Station and Axis as in road/axis.luau):
             host is the index of the road joined (not read here: slip_lane
             takes the host Road itself).
   Opening = {slip: Slip, wide, gap = {a, b} | nil}
-  End     = "open" | "stop" | "yield"   (End::Open / Stop / Yield)
+  End     = "open" | "stop" | "yield" | "rail"
+            (rail: the road meets a railway on the level: a stop line, no
+            crosswalk)
   ends    = {End, End}                  (from end, to end)
   d       = a mesh builder from draw.new().
 
@@ -223,11 +225,12 @@ function M.section(road, ends, openings, d)
 				end
 				if profile.sidewalk >= 2 * KERB then
 					local dips = {}
-					if ends[1] ~= "open" then
+					-- Curbs drop to crosswalks (none before a level crossing).
+					if ends[1] ~= "open" and ends[1] ~= "rail" then
 						local a0 = from + 0.8
 						table.insert(dips, { a0, a0 + CROSSWALK })
 					end
-					if ends[2] ~= "open" then
+					if ends[2] ~= "open" and ends[2] ~= "rail" then
 						local b0 = to - 0.8
 						table.insert(dips, { b0 - CROSSWALK, b0 })
 					end

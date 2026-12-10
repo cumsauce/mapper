@@ -19,6 +19,7 @@ pub(crate) mod curve;
 pub(crate) mod faces;
 pub(crate) mod grid;
 pub(crate) mod simplify;
+pub(crate) mod skeleton;
 pub(crate) mod stone;
 pub(crate) mod terrain;
 
@@ -219,5 +220,6 @@ pub(crate) fn geo(lua: &Lua) -> mlua::Result<Table> {
         "faces",
         lua.create_function(|lua, edges: Value| faces::faces(lua, edges))?,
     )?;
+    skeleton::add(lua, &geo)?;
     Ok(geo)
 }

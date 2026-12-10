@@ -35,7 +35,8 @@ impl Station {
 }
 
 #[derive(Deserialize, Clone, Copy)]
-struct Slip {
+#[allow(dead_code)]
+pub(super) struct Slip {
     /// One-based index of the road joined.
     host: usize,
     s: f32,
@@ -47,6 +48,7 @@ struct Slip {
 }
 
 #[derive(Deserialize)]
+#[allow(dead_code)]
 pub(super) struct Way {
     pub(super) id: String,
     pub(super) setback: [f32; 2],
@@ -878,11 +880,7 @@ fn districts_fill_blocks_and_refill_replaces_them() {
             .values()
             .filter(|e| crate::generate::tag(&e.kind) == "building")
             .collect();
-        assert_eq!(
-            buildings.is_empty(),
-            district.starts_with("park"),
-            "{district}"
-        );
+        assert_eq!(buildings.is_empty(), district == "park", "{district}");
         let (lowered, warnings) = lower(&editor.project);
         assert!(warnings.is_empty(), "{district}: {warnings:?}");
         crate::geometry::evaluate(&lowered).unwrap();

@@ -78,6 +78,7 @@ Definitions for editors: [`types/script.d.luau`](../../types/script.d.luau).
 | `geo.inset` | `(ring: Ring, by: number) -> Ring?` | The ring moved inwards by `by` meters, or nil if it loses its shape. |
 | `geo.nearest` | `(points: {Vec3}, p: Vec2) -> (number, number, Vec3)` | The distance, segment plus fraction (from 0) and point of a path nearest a plan point. |
 | `geo.faces` | `(edges: {FaceEdge}) -> {Face}` | The faces a planar graph encloses, largest first. |
+| `geo.skeleton` | `(ring: Ring) -> {SkeletonFace}` | The straight skeleton of a simple ring: for each edge the face its wavefront sweeps, y being the distance from that edge. |
 
 ### `curve`
 
@@ -117,6 +118,7 @@ Definitions for editors: [`types/script.d.luau`](../../types/script.d.luau).
 | `Ring` | `{Vec2}` | A closed outline of plan points. |
 | `FaceEdge` | `{ id: string, a: string, b: string, points: {Vec3}, inset: number? }` | An edge of a planar graph between nodes `a` and `b`, pulled in by `inset` on each side. |
 | `Face` | `{ corners: Ring, area_m2: number, y: number, ids: {string} }` | A face of a planar graph: its corners, area, height and the edges around it. |
+| `SkeletonFace` | `{ edge: number, points: {Vec3} }` | A face of a straight skeleton: the one-based ring edge it rises from and its corners, the edge's two first; y is the distance from the edge's line. |
 | `Station` | `{ s: number, p: Vec2, y: number, d: Vec2, tilt: number, lift: number }` | A point of an alignment: distance along it, plan point, height, direction, bank and lift. |
 | `Curve` | `{ stations: {Station}, length: number, min_radius: number, pi: {number} }` | An alignment from `curve.new`; pass it back to the other `curve` functions. |
 | `GridSpec` | `{ width: number, depth: number, cell: number, edge: number, clear: number, margin: number, segments: {{Vec2}}?, boxes: {{number}}?, starts: {Vec2}?, targets: {Vec2}?, bounds: boolean? }` | A plan of `width` by `depth` meters in cells; walls as `segments`, blocks as `boxes` `[x0, z0, x1, z1]`. |
@@ -179,6 +181,7 @@ Definitions for editors: [`types/generator.d.luau`](../../types/generator.d.luau
 | `geo.inset` | `(ring: Ring, by: number) -> Ring?` | The ring moved inwards by `by` meters, or nil if it loses its shape. |
 | `geo.nearest` | `(points: {Vec3}, p: Vec2) -> (number, number, Vec3)` | The distance, segment plus fraction (from 0) and point of a path nearest a plan point. |
 | `geo.faces` | `(edges: {FaceEdge}) -> {Face}` | The faces a planar graph encloses, largest first. |
+| `geo.skeleton` | `(ring: Ring) -> {SkeletonFace}` | The straight skeleton of a simple ring: for each edge the face its wavefront sweeps, y being the distance from that edge. |
 
 ### `paint`
 
@@ -251,6 +254,7 @@ Definitions for editors: [`types/generator.d.luau`](../../types/generator.d.luau
 | `Ring` | `{Vec2}` | A closed outline of plan points. |
 | `FaceEdge` | `{ id: string, a: string, b: string, points: {Vec3}, inset: number? }` | An edge of a planar graph between nodes `a` and `b`, pulled in by `inset` on each side. |
 | `Face` | `{ corners: Ring, area_m2: number, y: number, ids: {string} }` | A face of a planar graph: its corners, area, height and the edges around it. |
+| `SkeletonFace` | `{ edge: number, points: {Vec3} }` | A face of a straight skeleton: the one-based ring edge it rises from and its corners, the edge's two first; y is the distance from the edge's line. |
 | `Station` | `{ s: number, p: Vec2, y: number, d: Vec2, tilt: number, lift: number }` | A point of an alignment: distance along it, plan point, height, direction, bank and lift. |
 | `Curve` | `{ stations: {Station}, length: number, min_radius: number, pi: {number} }` | An alignment from `curve.new`; pass it back to the other `curve` functions. |
 | `GridSpec` | `{ width: number, depth: number, cell: number, edge: number, clear: number, margin: number, segments: {{Vec2}}?, boxes: {{number}}?, starts: {Vec2}?, targets: {Vec2}?, bounds: boolean? }` | A plan of `width` by `depth` meters in cells; walls as `segments`, blocks as `boxes` `[x0, z0, x1, z1]`. |

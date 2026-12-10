@@ -111,11 +111,13 @@ pub fn script() -> Sandbox {
     let mut items = crate::script::LUAU.to_vec();
     items.extend_from_slice(crate::script::SENSES);
     items.extend_from_slice(crate::geom::GEO);
+    items.extend_from_slice(crate::geom::skeleton::LUAU);
     items.extend_from_slice(crate::geom::curve::LUAU);
     items.extend_from_slice(crate::geom::grid::LUAU);
     items.extend_from_slice(crate::geom::terrain::LUAU);
     let mut shapes = COMMON.to_vec();
     shapes.extend_from_slice(crate::geom::SHAPES);
+    shapes.extend_from_slice(crate::geom::skeleton::SHAPES);
     shapes.extend_from_slice(crate::geom::curve::SHAPES);
     shapes.extend_from_slice(crate::geom::grid::SHAPES);
     shapes.extend_from_slice(crate::geom::terrain::SHAPES);
@@ -143,11 +145,13 @@ pub fn script() -> Sandbox {
 pub fn generator() -> Sandbox {
     let mut items = crate::generate::api::LUAU.to_vec();
     items.extend_from_slice(crate::geom::GEO);
+    items.extend_from_slice(crate::geom::skeleton::LUAU);
     items.extend_from_slice(crate::geom::curve::LUAU);
     items.extend_from_slice(crate::geom::grid::LUAU);
     items.extend_from_slice(crate::geom::stone::LUAU);
     let mut shapes = COMMON.to_vec();
     shapes.extend_from_slice(crate::geom::SHAPES);
+    shapes.extend_from_slice(crate::geom::skeleton::SHAPES);
     shapes.extend_from_slice(crate::geom::curve::SHAPES);
     shapes.extend_from_slice(crate::geom::grid::SHAPES);
     shapes.extend_from_slice(crate::geom::stone::SHAPES);

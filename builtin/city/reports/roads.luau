@@ -1,10 +1,12 @@
 -- The `roads` report (`plugin_report`): each road's length, width, tightest
--- curve and steepest grade, the intersections, the blocks the roads enclose,
+-- curve and steepest grade (and bus lanes, trams, rail, speed bumps), the
+-- intersections (control, level crossings), the blocks the roads enclose,
 -- the lane count and the generators' warnings.
 local network = require("road/network")
 local presets = require("road/presets")
 local ax = require("road/axis")
 local util = require("road/util")
+local bumps = require("road/bumps")
 local net = require("ops/net")
 
 -- A road crossing another this far apart in height or more passes over it
@@ -55,6 +57,12 @@ return function()
 			width_m = presets.width(road.profile),
 			min_radius_m = if radius < math.huge then radius else nil,
 			max_grade_percent = ax.max_grade(road.axis) * 100,
+			-- Only what is set: what runs on it besides traffic.
+			rail = road.profile.rail or nil,
+			traffic = if road.profile.traffic == false then false else nil,
+			bus_lane = if road.profile.bus_lane ~= false and road.profile.bus_lane ~= 0 then road.profile.bus_lane else nil,
+			tram = road.profile.tram or nil,
+			speed_bumps = if #bumps.places(road) > 0 then #bumps.places(road) else nil,
 		}
 	end
 	local intersections = {}
@@ -64,6 +72,8 @@ return function()
 			id = id,
 			at = { node.p[1], node.y, node.p[2] },
 			roads = #node.legs,
+			control = node.control,
+			level_crossing = node.level_crossing or nil,
 		}
 	end
 	local blocks = net.blocks()

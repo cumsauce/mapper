@@ -8,8 +8,9 @@
 --
 -- A road: {entity, id, from, to, profile, furniture, axis, setback = {a, b},
 --          slip, branch}. A slip: {host, s, side, way, lane, taper, exit}.
--- A node: {entity, id, p = {x, z}, y, control, ring, island, circles, legs}.
--- A leg: {road, e (0 start / 1 end), d, half, sidewalk, curb, radius}.
+-- A node: {entity, id, p = {x, z}, y, control, ring, island, circles, legs,
+--          bulb (a turnaround's radius), level_crossing (rail meets road)}.
+-- A leg: {road, e (0 start / 1 end), d, half, sidewalk, curb, radius, rail}.
 local vec = require("vec")
 local util = require("road/util")
 local presets = require("road/presets")
@@ -57,6 +58,7 @@ function M.new(ctx)
 			control = k.control or "none",
 			ring = 0,
 			island = k.island_radius or 8,
+			bulb = k.bulb_radius or 10,
 			corner_radius = k.corner_radius and (k.corner_radius),
 			circles = 1,
 			legs = {},
@@ -290,6 +292,7 @@ function M.new(ctx)
 				sidewalk = profile.sidewalk,
 				curb = profile.curb_height,
 				radius = node.corner_radius or profile.corner_radius,
+				rail = profile.rail == true,
 			})
 		end
 	end
@@ -302,6 +305,32 @@ function M.new(ctx)
 			return angle(a) < angle(b)
 		end)
 		local n = #node.legs
+		local rails = 0
+		for _, leg in node.legs do
+			if leg.rail then
+				rails += 1
+			end
+		end
+		node.level_crossing = rails > 0 and rails < n
+		if node.control == "turnaround" then
+			if n > 1 then
+				table.insert(
+					warnings,
+					`{node.id}: a turnaround is for a dead end, but {n} roads meet here; it is drawn as control none`
+				)
+			elseif n == 1 then
+				local leg = node.legs[1]
+				if node.bulb > leg.half + 0.5 then
+					local sb = roads[leg.road].setback
+					sb[leg.e + 1] = math.max(sb[leg.e + 1], math.sqrt(node.bulb ^ 2 - leg.half ^ 2))
+				else
+					table.insert(
+						warnings,
+						`{node.id}: bulb_radius {util.fmt1(node.bulb)} m does not reach past its road's edges ({util.fmt1(leg.half)} m), so it ends square`
+					)
+				end
+			end
+		end
 		if n < 2 then
 			continue
 		end
@@ -345,6 +374,19 @@ function M.new(ctx)
 				local sb = roads[leg.road].setback
 				sb[leg.e + 1] = math.max(sb[leg.e + 1], taper)
 			end
+		end
+	end
+	for _, road in roads do
+		local p = road.profile
+		if p.speed_bumps and p.speed_bumps > 0 and p.speed_bumps < 10 then
+			table.insert(warnings, `{road.id}: speed_bumps under 10 m apart are spaced 10 m`)
+		end
+		local bus = p.bus_lane == true or (type(p.bus_lane) == "number" and p.bus_lane > 0)
+		if p.traffic == false and (bus or p.tram == true) then
+			table.insert(warnings, `{road.id}: has no traffic, so its bus_lane and tram are left out`)
+		end
+		if p.rail and p.traffic == false then
+			table.insert(warnings, `{road.id}: a railway needs traffic, its trains`)
 		end
 	end
 	for i, road in roads do
@@ -444,9 +486,20 @@ function M.openings(net, index)
 end
 
 -- How each end of a road meets its intersection: "open", "stop" or "yield".
+-- "rail" where a road meets a railway on the level: it stops, but there is
+-- no crosswalk. A road nothing drives on, and a railway, is open at its ends.
 function M.ends(net, road)
 	local function kind(id)
 		local node = net.nodes[id]
+		if road.profile.traffic == false then
+			return "open"
+		end
+		if node and node.level_crossing then
+			return if road.profile.rail then "open" else "rail"
+		end
+		if node and node.control == "turnaround" then
+			return if #node.legs >= 3 then "stop" else "open"
+		end
 		if node and (#node.legs >= 3 or node.control ~= "none") then
 			return if node.control == "roundabout" then "yield" else "stop"
 		end
@@ -461,10 +514,25 @@ function M.build(net, ctx)
 	local dress = require("road/dress")
 	local node_dress = require("road/node_dress")
 	local junction = require("road/junction")
+	local kerb = require("road/kerb")
+	local bumps = require("road/bumps")
+	local tram = require("road/tram")
+	local footway = require("road/footway")
+	local crossing = require("road/crossing")
+	-- Kerb stones are drawn close up only; far away a plain kerb stands in.
+	local function emit(drawing, near, far, owner, seed, weather, grain)
+		drawing:weather(seed, weather, grain)
+		near:weather(seed, weather, grain)
+		drawing:emit(owner.id, owner.name, owner.group)
+		near:emit(`{owner.id}#kerb`, owner.name, owner.group, "near")
+		far:emit(owner.id, owner.name, owner.group, "far")
+	end
 	for index, road in net.roads do
 		local drawing = draw.new()
+		local near, far = kerb.levels(drawing)
 		local openings = M.openings(net, index)
 		cross_section.section(road, M.ends(net, road), openings, drawing)
+		bumps.bumps(road, drawing)
 		for _, slip in { road.slip or false, road.branch or false } do
 			if slip then
 				cross_section.slip_lane(net.roads[slip.host], road, slip, drawing)
@@ -473,13 +541,15 @@ function M.build(net, ctx)
 		local placer = props.Placer.new(ctx, drawing)
 		dress.dress(net, ctx, index, openings, placer)
 		dress.exits(net, index, placer)
-		drawing:weather(road.id, road.profile.weather, road.profile.grain)
-		drawing:emit(road.id, road.entity.name, road.entity.group)
+		tram.dress(road, placer)
+		footway.ends(net, index, placer)
+		emit(drawing, near, far, road.entity, road.id, road.profile.weather, road.profile.grain)
 		dress.furnish(ctx, road, openings)
 	end
 	for _, id in net.order do
 		local node = net.nodes[id]
 		local drawing = draw.new()
+		local near, far = kerb.levels(drawing)
 		junction.junction(net, node, drawing)
 		local worn = util.maxf(node.legs, function(l)
 			return width(net.roads[l.road].profile)
@@ -487,12 +557,16 @@ function M.build(net, ctx)
 		if worn then
 			local p = net.roads[worn.road].profile
 			drawing:weather(node.id, p.weather, p.grain)
+			near:weather(node.id, p.weather, p.grain)
 		end
 		local placer = props.Placer.new(ctx, drawing)
+		crossing.draw(net, node, drawing, placer)
 		node_dress.guard(net, ctx, node, placer)
 		node_dress.corners(net, node, placer)
 		node_dress.controls(net, ctx, node, drawing)
 		drawing:emit(node.id, node.entity.name, node.entity.group)
+		near:emit(`{node.id}#kerb`, node.entity.name, node.entity.group, "near")
+		far:emit(node.id, node.entity.name, node.entity.group, "far")
 	end
 end
 

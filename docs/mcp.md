@@ -214,6 +214,7 @@ timeout inspect before sending them again.
 | `mirror` | `ids`, `axis` (`x`, `y`, `z`), `at`, `copy` (default true) |
 | `scatter` | `id`, `count`, `min` [x, z], `max`, `seed`, optional terrain `on`, `spin` |
 | `group` | `ids`, `group` (omit to ungroup) |
+| `delete` | any of `ids`, `group`, `kind` (such as `road_node`); deletes them all, with cuts aimed only at them |
 | `rename_group` | `from`, `to` |
 
 Plugins add more ops; the built-in `city` plugin's (`road`, `road_junction`,
@@ -293,6 +294,20 @@ Export writes `NAME.mapper.glb` (what is drawn), `NAME.collision`, and a
   Bevy `VisibilityRange` (`mapper_terrain::Lod`) that cross-fades within 5% of
   the switching distance, measured from the node's origin. A game that does
   not use it must do the same, or it draws both levels.
+- **Repeated pieces.** The copies a prefab makes (an `instance`, or a
+  generator's `place`) are drawn once: copies whose triangles agree, in the
+  frame of their first member, to 1 mm (normals to 0.002; UVs too unless the
+  material is a plain `#` or `glow:` color) become one glTF mesh, and each copy
+  is a node that draws it with its own `translation` and `rotation`. This is
+  core glTF (no extension), so every viewer reads it; Bevy shares one mesh asset
+  between the nodes and batches them. Pieces with fewer than 48 triangles, and
+  pieces placed once, are joined into their cell as before, and an export holds
+  at most 16,384 copy nodes (the pieces that save the most triangles first).
+  Copies of a kind with a `far` level get a near and a far node each, with
+  `extras.mapper_lod`, measured from the copy. Brushes in prefabs are joined
+  with the map's other brushes and textured along the world axes, so their
+  copies only match when untextured and apart from other brushes; mesh patches
+  always match. Collision is unchanged.
 - **What is drawn.** Generated meshes lose the corners that removing moves
   less than 2 mm (flat runs of triangles); seams between materials and
   triangles with their own UVs stay. Corners that agree in position, normal

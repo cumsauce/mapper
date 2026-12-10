@@ -3,6 +3,7 @@
 local C = require("interior/consts")
 local P = require("interior/plan")
 local S = require("interior/solids")
+local shape = require("interior/shape")
 local rails = require("interior/rails")
 local furniture = require("interior/furniture")
 local grid = require("interior/grid")
@@ -13,7 +14,24 @@ local function fix1(x)
 	return string.format("%.1f", x)
 end
 
--- `door` is the front door's distance along the front wall.
+-- What a plan comes to on floor `fl`: its walls, its stairs with where each ends at the back, and the points of
+-- its rooms inside the floor with their uses by index.
+local function view(frame, source, fl)
+	local out = { walls = source.walls or {}, stairs = {}, rooms = {}, uses = {} }
+	for _, s in ipairs(source.stairs or {}) do
+		out.stairs[#out.stairs + 1] = { s[1], s[2], back = P.stair_back(frame, fl, s) }
+	end
+	for _, r in ipairs(source.rooms or {}) do
+		local p = P.point(r)
+		if fl.simple or geo.inside(p, fl.ring) then
+			out.rooms[#out.rooms + 1] = p
+			out.uses[#out.rooms] = P.use(r)
+		end
+	end
+	return out
+end
+
+-- `door` is the front door's u in the frame.
 function M.build(ctx, e, frame, facade, interior, door, drawing)
 	local w, d = frame.width, frame.depth
 	local base = e.transform.translation[2]
@@ -28,11 +46,19 @@ function M.build(ctx, e, frame, facade, interior, door, drawing)
 			)
 		)
 	end
+	local function level(floor)
+		if floor == 0 then
+			return base
+		end
+		return base + facade.ground_height + (floor - 1) * facade.floor_height
+	end
 	local inner = { C.SHELL, w - C.SHELL, C.SHELL, d - C.SHELL }
 	-- Where one arrives on a floor: the front door, then the stair heads.
-	local starts = { { door, C.SHELL + C.BODY + 0.15 } }
+	local starts = { P.start(frame, door) }
 	local holes = {}
 	for floor = 0, facade.floors - 1 do
+		local fl = frame.floors[floor + 1]
+		local upper = frame.floors[floor + 2]
 		local low, height
 		if floor == 0 then
 			low, height = base, facade.ground_height
@@ -41,16 +67,23 @@ function M.build(ctx, e, frame, facade, interior, door, drawing)
 			height = facade.floor_height
 		end
 		local thick = floor == 0 and 0.1 or C.SLAB
-		for _, r in ipairs(S.around(inner, holes)) do
-			S.block(drawing, frame, C.FLOOR, r, low - thick, low + 0.02)
+		if fl.simple then
+			for _, r in ipairs(S.around(inner, holes)) do
+				S.block(drawing, frame, C.FLOOR, r, low - thick, low + 0.02)
+			end
+		else
+			for _, q in ipairs(shape.pieces(fl.inner, holes)) do
+				S.prism(drawing, frame, C.FLOOR, q, low - thick, low + 0.02)
+			end
 		end
-		local plan = plans[math.min(floor, #plans - 1) + 1]
-		if not plan then
+		local source = plans[math.min(floor, #plans - 1) + 1]
+		if not source then
 			break
 		end
+		local plan = view(frame, source, fl)
 		local ceiling = low + height - C.SLAB
-		for _, wall in ipairs(plan.walls or {}) do
-			for _, span in ipairs(P.solid(wall)) do
+		for _, wall in ipairs(plan.walls) do
+			for _, span in ipairs(shape.wall_spans(wall, fl)) do
 				S.slab(drawing, frame, span, low, ceiling)
 			end
 			local way = v.unit(v.sub(wall.to, wall.from))
@@ -58,7 +91,14 @@ function M.build(ctx, e, frame, facade, interior, door, drawing)
 				local half = v.scale(way, C.DOOR[1] / 2)
 				local middle = v.add(wall.from, v.scale(way, at))
 				if ceiling - low > C.DOOR[2] then
-					S.slab(drawing, frame, { v.sub(middle, half), v.add(middle, half) }, low + C.DOOR[2], ceiling)
+					-- The lintel, kept inside the floor's outline like the wall.
+					local spans = { { v.sub(middle, half), v.add(middle, half) } }
+					if not fl.simple then
+						spans = shape.clip(spans[1][1], spans[1][2], fl.ring)
+					end
+					for _, span in ipairs(spans) do
+						S.slab(drawing, frame, span, low + C.DOOR[2], ceiling)
+					end
 				end
 			end
 		end
@@ -78,17 +118,22 @@ function M.build(ctx, e, frame, facade, interior, door, drawing)
 		local openings = holes
 		holes = {}
 		local landings = {}
-		for i, s in ipairs(plan.stairs or {}) do
+		for i, s in ipairs(plan.stairs) do
 			landings[i] = { s[1] + C.FLIGHT / 2, s[2] + C.LANDING / 2 }
 		end
 		if climbs then
-			for _, s in ipairs(plan.stairs or {}) do
-				local u, sv = s[1], s[2]
-				if
-					u < C.SHELL - 0.01
-					or u + C.SHAFT > w - C.SHELL + 0.01
-					or sv + P.stair_length(height) > d - C.SHELL + 0.01
-				then
+			for _, s in ipairs(plan.stairs) do
+				local u, sv, back = s[1], s[2], s.back
+				local long = P.stair_length(height)
+				local fits
+				if fl.simple then
+					fits = not (u < C.SHELL - 0.01 or u + C.SHAFT > w - C.SHELL + 0.01 or sv + long > d - C.SHELL + 0.01)
+				else
+					fits = back >= sv + long - 0.01
+						and shape.fits({ u, u + C.SHAFT, sv, sv + long }, fl.fit)
+						and shape.fits({ u, u + C.SHAFT, sv + C.LANDING, back }, upper.fit)
+				end
+				if not fits then
 					ctx.out.warn(
 						string.format(
 							"%s: the stair at [%s, %s] on floor %d does not fit inside the walls",
@@ -100,21 +145,21 @@ function M.build(ctx, e, frame, facade, interior, door, drawing)
 					)
 					continue
 				end
-				S.flights(drawing, frame, { u, sv }, low, height)
+				S.flights(drawing, frame, { u, sv }, low, height, back)
 				if interior.handrails then
-					rails.stair(drawing, frame, plan, { u, sv }, low, height)
+					rails.stair(drawing, frame, plan, { u, sv }, low, height, back)
 				end
-				holes[#holes + 1] = { u, u + C.SHAFT, sv + C.LANDING, d - C.SHELL }
+				holes[#holes + 1] = { u, u + C.SHAFT, sv + C.LANDING, back }
 			end
 		end
 		local targets = {}
-		for _, r in ipairs(plan.rooms or {}) do
+		for _, r in ipairs(plan.rooms) do
 			targets[#targets + 1] = r
 		end
 		for _, l in ipairs(landings) do
 			targets[#targets + 1] = l
 		end
-		local reached = grid.walk(frame, plan, starts, targets, {})
+		local reached = grid.walk(frame, plan, starts, targets, {}, false, fl)
 		for i, target in ipairs(targets) do
 			if not reached[i] then
 				ctx.out.warn(
@@ -123,12 +168,13 @@ function M.build(ctx, e, frame, facade, interior, door, drawing)
 			end
 		end
 		if interior.furniture then
-			for _, piece in ipairs(furniture.furnish(frame, plan, starts, targets, reached, openings)) do
+			for _, piece in ipairs(furniture.furnish(frame, plan, starts, targets, reached, openings, fl)) do
 				S.block(drawing, frame, C.WOOD, piece.rect, low + 0.02, low + 0.02 + piece.height)
 			end
 		end
 		-- Next floor is entered at the head of each stair that was reached.
-		local rooms = #(plan.rooms or {})
+		local rooms = #plan.rooms
+		local first = starts[1]
 		starts = {}
 		for i, l in ipairs(landings) do
 			if climbs and reached[rooms + i] then
@@ -136,6 +182,13 @@ function M.build(ctx, e, frame, facade, interior, door, drawing)
 			end
 		end
 		local id = e.id .. "#lamp" .. floor
+		local lamp
+		if fl.simple then
+			lamp = frame.at(math.clamp(door, 1, w - 1), d / 2, ceiling - 0.3)
+		else
+			local p = targets[1] or first or P.start(frame, door)
+			lamp = frame.at(p[1], p[2], ceiling - 0.3)
+		end
 		ctx.out.entity({
 			id = id,
 			name = id,
@@ -146,18 +199,36 @@ function M.build(ctx, e, frame, facade, interior, door, drawing)
 				intensity = 3000,
 				range = math.max(w, d),
 			},
-			transform = { translation = frame.at(math.clamp(door, 1, w - 1), d / 2, ceiling - 0.3) },
+			transform = { translation = lamp },
 		})
 	end
-	-- The top floor's ceiling, under the roof.
-	local roof = base + facade.ground_height + (facade.floors - 1) * facade.floor_height
-	local ceiling = roof - 0.05
-	drawing:quad(C.PLASTER, {
-		frame.at(C.SHELL, C.SHELL, ceiling),
-		frame.at(w - C.SHELL, C.SHELL, ceiling),
-		frame.at(w - C.SHELL, d - C.SHELL, ceiling),
-		frame.at(C.SHELL, d - C.SHELL, ceiling),
-	}, { 0, -1, 0 })
+	-- The ceilings under the roof and under each step back.
+	if frame.simple then
+		local roof = base + facade.ground_height + (facade.floors - 1) * facade.floor_height
+		local ceiling = roof - 0.05
+		drawing:quad(C.PLASTER, {
+			frame.at(C.SHELL, C.SHELL, ceiling),
+			frame.at(w - C.SHELL, C.SHELL, ceiling),
+			frame.at(w - C.SHELL, d - C.SHELL, ceiling),
+			frame.at(C.SHELL, d - C.SHELL, ceiling),
+		}, { 0, -1, 0 })
+		return
+	end
+	for floor = 0, facade.floors - 1 do
+		local fl, up = frame.floors[floor + 1], frame.floors[floor + 2]
+		if up == nil or up.tier ~= fl.tier then
+			local y = level(floor + 1) - 0.05
+			local ring = fl.inner
+			for _, t in ipairs(geo.triangulate(ring)) do
+				local a, b, c = ring[t[1]], ring[t[2]], ring[t[3]]
+				drawing:triangle(
+					C.PLASTER,
+					{ frame.at(a[1], a[2], y), frame.at(b[1], b[2], y), frame.at(c[1], c[2], y) },
+					{ 0, -1, 0 }
+				)
+			end
+		end
+	end
 end
 
 return M

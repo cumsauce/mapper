@@ -1,10 +1,10 @@
--- Placeholder furniture: a few boxes against the walls of each room
---. A box is kept only if it leaves doorways
--- and stairs clear and every place that could be walked to before can still
--- be walked to.
+-- Placeholder furniture: a few boxes against the walls of each room, a set
+-- by the room's use or else by its size. A box is kept only if it stands
+-- inside the floor, leaves doorways and stairs clear and every place that
+-- could be walked to before can still be walked to.
 local v = require("vec")
 local C = require("interior/consts")
-local plan_lib = require("interior/plan")
+local shape = require("interior/shape")
 local grid = require("interior/grid")
 local data = require("interior/furniture_data")
 
@@ -65,28 +65,25 @@ local function spot(item, room)
 	return nil
 end
 
--- Furniture for the rooms of `plan`: a list of {rect, height}. `starts` and
--- `targets` are as for the walk check and `reached` what that found; `keep`
--- are rectangles that must stay empty, such as the openings of stairs.
-function M.furnish(frame, plan, starts, targets, reached, keep)
+-- Furniture for the rooms of `plan` (points, with `uses` by index): a list
+-- of {rect, height}. `starts` and `targets` are as for the walk check and
+-- `reached` what that found; `keep` are rectangles that must stay empty,
+-- such as the openings of stairs; `fl` is the floor.
+function M.furnish(frame, plan, starts, targets, reached, keep, fl)
 	local stay = {}
 	for _, k in ipairs(keep) do
 		stay[#stay + 1] = k
 	end
 	for _, s in ipairs(plan.stairs or {}) do
-		stay[#stay + 1] = { s[1], s[1] + C.SHAFT, s[2], frame.depth - C.SHELL }
+		stay[#stay + 1] = { s[1], s[1] + C.SHAFT, s[2], s.back or frame.depth - C.SHELL }
 	end
 	-- Rooms are measured with their doorways closed.
 	local closed = { walls = {}, stairs = plan.stairs or {}, rooms = {} }
 	for _, w in ipairs(plan.walls or {}) do
 		closed.walls[#closed.walls + 1] = { from = w.from, to = w.to, doors = {} }
 	end
-	local solid = {}
-	for _, w in ipairs(plan.walls or {}) do
-		for _, s in ipairs(plan_lib.solid(w)) do
-			solid[#solid + 1] = s
-		end
-	end
+	local solid = shape.spans(plan, fl)
+	local simple = fl == nil or fl.simple
 	local doorways = {}
 	for _, w in ipairs(plan.walls or {}) do
 		local way = v.unit(v.sub(w.to, w.from))
@@ -98,7 +95,7 @@ function M.furnish(frame, plan, starts, targets, reached, keep)
 	end
 	local seen = {}
 	local placed = {}
-	for _, room in ipairs(plan.rooms or {}) do
+	for index, room in ipairs(plan.rooms or {}) do
 		local skip = false
 		for _, r in ipairs(seen) do
 			if gap(r, room) == 0 then
@@ -109,14 +106,18 @@ function M.furnish(frame, plan, starts, targets, reached, keep)
 		if skip then
 			continue
 		end
-		local _, bounds = grid.walk(frame, closed, { room }, {}, {}, true)
+		local _, bounds = grid.walk(frame, closed, { room }, {}, {}, true, fl)
 		if not bounds then
 			continue
 		end
 		seen[#seen + 1] = bounds
 		local area = (bounds[2] - bounds[1]) * (bounds[4] - bounds[3])
-		local set = nil
+		local use = plan.uses and plan.uses[index]
+		local set = use and data.uses[use] or nil
 		for i = #data.rooms, 1, -1 do
+			if set then
+				break
+			end
 			if area >= data.rooms[i].min_area then
 				set = data.rooms[i]
 				break
@@ -131,6 +132,13 @@ function M.furnish(frame, plan, starts, targets, reached, keep)
 				continue
 			end
 			local free = true
+			if not simple then
+				for _, q in ipairs({ { rect[1], rect[3] }, { rect[2], rect[3] }, { rect[2], rect[4] }, { rect[1], rect[4] } }) do
+					if not geo.inside(q, fl.inner) then
+						free = false
+					end
+				end
+			end
 			for _, p in ipairs(placed) do
 				if overlap(p.rect, rect, 0.05) then
 					free = false
@@ -177,7 +185,7 @@ function M.furnish(frame, plan, starts, targets, reached, keep)
 				blocks[#blocks + 1] = p.rect
 			end
 			blocks[#blocks + 1] = rect
-			local now = grid.walk(frame, plan, starts, targets, blocks)
+			local now = grid.walk(frame, plan, starts, targets, blocks, nil, fl)
 			local ok = true
 			for i, was in ipairs(reached) do
 				if was and not now[i] then

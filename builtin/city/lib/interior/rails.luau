@@ -65,14 +65,15 @@ local function walled(plan, u, v0, v1)
 	return false
 end
 
--- Rails on the open sides of one stair.
-function M.stair(drawing, frame, plan, at, base, height)
+-- Rails on the open sides of one stair, whose landing runs to `back` (the
+-- frame's back wall if nil).
+function M.stair(drawing, frame, plan, at, base, height, back)
 	local u, w = at[1], at[2]
 	local steps = math.ceil(height / 2 / C.RISE)
 	local rise = height / 2 / steps
 	local start, last = w + C.LANDING, w + C.LANDING + steps * C.TREAD
 	local half = base + height / 2
-	local back = frame.depth - C.SHELL
+	back = back or frame.depth - C.SHELL
 	local left, far = u + POST, u + C.SHAFT - POST
 	if not walled(plan, u, start, back) then
 		local function level_at(x)

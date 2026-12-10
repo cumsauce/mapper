@@ -11,7 +11,7 @@ pub(super) const CELL: f32 = 96.;
 /// Generated meshes lose the corners that move less than this when removed,
 /// which corners inside flat runs of triangles do not: drawn the same, with
 /// fewer triangles.
-const CLEAN_M: f32 = 0.002;
+pub(super) const CLEAN_M: f32 = 0.002;
 /// Corners closer than this are one.
 const WELD_M: f32 = 1e-4;
 
@@ -163,7 +163,7 @@ pub(super) fn parallel<T: Sync, U: Send>(items: &[T], f: impl Fn(&T) -> U + Sync
 }
 
 /// Joins `mesh`, moved by `-at`, into the mesh of its material in `into`.
-fn join(
+pub(super) fn join(
     into: &mut BTreeMap<(Option<String>, bool), EvaluatedMesh>,
     mesh: EvaluatedMesh,
     at: [f32; 3],

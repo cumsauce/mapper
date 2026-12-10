@@ -86,9 +86,34 @@ function M.block(drawing, frame, material, r, low, high)
 	end
 end
 
+-- A solid of a convex plan `ring` (wound with positive area) from `low` to
+-- `high`.
+function M.prism(drawing, frame, material, ring, low, high)
+	local n = #ring
+	for i = 1, n do
+		local a, b = ring[i], ring[i % n + 1]
+		if v.length(v.sub(b, a)) > 1e-4 then
+			local out = v.scale(v.right(v.unit(v.sub(b, a))), -1)
+			drawing:quad(
+				material,
+				{ frame.at(a[1], a[2], low), frame.at(b[1], b[2], low), frame.at(b[1], b[2], high), frame.at(a[1], a[2], high) },
+				frame.toward(out[1], out[2], 0)
+			)
+		end
+	end
+	for _, s in ipairs({ { high, 1 }, { low, -1 } }) do
+		local y = s[1]
+		for k = 2, n - 1 do
+			local a, b, c = ring[1], ring[k], ring[k + 1]
+			drawing:triangle(material, { frame.at(a[1], a[2], y), frame.at(b[1], b[2], y), frame.at(c[1], c[2], y) }, { 0, s[2], 0 })
+		end
+	end
+end
+
 -- A switchback from `base` up `height`: out along one flight to a landing at
--- half height, and back along the other.
-function M.flights(drawing, frame, at, base, height)
+-- half height, and back along the other to the landing that runs to `back`
+-- (the frame's back wall if nil).
+function M.flights(drawing, frame, at, base, height, back)
 	local u, w = at[1], at[2]
 	local steps = math.ceil(height / 2 / C.RISE)
 	local rise = height / 2 / steps
@@ -103,7 +128,7 @@ function M.flights(drawing, frame, at, base, height)
 		M.block(drawing, frame, C.STEP, { u + C.SHAFT - C.FLIGHT, u + C.SHAFT, a, a + C.TREAD }, top - 0.35, top)
 	end
 	local half = base + height / 2
-	M.block(drawing, frame, C.STEP, { u, u + C.SHAFT, last, frame.depth - C.SHELL }, half - C.SLAB, half)
+	M.block(drawing, frame, C.STEP, { u, u + C.SHAFT, last, back or frame.depth - C.SHELL }, half - C.SLAB, half)
 	-- A spine between the flights, so nothing is walked off sideways.
 	M.block(drawing, frame, C.PLASTER, { u + C.FLIGHT, u + C.SHAFT - C.FLIGHT, start, last }, base, base + height)
 end

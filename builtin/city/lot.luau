@@ -1,7 +1,11 @@
 -- Generator for the `ground` kind: open ground between buildings, with its
--- fence, trees and parked cars.
+-- fence, trees, parked cars and items. A `drape`d ground follows the terrain
+-- (lib/lot/drape); water is drawn by lib/lot/water, items by lib/lot/models.
 local vec = require("vec")
 local place = require("lot/place")
+local drape = require("lot/drape")
+local water = require("lot/water")
+local models = require("lot/models")
 
 -- Parking bays: width, depth, and the repeat of two rows and an aisle.
 local BAY, DEEP, ROWS = 2.6, 5, 16
@@ -14,7 +18,11 @@ local COLORS = {
 	dirt = "#7c6248",
 	gravel = "#8d8a83",
 	water = "#2d566bd0",
+	plaza = "#a39d92",
 }
+
+-- Meters between the lines a draped ground is cut at.
+local CELL = 3
 
 -- u32 wrapping multiply.
 local function mul(a, b)
@@ -55,7 +63,7 @@ local function build(ctx, e)
 	local parking = surface == "parking"
 	local material
 	if surface == "water" then
-		material = COLORS.water
+		material = nil
 	else
 		local recipe = {
 			age = 0.3,
@@ -75,17 +83,72 @@ local function build(ctx, e)
 				wears = true,
 			} }
 			recipe.marks[1]["repeat"] = { ROWS, DEEP * 2, BAY, 0.12 }
+		elseif surface == "plaza" then
+			-- Square setts: joints sunk a little, both ways.
+			recipe.marks = {}
+			for _, every in { { 0.5, 0.025, 0, 0 }, { 0, 0, 0.5, 0.025 } } do
+				local joint = {
+					kind = 0,
+					rect = { -2000, 2000, -2000, 2000 },
+					color = { 0.42, 0.4, 0.37, 0.7 },
+					height = -0.004,
+					roughness = 0.95,
+					metallic = 0,
+					slot = -1,
+					slant = 0,
+					wears = false,
+				}
+				joint["repeat"] = every
+				recipe.marks[#recipe.marks + 1] = joint
+			end
 		end
 		material = paint.material({ materials = { COLORS[surface] }, recipe = recipe })
 	end
 	local d = draw.new()
-	for _, t in ipairs(geo.triangulate(ring)) do
-		local p = { world[t[1]], world[t[2]], world[t[3]] }
-		local uv = { localp(ring[t[1]]), localp(ring[t[2]]), localp(ring[t[3]]) }
-		-- A repeated corner pads the triangle out to a quad.
-		d:textured(material, { p[1], p[2], p[3], p[3] }, { uv[1], uv[2], uv[3], uv[3] }, { 0, 1, 0 })
+	local heights = {}
+	for i, p in ipairs(world) do
+		heights[i] = p[2]
 	end
-	local function height(p)
+	-- Draped only over a terrain; off one it is the flat surface as before.
+	local draped = k.drape == true and surface ~= "water"
+	if draped then
+		local any = false
+		for _, p in ipairs(ring) do
+			if terrain.ground(p[1], p[2]) ~= nil then
+				any = true
+				break
+			end
+		end
+		draped = any
+	end
+	local lift, ease = k.lift or 0.1, k.ease or 3
+	if surface == "water" then
+		water.draw(d, ring, world, localp, geo.seed(e.id) % 9973)
+	elseif draped then
+		local known = {}
+		local function at(p)
+			local key = string.format("%.3f %.3f", p[1], p[2])
+			local h = known[key]
+			if h == nil then
+				h = drape.height(ring, heights, lift, ease, p)
+				known[key] = h
+			end
+			return { p[1], h, p[2] }
+		end
+		for _, t in ipairs(drape.pieces(ring, CELL)) do
+			local a, b, c = at(t[1]), at(t[2]), at(t[3])
+			local uv = { localp(t[1]), localp(t[2]), localp(t[3]) }
+			d:textured(material, { a, b, c, c }, { uv[1], uv[2], uv[3], uv[3] }, { 0, 1, 0 })
+		end
+	else
+		for _, t in ipairs(geo.triangulate(ring)) do
+			local p = { world[t[1]], world[t[2]], world[t[3]] }
+			local uv = { localp(ring[t[1]]), localp(ring[t[2]]), localp(ring[t[3]]) }
+			-- A repeated corner pads the triangle out to a quad.
+			d:textured(material, { p[1], p[2], p[3], p[3] }, { uv[1], uv[2], uv[3], uv[3] }, { 0, 1, 0 })
+		end
+	end
+	local function edge_height(p)
 		-- Of the nearest corner pair, along the edge.
 		local bestgap, h
 		for i = 1, n do
@@ -99,6 +162,12 @@ local function build(ctx, e)
 			end
 		end
 		return h or 0
+	end
+	local function height(p)
+		if draped then
+			return drape.height(ring, heights, lift, ease, p, nil)
+		end
+		return edge_height(p)
 	end
 	local seed = geo.seed(e.id)
 	local function chance(m)
@@ -187,6 +256,22 @@ local function build(ctx, e)
 			end
 			row = row + ROWS
 		end
+	end
+	for m, item in ipairs(k.items or {}) do
+		local function plan(q)
+			local w = geo.transform({ q[1], 0, q[2] }, e.transform)
+			return { w[1], w[3] }
+		end
+		local at = plan(item.at)
+		local facing = along
+		if item.facing then
+			local turn = math.rad(item.facing)
+			local ahead = plan({ item.at[1] + math.sin(turn), item.at[2] + math.cos(turn) })
+			facing = vec.unit(vec.sub(ahead, at))
+		end
+		local to = item.to and plan(item.to)
+		local id = e.id .. "#" .. item.kind .. m
+		models.draw(ctx, d, e, props, item, id, vec.at(at, height(at)), facing, to, height)
 	end
 	d:emit(e.id, e.name, e.group)
 end

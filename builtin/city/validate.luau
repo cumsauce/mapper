@@ -48,6 +48,17 @@ return function(kind, data)
 				return `furniture[{i}]: give a prefab or an asset, not both`
 			end
 		end
+	elseif kind == "building" then
+		local garage = data.garage
+		if type(garage) == "table" then
+			if type(data.interior) == "table" then
+				return "a building is a garage or has an interior, not both"
+			end
+			local shape = data.facade and data.facade.roof_shape
+			if shape ~= nil and shape ~= "flat" then
+				return "a garage's roof is a parking deck; leave facade.roof_shape flat"
+			end
+		end
 	elseif kind == "ground" then
 		local trees = data.trees or 0
 		if trees ~= 0 and trees < 2 then

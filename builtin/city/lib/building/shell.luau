@@ -7,6 +7,7 @@ local interior_build = require("interior/build")
 local outline = require("building/outline")
 local roof_lib = require("building/roof")
 local facade_lib = require("building/facade")
+local garage = require("building/garage")
 
 local TRIM = 0.25
 local OUT = 0.12
@@ -52,6 +53,10 @@ function M.build(ctx, e)
 		end
 		ring = flipped
 	end
+	if type(kind.garage) == "table" then
+		garage.build(ctx, e, facade, kind.garage, ring)
+		return
+	end
 	local base = e.transform.translation[2]
 	local function level(floor)
 		if floor == 0 then
@@ -64,15 +69,13 @@ function M.build(ctx, e)
 	-- The longest wall gets the door.
 	local front = outline.front(ring)
 	local frame = nil
-	if inside and #tiers == 1 then
-		frame = plan_lib.frame(ring, front)
-	end
-	if inside and not frame then
-		ctx.out.warn(e.id .. ": only rectangular footprints without setbacks can have an interior")
+	if inside then
+		frame = plan_lib.frame(ring, front, tiers, facade.floors)
+		if not frame then
+			ctx.out.warn(e.id .. ": a floor is too small inside its walls for an interior, so it is solid")
+		end
 	end
 	local hollow = frame ~= nil
-	-- Where the front door is along its wall.
-	local entrance = 0
 	local function put(slot, id, place, outward)
 		local s = facade.slots[slot]
 		if not s then
@@ -137,9 +140,6 @@ function M.build(ctx, e)
 					local middle = left + bay / 2
 					local tag = string.format("%d-%d-%d-%d", t, edge, floor, n)
 					local door = floor == 0 and edge == front and n == math.floor(bays / 2)
-					if door then
-						entrance = middle
-					end
 					local w, sill, h
 					if door then
 						w, sill, h = math.min(hollow and 1.4 or 1.2, bay - 0.3), 0, 2.4
@@ -323,6 +323,8 @@ function M.build(ctx, e)
 		d:floor(facade.roof, cap, roof + facade.roof_height)
 	elseif (facade.roof_shape == "gable" or facade.roof_shape == "hip") and #crown == 4 then
 		roof_lib.pitched(d, crown, roof, facade)
+	elseif (facade.roof_shape == "gable" or facade.roof_shape == "hip") and roof_lib.skeletal(d, crown, roof, facade) then
+		-- Drawn over any footprint from its skeleton.
 	else
 		if facade.roof_shape ~= "flat" then
 			ctx.out.warn(e.id .. ": this footprint cannot take that roof, so it is flat; try mansard")
@@ -343,7 +345,8 @@ function M.build(ctx, e)
 		ctx.out.place(w)
 	end
 	if frame then
-		interior_build.build(ctx, e, frame, facade, inside, entrance, d)
+		local door = plan_lib.entrance(ring, front, facade) + frame.shift
+		interior_build.build(ctx, e, frame, facade, inside, door, d)
 	end
 	local CLEAN = {
 		facade.glass,
@@ -438,6 +441,8 @@ function M.far(e, facade, tiers, level, roof, clean)
 		d:floor(facade.roof, cap, high)
 	elseif (facade.roof_shape == "gable" or facade.roof_shape == "hip") and #crown == 4 then
 		roof_lib.pitched(d, crown, roof, facade)
+	elseif (facade.roof_shape == "gable" or facade.roof_shape == "hip") and roof_lib.skeletal(d, crown, roof, facade) then
+		-- Drawn over any footprint from its skeleton.
 	else
 		d:floor(facade.roof, crown, roof)
 	end

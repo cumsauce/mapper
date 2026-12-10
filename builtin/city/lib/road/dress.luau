@@ -267,7 +267,7 @@ function M.dress(net, ctx, index, openings, placer)
 			end
 			local last = nil
 			local one_way = if side > 0 then profile.lanes_forward else profile.lanes_back
-			if (kind == "speed_sign" or kind == "bus_stop") and one_way == 0 then
+			if (kind == "speed_sign" or kind == "bus_stop") and (one_way == 0 or profile.traffic == false) then
 				continue
 			end
 			local phase = (PHASES[order]) + (if side > 0 then 0 else 0.37)

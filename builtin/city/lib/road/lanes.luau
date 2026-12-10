@@ -2,8 +2,11 @@
 --
 --   local lanes = require("road/lanes")
 --   lanes.lanes(net)    -> array of {on, points = {{x, y, z}...}, next = {...},
---                          turn?, beside?, leaves?}; indices in `next`, `beside`
---                          and `leaves` are zero-based.
+--                          turn?, beside?, leaves?, bus?, tram?, rail?}; indices
+--                          in `next`, `beside` and `leaves` are zero-based.
+--                          bus: a bus lane; tram: trams run in it too; rail: a
+--                          railway track, not for road vehicles. Roads with
+--                          `traffic: false` have none.
 --   lanes.signals(net)  -> array of {node, phases = {{ids}, {ids}}}
 --   lanes.turn(from, to) -> "through" | "u_turn" | "right" | "left"
 local vec = require("vec")
@@ -143,7 +146,7 @@ function M.lanes(net)
 	for r, road in net.roads do
 		local profile = road.profile
 		local from, to = road.setback[1], road.axis.length - road.setback[2]
-		if to - from < 0.05 then
+		if to - from < 0.05 or profile.traffic == false then
 			continue
 		end
 		local function line(offset, a, b)
@@ -183,11 +186,26 @@ function M.lanes(net)
 			continue
 		end
 		local ends = network.ends(net, road)
+		local bus_added = presets.bus_width(profile)
 		local divide = -width(profile) / 2
 			+ profile.parking
 			+ profile.bike
+			+ bus_added
 			+ profile.lanes_back * profile.lane_width
 			+ profile.median / 2
+		-- Flags a lane carries into lanes.json.
+		local function flag(lane, rank, count)
+			if profile.bus_lane == true and rank == count - 1 then
+				lane.bus = true
+			end
+			if profile.tram == true and rank == 0 then
+				lane.tram = true
+			end
+			if profile.rail == true then
+				lane.rail = true
+			end
+			return lane
+		end
 		for _, pair in { { profile.lanes_forward, 1 }, { profile.lanes_back, -1 } } do
 			local count, side = pair[1], pair[2]
 			local start, finish = road.from, road.to
@@ -220,7 +238,24 @@ function M.lanes(net)
 					lanes = count,
 					pocket = name,
 				})
-				table.insert(lanes, { on = road.id, points = points, next = {} })
+				table.insert(lanes, flag({ on = road.id, points = points, next = {} }, rank, count))
+			end
+			-- An added bus lane runs outside the others, and may turn right too.
+			if bus_added > 0 and count > 0 then
+				local offset = side * (width(profile) / 2 - profile.parking - profile.bike - bus_added / 2)
+				local points = line(offset, from, to)
+				if side < 0 then
+					reverse(points)
+				end
+				local index = #lanes + 1
+				push(leaving, start, { index, r })
+				push(arriving, finish, {
+					lane = index,
+					road = r,
+					rank = count,
+					lanes = count + 1,
+				})
+				table.insert(lanes, { on = road.id, points = points, next = {}, bus = true })
 			end
 			if extra == nil or first == nil then
 				continue
@@ -263,10 +298,40 @@ function M.lanes(net)
 		local a, b = points[from], points[from + 1]
 		return { b[1] - a[1], b[2] - a[2], b[3] - a[3] }
 	end
+	local function railway(r)
+		return net.roads[r].profile.rail == true
+	end
 	for _, id in net.order do
 		local node = net.nodes[id]
-		local degree = #node.legs
+		-- Roads only reach roads, and railways railways, here.
+		local function degree_of(rail)
+			local n = 0
+			for _, leg in node.legs do
+				local p = net.roads[leg.road].profile
+				if p.traffic ~= false and (p.rail == true) == rail then
+					n += 1
+				end
+			end
+			return n
+		end
+		local bulb = nil
+		if node.control == "turnaround" and #node.legs == 1 then
+			local leg = node.legs[1]
+			if node.bulb > leg.half + 0.5 then
+				-- A circle like a roundabout's without its island.
+				local lw = net.roads[leg.road].profile.lane_width
+				bulb = {
+					p = node.p,
+					y = node.y,
+					ring = node.bulb,
+					island = math.max(node.bulb - 1.5 * lw, 0),
+					circles = 1,
+				}
+			end
+		end
 		for _, a in arriving[id] or {} do
+			local mine = railway(a.road)
+			local degree = degree_of(mine)
 			local count = #lanes[a.lane].points
 			local din = heading(lanes[a.lane].points, count - 1)
 			local p = lanes[a.lane].points[count]
@@ -274,8 +339,8 @@ function M.lanes(net)
 			for _, item in leaving[id] or {} do
 				local b, to = item[1], item[2]
 				-- No turning back, except at a dead end.
-				if to ~= a.road or degree == 1 then
-					table.insert(ways, { b, M.turn(din, heading(lanes[b].points, 1)) })
+				if railway(to) == mine and (to ~= a.road or degree == 1) then
+					table.insert(ways, { b, M.turn(din, heading(lanes[b].points, 1)), to })
 				end
 			end
 			local function allowed(way)
@@ -308,6 +373,9 @@ function M.lanes(net)
 				local points
 				if node.control == "roundabout" and node.ring > 0 then
 					points = M.circulate(node, a.rank, p, din, q, heading(lanes[b].points, 1))
+				elseif bulb and w[3] == a.road then
+					-- Round the turnaround's bulb and back the way it came.
+					points = M.circulate(bulb, 0, p, din, q, heading(lanes[b].points, 1))
 				else
 					points = {}
 					local c = { node.p[1], node.y, node.p[2] }
@@ -323,12 +391,18 @@ function M.lanes(net)
 				end
 				local index = #lanes + 1
 				table.insert(lanes[a.lane].next, index)
-				table.insert(lanes, {
+				local link = {
 					on = id,
 					points = points,
 					next = { b },
 					turn = way,
-				})
+				}
+				-- A track runs on through; a tram follows its rails.
+				link.rail = lanes[a.lane].rail
+				if lanes[a.lane].tram and lanes[b].tram then
+					link.tram = true
+				end
+				table.insert(lanes, link)
 			end
 		end
 	end
@@ -357,6 +431,10 @@ function M.signals(net)
 		end
 		local phases = { {}, {} }
 		for _, leg in node.legs do
+			local p = net.roads[leg.road].profile
+			if p.traffic == false or (node.level_crossing and p.rail == true) then
+				continue
+			end
 			local phase = if math.abs(dot(leg.d, node.legs[1].d)) < 0.7 then 2 else 1
 			table.insert(phases[phase], net.roads[leg.road].id)
 		end

@@ -157,7 +157,9 @@ end
 -- Curb to curb.
 function M.width(profile)
 	local lanes = (profile.lanes_forward + profile.lanes_back) * profile.lane_width
-	return (profile.median + lanes) + 2 * (profile.parking + profile.bike)
+	local bus = profile.bus_lane
+	bus = if type(bus) == "number" and bus > 0 then bus else 0
+	return (profile.median + lanes) + 2 * (profile.parking + profile.bike + bus)
 end
 
 local SHAPES = { rect = M.RECT, ellipse = M.ELLIPSE, triangle = M.TRIANGLE }

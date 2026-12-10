@@ -8,6 +8,7 @@
 --                                       and copied
 --   presets.preset(name)             -- a full profile for a preset, or nil
 --   presets.width(p)                 -- curb to curb
+--   presets.bus_width(p)             -- an added bus lane's width each side, or 0
 local util = require("road/util")
 
 local M = {}
@@ -39,6 +40,18 @@ M.DEFAULT = {
 	curb = "#8d8b85",
 	white = "#e6e6de",
 	yellow = "#d9a933",
+	-- true: the outermost lane each way carries buses; a width: a bus lane
+	-- that wide added each way.
+	bus_lane = false,
+	-- Grooved tram rails in the innermost lane each way.
+	tram = false,
+	-- Meters between speed humps; 0 for none.
+	speed_bumps = 0,
+	-- A railway: its lanes are tracks, and roads meeting it cross on the level.
+	rail = false,
+	-- false: nothing drives here (footpaths, pedestrian streets); the lanes
+	-- only give the paved width.
+	traffic = true,
 }
 
 M.PRESETS = {
@@ -64,6 +77,31 @@ M.PRESETS = {
 		parking = 2.2,
 		sidewalk = 4.5,
 		turn_lane = 30.0,
+	},
+	footpath = {
+		asphalt = "#a39b8e",
+		corner_radius = 2.0,
+		curb_height = 0.0,
+		grain = 0.5,
+		lane_width = 2.5,
+		lanes_back = 0,
+		markings = false,
+		props = { lamp = { spacing = 50.0 } },
+		sidewalk = 0.0,
+		traffic = false,
+		traffic_marks = false,
+		weather = 0.3,
+	},
+	pedestrian = {
+		asphalt = "#b3aa9b",
+		corner_radius = 3.0,
+		curb_height = 0.0,
+		grain = 0.3,
+		lane_width = 3.0,
+		markings = false,
+		sidewalk = 4.0,
+		traffic = false,
+		traffic_marks = false,
 	},
 	cobble = {
 		asphalt = "#57524b",
@@ -169,6 +207,7 @@ M.PRESETS = {
 		lane_width = 3.4,
 		lanes_back = 0,
 		markings = false,
+		rail = true,
 		shoulder = 0.9,
 		sidewalk = 0.0,
 		sweeps = {
@@ -199,6 +238,12 @@ M.PRESETS = {
 	},
 	street = {
 		parking = 2.2,
+	},
+	tram = {
+		corner_radius = 8.0,
+		lane_width = 3.5,
+		sidewalk = 3.5,
+		tram = true,
 	},
 	track = {
 		asphalt = "#8a6a47",
@@ -243,9 +288,14 @@ function M.preset(name)
 	return M.profile(fields)
 end
 
+function M.bus_width(p)
+	local bus = p.bus_lane
+	return if type(bus) == "number" and bus > 0 then bus else 0
+end
+
 function M.width(p)
 	local lanes = (p.lanes_forward + p.lanes_back) * p.lane_width
-	return (p.median + lanes) + (2 * (p.parking + p.bike))
+	return (p.median + lanes) + (2 * (p.parking + p.bike + M.bus_width(p)))
 end
 
 return M

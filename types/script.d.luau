@@ -11,6 +11,8 @@ export type Ring = {Vec2}
 export type FaceEdge = { id: string, a: string, b: string, points: {Vec3}, inset: number? }
 --- A face of a planar graph: its corners, area, height and the edges around it.
 export type Face = { corners: Ring, area_m2: number, y: number, ids: {string} }
+--- A face of a straight skeleton: the one-based ring edge it rises from and its corners, the edge's two first; y is the distance from the edge's line.
+export type SkeletonFace = { edge: number, points: {Vec3} }
 --- A point of an alignment: distance along it, plan point, height, direction, bank and lift.
 export type Station = { s: number, p: Vec2, y: number, d: Vec2, tilt: number, lift: number }
 --- An alignment from `curve.new`; pass it back to the other `curve` functions.
@@ -339,6 +341,11 @@ export type ShapeOp = {
 	ids: {string},
 	op: "group",
 } | {
+	group: string?,
+	ids: {string}?,
+	kind: string?,
+	op: "delete",
+} | {
 	from: string,
 	op: "rename_group",
 	to: string,
@@ -511,6 +518,8 @@ declare geo: {
 	nearest: (points: {Vec3}, p: Vec2) -> (number, number, Vec3),
 	--- The faces a planar graph encloses, largest first.
 	faces: (edges: {FaceEdge}) -> {Face},
+	--- The straight skeleton of a simple ring: for each edge the face its wavefront sweeps, y being the distance from that edge.
+	skeleton: (ring: Ring) -> {SkeletonFace},
 }
 declare curve: {
 	--- An alignment of straights, clothoids and arcs through plan points.

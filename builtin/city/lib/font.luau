@@ -9,6 +9,10 @@
 --       characters without a glyph leave a space.
 --   font.fit(text, most) -> text no longer than `most` characters, cut at a
 --       word where it can be.
+--   font.blocks(text) -> width, rects
+--       the same text as solid blocks, for paint that holds only rectangles
+--       (road lettering): rects are {x0, y0, x1, y1} on a 3 by 5 grid, the
+--       capitals 1 high from the baseline at y = 0; width as for strokes.
 local M = {}
 
 -- Glyphs are drawn on a grid 4 wide and 6 high.
@@ -115,6 +119,94 @@ function M.fit(text, most)
 		return word
 	end
 	return cut
+end
+
+-- Block glyphs: five rows of three cells, top row first.
+local BLOCKS = {
+	A = { ".#.", "#.#", "###", "#.#", "#.#" },
+	B = { "##.", "#.#", "##.", "#.#", "##." },
+	C = { ".##", "#..", "#..", "#..", ".##" },
+	D = { "##.", "#.#", "#.#", "#.#", "##." },
+	E = { "###", "#..", "##.", "#..", "###" },
+	F = { "###", "#..", "##.", "#..", "#.." },
+	G = { ".##", "#..", "#.#", "#.#", ".##" },
+	H = { "#.#", "#.#", "###", "#.#", "#.#" },
+	I = { "###", ".#.", ".#.", ".#.", "###" },
+	J = { "..#", "..#", "..#", "#.#", ".#." },
+	K = { "#.#", "#.#", "##.", "#.#", "#.#" },
+	L = { "#..", "#..", "#..", "#..", "###" },
+	M = { "#.#", "###", "###", "#.#", "#.#" },
+	N = { "##.", "#.#", "#.#", "#.#", "#.#" },
+	O = { ".#.", "#.#", "#.#", "#.#", ".#." },
+	P = { "##.", "#.#", "##.", "#..", "#.." },
+	Q = { ".#.", "#.#", "#.#", "##.", ".##" },
+	R = { "##.", "#.#", "##.", "#.#", "#.#" },
+	S = { ".##", "#..", ".#.", "..#", "##." },
+	T = { "###", ".#.", ".#.", ".#.", ".#." },
+	U = { "#.#", "#.#", "#.#", "#.#", "###" },
+	V = { "#.#", "#.#", "#.#", "#.#", ".#." },
+	W = { "#.#", "#.#", "###", "###", "#.#" },
+	X = { "#.#", "#.#", ".#.", "#.#", "#.#" },
+	Y = { "#.#", "#.#", ".#.", ".#.", ".#." },
+	Z = { "###", "..#", ".#.", "#..", "###" },
+	["0"] = { "###", "#.#", "#.#", "#.#", "###" },
+	["1"] = { ".#.", "##.", ".#.", ".#.", "###" },
+	["2"] = { "##.", "..#", ".#.", "#..", "###" },
+	["3"] = { "##.", "..#", ".#.", "..#", "##." },
+	["4"] = { "#.#", "#.#", "###", "..#", "..#" },
+	["5"] = { "###", "#..", "##.", "..#", "##." },
+	["6"] = { ".##", "#..", "###", "#.#", "###" },
+	["7"] = { "###", "..#", ".#.", ".#.", ".#." },
+	["8"] = { "###", "#.#", "###", "#.#", "###" },
+	["9"] = { "###", "#.#", "###", "..#", "##." },
+	["-"] = { "...", "...", "###", "...", "..." },
+}
+local CELL = 1 / 5
+
+function M.blocks(text)
+	local out = {}
+	local x = 0
+	for i = 1, #text do
+		local rows = BLOCKS[string.upper(string.sub(text, i, i))]
+		if rows then
+			-- Runs across each row, then runs that repeat down rows joined.
+			local open = {}
+			for r = 1, 5 do
+				local row = rows[r]
+				local runs = {}
+				local c = 1
+				while c <= 3 do
+					if string.sub(row, c, c) == "#" then
+						local e = c
+						while e < 3 and string.sub(row, e + 1, e + 1) == "#" do
+							e += 1
+						end
+						table.insert(runs, { c, e })
+						c = e + 1
+					else
+						c += 1
+					end
+				end
+				local still = {}
+				for _, run in runs do
+					local key = `{run[1]}:{run[2]}`
+					local rect = open[key]
+					local top = (5 - r + 1) * CELL
+					local bottom = (5 - r) * CELL
+					if rect then
+						rect[2] = bottom
+					else
+						rect = { x + (run[1] - 1) * CELL, bottom, x + run[2] * CELL, top }
+						table.insert(out, rect)
+					end
+					still[key] = rect
+				end
+				open = still
+			end
+		end
+		x += 4 * CELL
+	end
+	return math.max(x - CELL, 0), out
 end
 
 return M

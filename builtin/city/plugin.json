@@ -63,7 +63,10 @@
             "houses",
             "industrial",
             "park",
-            "parking"
+            "parking",
+            "plaza",
+            "waterfront",
+            "suburb"
           ]
         }
       ]
@@ -324,7 +327,7 @@
       ],
       "kind_docs": {
         "building": {
-          "about": "A building generated from a footprint of local [x, z] corners (any simple polygon) at the transform's height. facade sets floors, floor and ground heights, window bay, window size, sill and recess, shopfront, parapet, materials and window_prefab, a group placed in each upper window, roof_shape (flat, gable, hip on four-cornered footprints) and roof_height, lit (share of glowing windows), clutter (rooftop plant), awning color, slots (groups placed at door, ground_bay, balcony, cornice, roof; {prefab, every, floors}), setbacks ({floor, inset} where upper floors step back), bands ({from, to, wall, window_width, window_height, sill} for floor ranges) and pilasters (pier width). roof_shape mansard fits any footprint. The longest wall gets a door. `interior: {}` makes a rectangular building walkable (corridor, rooms, stair, floors, lights); interior.plans replaces the layout, by floor from the ground, the last repeating: walls {from, to, doors (meters along from `from`)}, stairs (near-left corners; 2.6 m wide, running +v) and rooms (points that must be reachable), in [u, v] meters, u along the front wall from its left seen from outside and v inward. interior.handrails adds rails along stairs and floor openings, and interior.furniture places placeholder boxes against room walls without blocking doors, stairs or routes (both default off). The shaping op building_interior writes the built-in layout out for editing. Places that cannot be walked to are warned about.",
+          "about": "A building generated from a footprint of local [x, z] corners (any simple polygon) at the transform's height. facade sets floors, floor and ground heights, window bay, window size, sill and recess, shopfront, parapet, materials and window_prefab, a group placed in each upper window, roof_shape (flat; gable and hip on any footprint, from its straight skeleton, a gable standing its end faces up as walls; mansard) and roof_height (ridge over the eaves), lit (share of glowing windows), clutter (rooftop plant), awning color, slots (groups placed at door, ground_bay, balcony, cornice, roof; {prefab, every, floors}), setbacks ({floor, inset} where upper floors step back), bands ({from, to, wall, window_width, window_height, sill} for floor ranges) and pilasters (pier width). The longest wall gets a door. `interior: {}` makes any building walkable, setbacks included (corridor, rooms, stair, floors, lights): the built-in layout is laid along the longest wall over the footprint's bounding rectangle and kept inside each floor's outline, and rooms it cannot reach are opened into their neighbours. interior.plans replaces the layout, by floor from the ground, the last repeating: walls {from, to, doors (meters along from `from`)}, clipped to each floor's outline; stairs (near-left corners; 2.6 m wide, running +v); and rooms (points that must be reachable, or {at, use} where use is bedroom, kitchen, living, office, bathroom, shop or storage and picks the furniture), in [u, v] meters: u along the front wall from the left end of the footprint's extent seen from outside, v inward from the front of that extent. interior.handrails adds rails along stairs and floor openings, and interior.furniture places placeholder boxes against room walls (a set by room use, else by size; the built-in layout gives shop to an open ground floor and living, bedroom, kitchen, bathroom or storage by size elsewhere) without blocking doors, stairs or routes (both default off). The shaping op building_interior writes the built-in layout out for editing. Places that cannot be walked to are warned about. `garage: {}` makes it an open-deck car park instead of a building with windows: a deck every garage.floor_height (3 m) for garage.levels storeys (default facade.floors) plus a roof deck, columns on a grid, a low wall round each deck, bays garage.bay (2.5 m) wide painted in rows along the longest wall, an entry in the middle of that wall at ground level, and straight 1:7 ramps garage.ramp_width (6 m) wide stacked along one side, each from one deck to the next with level deck at both ends. A footprint with no room for a ramp is warned about and gets one level. A garage has no interior and a flat roof.",
           "schema": {
             "type": "object",
             "properties": {
@@ -454,7 +457,7 @@
                       "hip",
                       "mansard"
                     ],
-                    "description": "Gable and hip need a four-cornered footprint; mansard fits any.",
+                    "description": "Gable and hip fit any footprint (from its straight skeleton; four corners keep their old ridge); mansard fits any.",
                     "default": "flat"
                   },
                   "roof_height": {
@@ -703,17 +706,52 @@
                         "rooms": {
                           "type": "array",
                           "items": {
-                            "type": "array",
-                            "items": {
-                              "type": "number",
-                              "exclusiveMinimum": -10000,
-                              "exclusiveMaximum": 10000
-                            },
-                            "minItems": 2,
-                            "maxItems": 2
+                            "oneOf": [
+                              {
+                                "type": "array",
+                                "items": {
+                                  "type": "number",
+                                  "exclusiveMinimum": -10000,
+                                  "exclusiveMaximum": 10000
+                                },
+                                "minItems": 2,
+                                "maxItems": 2
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "at": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "number",
+                                      "exclusiveMinimum": -10000,
+                                      "exclusiveMaximum": 10000
+                                    },
+                                    "minItems": 2,
+                                    "maxItems": 2
+                                  },
+                                  "use": {
+                                    "enum": [
+                                      "bedroom",
+                                      "kitchen",
+                                      "living",
+                                      "office",
+                                      "bathroom",
+                                      "shop",
+                                      "storage"
+                                    ],
+                                    "description": "What the room is for; picks its furniture."
+                                  }
+                                },
+                                "required": [
+                                  "at"
+                                ],
+                                "additionalProperties": false
+                              }
+                            ]
                           },
                           "maxItems": 200,
-                          "description": "A point inside each room that must be reachable.",
+                          "description": "A point inside each room that must be reachable, or {at, use}.",
                           "default": []
                         }
                       },
@@ -735,7 +773,58 @@
                   }
                 },
                 "additionalProperties": false,
-                "description": "Makes it hollow and walkable; `{}` uses the built-in layout. Positions are `[u, v]` meters: u along the front wall from its left end seen from outside, v into the building."
+                "description": "Makes it hollow and walkable, on any footprint and with setbacks; `{}` uses the built-in layout. Positions are `[u, v]` meters: u along the front (longest) wall from the left end of the footprint's extent seen from outside, v into the building from the front of that extent."
+              },
+              "garage": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "additionalProperties": false,
+                "description": "Makes it an open-deck car park; `{}` uses the defaults. Not with interior; facade.roof_shape stays flat, and facade.wall and trim color the walls round the decks.",
+                "properties": {
+                  "levels": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 1,
+                    "maximum": 30,
+                    "default": null,
+                    "description": "Storeys, each with a ramp up to the next deck or the roof deck; omit for facade.floors."
+                  },
+                  "floor_height": {
+                    "type": "number",
+                    "minimum": 2.4,
+                    "maximum": 6,
+                    "default": 3,
+                    "description": "Deck to deck; facade.floor_height is not used."
+                  },
+                  "ramp_width": {
+                    "type": "number",
+                    "minimum": 3,
+                    "maximum": 12,
+                    "default": 6,
+                    "description": "Width of the ramps, which run 7 m for each meter they climb."
+                  },
+                  "bay": {
+                    "type": "number",
+                    "minimum": 2,
+                    "maximum": 4,
+                    "default": 2.5,
+                    "description": "Width of a painted stall; stalls are 5 m deep, in rows facing 6 m aisles."
+                  },
+                  "deck": {
+                    "type": "string",
+                    "default": "#8d8b85",
+                    "description": "Color of the decks, ramps and columns."
+                  },
+                  "paint": {
+                    "type": "string",
+                    "default": "#e6e2d6",
+                    "description": "Color of the bay lines."
+                  }
+                }
               }
             },
             "required": [
@@ -743,7 +832,11 @@
             ]
           },
           "solid": true,
-          "far": {"from_m": 200, "error_m": 0.5, "smallest_m": 2},
+          "far": {
+            "from_m": 200,
+            "error_m": 0.5,
+            "smallest_m": 2
+          },
           "example": {
             "footprint": [
               [
@@ -776,7 +869,7 @@
       ],
       "kind_docs": {
         "ground": {
-          "about": "Open ground inside an outline of local [x, y, z] corners: surface paving, asphalt, parking (painted bays), grass, dirt, gravel or water. fence is a height, trees the spacing of scattered trees, cars the share of parking bays filled. props gives `tree` and `parked_car` models as in a road profile; without them placeholders are used and reported. city_fill writes these.",
+          "about": "Open ground inside an outline of local [x, y, z] corners: surface paving, asphalt, parking (painted bays), grass, dirt, gravel, plaza (stone setts) or water (glossy, rippled, with shallows and foam along the banks). fence is a height, trees the spacing of scattered trees, cars the share of parking bays filled. items stand fountains, monuments, benches, lamps, kiosks, bollards, planters, trees, railings and quay walls on it. A `drape` ground follows the terrain inside its outline, `lift` meters over it, easing over `ease` meters to the outline's heights at its edges; off a terrain it is flat. props gives `tree`, `parked_car` and item models (a key per item kind) as in a road profile; without them built-in stand-ins are used. city_fill writes these.",
           "schema": {
             "type": "object",
             "properties": {
@@ -802,9 +895,10 @@
                   "grass",
                   "dirt",
                   "gravel",
-                  "water"
+                  "water",
+                  "plaza"
                 ],
-                "description": "Parking paints bays.",
+                "description": "Parking paints bays; plaza lays square setts; water is a rippled, glossy sheet with lighter shallows along its edge.",
                 "default": "paving"
               },
               "fence": {
@@ -830,7 +924,7 @@
               },
               "props": {
                 "type": "object",
-                "description": "Models for `tree` and `parked_car`, as in a road profile.",
+                "description": "Models for `tree`, `parked_car` and the item kinds (`fountain`, `bench`, `lamp`...), as in a road profile.",
                 "additionalProperties": {
                   "type": "object",
                   "properties": {
@@ -882,6 +976,97 @@
                   "additionalProperties": false,
                   "description": "What to put in one of a road's prop slots."
                 }
+              },
+              "drape": {
+                "type": "boolean",
+                "default": false,
+                "description": "Follow the terrain inside the outline instead of spanning it flat. city_fill sets it unless told `drape: false`."
+              },
+              "lift": {
+                "type": "number",
+                "minimum": -2,
+                "maximum": 2,
+                "default": 0.1,
+                "description": "Meters a draped ground lies over the terrain."
+              },
+              "ease": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 50,
+                "default": 3,
+                "description": "Meters over which a draped ground eases to its outline's heights at the edge; 0 follows the terrain to the edge."
+              },
+              "items": {
+                "type": "array",
+                "maxItems": 1000,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "enum": [
+                        "fountain",
+                        "monument",
+                        "bench",
+                        "lamp",
+                        "kiosk",
+                        "bollard",
+                        "planter",
+                        "tree",
+                        "railing",
+                        "quay"
+                      ],
+                      "description": "What stands there. `railing` and `quay` run from `at` to `to` with the water (the outside) on their right."
+                    },
+                    "at": {
+                      "type": "array",
+                      "items": {
+                        "type": "number"
+                      },
+                      "minItems": 2,
+                      "maxItems": 2,
+                      "description": "Local `[x, z]`; it stands on the ground's surface."
+                    },
+                    "to": {
+                      "type": [
+                        "array",
+                        "null"
+                      ],
+                      "items": {
+                        "type": "number"
+                      },
+                      "minItems": 2,
+                      "maxItems": 2,
+                      "description": "The far end of a `railing` or `quay`.",
+                      "default": null
+                    },
+                    "facing": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "minimum": -360,
+                      "maximum": 360,
+                      "description": "Degrees from +Z toward +X the front faces. Default: along the longest side.",
+                      "default": null
+                    },
+                    "size": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "minimum": 0.5,
+                      "maximum": 30,
+                      "description": "A fountain's radius or a monument's height scale (3 is ordinary), in meters; a quay's drop from the ground to below the water.",
+                      "default": null
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "at"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "Things standing on the ground: square and promenade furniture and quay walls."
               }
             },
             "required": [
@@ -936,7 +1121,7 @@
       ],
       "kind_docs": {
         "road": {
-          "about": "A road between two road_node entities. Prefer shape_map road, which makes the nodes and splits crossings. via are the points where the straights would meet; each becomes a clothoid, arc, clothoid curve and sets the height there. profile sets lanes (traffic keeps right), parking, bike, median, sidewalk, curb, corner_radius, markings and materials. profile.turn_lane adds turn lanes. merge makes it a one-way ramp into another road's side. furniture repeats a prefab group or glTF along either side. profile.layers and profile.sweeps make any other kind of road; profile.props gives lamps, barriers, piers and the rest their models. plugin_report roads reports curves, grades, lanes and the blocks enclosed.",
+          "about": "A road between two road_node entities. Prefer shape_map road, which makes the nodes and splits crossings. via are the points where the straights would meet; each becomes a clothoid, arc, clothoid curve and sets the height there. profile sets lanes (traffic keeps right), parking, bike, median, sidewalk, curb, corner_radius, markings and materials. profile.turn_lane adds turn lanes. profile.bus_lane makes the outermost lane each way a bus lane (true) or adds one that wide (a number), painted red-brown with BUS. profile.tram lays grooved tram rails in the innermost lanes, with poles and wires. profile.speed_bumps puts solid humps across the carriageway that many meters apart, clear of intersections. profile.rail marks a railway: roads meeting it at a road_node cross on the level, with rails across, crossbucks and half barriers. profile.traffic false makes a footpath or pedestrian street: its lanes only give the paved width and lanes.json has none for it. Presets: alley, street, avenue, boulevard, highway, dirt, track, race, cobble, rail, tram, footpath, pedestrian. merge makes it a one-way ramp into another road's side. furniture repeats a prefab group or glTF along either side. profile.layers and profile.sweeps make any other kind of road; profile.props gives lamps, barriers, piers and the rest their models. plugin_report roads reports curves, grades, lanes and the blocks enclosed. Revise roads with road_edit (new points, preset or profile, keeping the ID), road_split, road_join and road_remove (which tidies the intersections left behind).",
           "schema": {
             "type": "object",
             "properties": {
@@ -968,7 +1153,7 @@
                   "lanes_forward": {
                     "type": "integer",
                     "minimum": 0,
-                    "description": "Lanes from `from` to `to`, on the right (traffic keeps right). With lanes_back, 1 to 12.",
+                    "description": "Lanes from `from` to `to`, on the right (traffic keeps right). With lanes_back, 1 to 12. On a road with traffic false they only give its paved width.",
                     "default": 1
                   },
                   "lanes_back": {
@@ -1042,7 +1227,7 @@
                   },
                   "props": {
                     "type": "object",
-                    "description": "Models and spacing by prop kind; `bus_stop`, `parked_car`, `cone` and `roadwork` appear only when listed.",
+                    "description": "Models and spacing by prop kind; `bus_stop`, `parked_car`, `cone` and `roadwork` appear only when listed. `tram_pole` stands along roads with tram; `crossbuck` and `rail_barrier` stand at level crossings.",
                     "additionalProperties": {
                       "type": "object",
                       "properties": {
@@ -1114,7 +1299,10 @@
                         "bus_stop",
                         "barrier",
                         "pier_column",
-                        "pier_cap"
+                        "pier_cap",
+                        "tram_pole",
+                        "crossbuck",
+                        "rail_barrier"
                       ]
                     },
                     "default": {}
@@ -1412,6 +1600,38 @@
                   "yellow": {
                     "type": "string",
                     "default": "#d9a933"
+                  },
+                  "bus_lane": {
+                    "type": [
+                      "boolean",
+                      "number"
+                    ],
+                    "minimum": 0,
+                    "maximum": 10,
+                    "default": false,
+                    "description": "true: the outermost lane each way is a bus lane. A number: a bus lane that wide is added each way, between the parking and bike lanes and the traffic. Painted red-brown with BUS; lanes.json marks bus lanes `bus`."
+                  },
+                  "tram": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Grooved tram rails in the innermost lane each way, with `tram_pole`s and overhead wires; lanes.json marks those lanes `tram`."
+                  },
+                  "speed_bumps": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1000,
+                    "default": 0,
+                    "description": "Meters between speed humps (0.08 m high, 3.5 m long, chevrons painted) across the carriageway, kept 15 m clear of the road's ends; 0 for none, at least 10."
+                  },
+                  "rail": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "A railway (the rail preset sets it): roads meeting it at a road_node cross on the level, and its lanes are tracks (lanes.json `rail`), not for road vehicles."
+                  },
+                  "traffic": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "false: nothing drives here (footpath, pedestrian presets). Its lanes only give the paved width; it has no lanes in lanes.json, no signals or signs, and a pedestrian street 4 m or wider gets bollards across its ends."
                   }
                 },
                 "additionalProperties": false,
@@ -1574,7 +1794,11 @@
             ]
           },
           "solid": true,
-          "far": {"from_m": 250, "error_m": 0.6, "smallest_m": 1.5},
+          "far": {
+            "from_m": 250,
+            "error_m": 0.6,
+            "smallest_m": 1.5
+          },
           "example": {
             "from": "node-a",
             "to": "node-b",
@@ -1593,7 +1817,7 @@
           }
         },
         "road_node": {
-          "about": "An intersection or road end at the transform's position. Move it to move the roads that use it. control is none, signals, stop or roundabout (island_radius sets its size). Normally made by shape_map road; set control with road_junction.",
+          "about": "An intersection or road end at the transform's position. Move it to move the roads that use it. control is none, signals, stop, roundabout (island_radius sets its size) or turnaround: at a dead end (exactly one road) a round, curbed bulb of bulb_radius with a sidewalk round it like the road's, whose lanes loop round back the way they came. Where a railway (profile.rail) meets other roads the node is a level crossing. Normally made by shape_map road; set control with road_junction. Split a road at a new one with road_split; road_join removes one between two roads.",
           "schema": {
             "type": "object",
             "properties": {
@@ -1612,9 +1836,10 @@
                   "none",
                   "signals",
                   "stop",
-                  "roundabout"
+                  "roundabout",
+                  "turnaround"
                 ],
-                "description": "How the intersection is governed.",
+                "description": "How the intersection is governed. turnaround: a round bulb at a dead end.",
                 "default": "none"
               },
               "island_radius": {
@@ -1626,11 +1851,25 @@
                 "maximum": 100,
                 "description": "Radius of a roundabout's central island. Default 8.",
                 "default": null
+              },
+              "bulb_radius": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 4,
+                "maximum": 50,
+                "default": null,
+                "description": "Radius of a turnaround's bulb to its curb. Default 10."
               }
             }
           },
           "solid": true,
-          "far": {"from_m": 250, "error_m": 0.6, "smallest_m": 1.5},
+          "far": {
+            "from_m": 250,
+            "error_m": 0.6,
+            "smallest_m": 1.5
+          },
           "example": {
             "control": "signals"
           }
@@ -1680,7 +1919,7 @@
               "string",
               "null"
             ],
-            "description": "`alley`, `street` (default), `avenue`, `boulevard` or `highway`."
+            "description": "`alley`, `street` (default), `avenue`, `boulevard`, `highway`, `dirt`, `track`, `race`, `cobble`, `rail`, `tram`, `footpath` or `pedestrian`."
           },
           "profile": {
             "type": [
@@ -1817,7 +2056,8 @@
               "none",
               "signals",
               "stop",
-              "roundabout"
+              "roundabout",
+              "turnaround"
             ],
             "description": "How an intersection is governed."
           },
@@ -1832,6 +2072,12 @@
               "number",
               "null"
             ]
+          },
+          "bulb_radius": {
+            "type": "number",
+            "minimum": 4,
+            "maximum": 50,
+            "description": "Radius of a turnaround's bulb, to the curb. Default 10."
           }
         },
         "required": [
@@ -1975,7 +2221,7 @@
     {
       "id": "city_fill",
       "script": "ops/city_fill.luau",
-      "about": "Fill the blocks between roads with lots, buildings and open ground. Running it again with the same `id` replaces what it made. Unless `level` is false it sinks the terrain under what it made, and each building stands on the lowest ground under it.",
+      "about": "Fill the blocks between roads with lots, buildings and open ground, by district: downtown, midtown, houses, industrial, park, parking (a multi-storey car park on a block of 4000 m² or more), plaza (a paved square round a fountain or monument, with benches, trees, lamps and kiosks; buildings on the short sides of a large block), waterfront (a quay wall where water reaches in, a promenade along the water and low mixed buildings behind) or suburb (cul-de-sac streets with turnarounds branching from the surrounding road of a large block, detached houses facing every street). Running it again with the same `id` replaces what it made, a suburb's streets included. Unless `level` is false it sinks the terrain under what it made; unless `drape` is false its grounds follow the terrain; each building stands on the lowest ground under it.",
       "params_schema": {
         "type": "object",
         "properties": {
@@ -1990,8 +2236,12 @@
               "houses",
               "industrial",
               "park",
-              "parking"
-            ]
+              "parking",
+              "plaza",
+              "waterfront",
+              "suburb"
+            ],
+            "description": "What fills the blocks."
           },
           "near": {
             "type": [
@@ -2038,6 +2288,34 @@
               "null"
             ],
             "description": "Sink the terrain under what is made (default true)."
+          },
+          "drape": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Grounds follow the terrain inside their outlines (default true); false spans them flat from the street heights as before."
+          },
+          "garages": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Downtown lots it leaves for parking become car park buildings where large enough (default false)."
+          },
+          "water_level": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "For waterfront: terrain under this height counts as water, besides grounds of surface water."
+          },
+          "margin": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "For suburb: how far the terrain levelling under new streets eases back. Default 6."
           }
         },
         "required": [
@@ -2324,7 +2602,7 @@
     {
       "id": "city_grid",
       "script": "ops/city_grid.luau",
-      "about": "A whole town in one call: a graded street grid like `road_grid` with the terrain levelled under it, then every block filled like `city_fill` (towers in the middle, then midtown, then houses, industry, parks and parking at the edge). Running it again with the same `id` replaces the buildings and grounds, not the roads.",
+      "about": "A whole town in one call: a graded street grid like `road_grid` with the terrain levelled under it, then every block filled like `city_fill` (towers in the middle, then midtown, then houses, industry, parks and parking at the edge, or the `edge` mix given; with `waterfront`, blocks beside water are waterfront). Running it again with the same `id` replaces the buildings and grounds, not the roads.",
       "params_schema": {
         "type": "object",
         "required": [
@@ -2526,8 +2804,327 @@
               "null"
             ],
             "description": "Sink the terrain under what is built (default true)."
+          },
+          "edge": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "minItems": 1,
+            "maxItems": 9,
+            "items": {
+              "type": "object",
+              "properties": {
+                "district": {
+                  "enum": [
+                    "downtown",
+                    "midtown",
+                    "houses",
+                    "industrial",
+                    "park",
+                    "parking",
+                    "plaza",
+                    "waterfront",
+                    "suburb"
+                  ]
+                },
+                "share": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                }
+              },
+              "required": [
+                "district",
+                "share"
+              ],
+              "additionalProperties": false
+            },
+            "description": "The districts of the edge blocks and their shares. Default houses 0.4, industrial, park and parking 0.2 each."
+          },
+          "waterfront": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Make blocks beside water (grounds of surface water, or terrain under `water_level`) waterfront (default false)."
+          },
+          "water_level": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Terrain under this height counts as water."
+          },
+          "drape": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Grounds follow the terrain (default true)."
+          },
+          "garages": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Some downtown parking lots become car park buildings (default false)."
           }
         }
+      }
+    },
+    {
+      "id": "road_remove",
+      "script": "ops/road_remove.luau",
+      "about": "Remove roads by `ids`, or the road nearest `at`. Ramps on a removed road go too; intersections no road uses any more are deleted; where two roads with the same profile, name, radius, spiral and furniture (neither a ramp) are left meeting at an intersection, they join into one road that keeps the first's ID (the one running into it).",
+      "params_schema": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Road IDs to remove."
+          },
+          "at": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "Or a world `[x, z]`: the road nearest it."
+          }
+        }
+      }
+    },
+    {
+      "id": "road_split",
+      "script": "ops/road_split.luau",
+      "about": "Cut road `id` in two at a new intersection on its axis, at its height, nearest `at`. The first piece keeps the ID; the second is named after it (`main-1-1`). Ramps on the road move to the nearer piece.",
+      "params_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "at": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 3,
+            "description": "World `[x, z]` or `[x, y, z]` near the road; the height is the road's."
+          },
+          "control": {
+            "enum": [
+              "none",
+              "signals",
+              "stop",
+              "roundabout",
+              "turnaround"
+            ],
+            "description": "How the new intersection is governed. Default none."
+          },
+          "snap": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Control points this near the cut go. Default 1.",
+            "minimum": 0,
+            "maximum": 50
+          }
+        },
+        "required": [
+          "id",
+          "at"
+        ]
+      }
+    },
+    {
+      "id": "road_join",
+      "script": "ops/road_join.luau",
+      "about": "Join the two roads meeting at an intersection into one, removing the intersection: their via points and the intersection's position (as a via point) make the new path. The road running into it (else the lower ID) keeps its ID and fields. Refused where the intersection has any other number of roads, a ramp, or roads with different profiles unless `force`.",
+      "params_schema": {
+        "type": "object",
+        "properties": {
+          "node": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A road_node ID, or give `at`."
+          },
+          "at": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "World `[x, z]` nearest the intersection."
+          },
+          "force": {
+            "type": "boolean",
+            "description": "Join roads with different profiles, keeping the first's.",
+            "default": false
+          }
+        }
+      }
+    },
+    {
+      "id": "road_edit",
+      "script": "ops/road_edit.luau",
+      "about": "Change a road, keeping its ID. `points` redraws it as `road` does: ends snap to intersections and roads within `snap`, crossings become intersections, and extra pieces are named after it. `preset` replaces its profile (with `profile`'s fields on top); `profile` alone changes only the fields it gives. Afterwards intersections it left unused go, and matching roads left meeting in twos join, as in road_remove.",
+      "params_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "points": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 3,
+              "maxItems": 3
+            },
+            "minItems": 2,
+            "description": "A new path through world points. Not for ramps."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "preset": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`alley`, `street`, `avenue`, `boulevard`, `highway` or another preset: its profile replaces the road's."
+          },
+          "profile": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Road profile fields to change."
+          },
+          "radius": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Curve radius at the middle points."
+          },
+          "spiral": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Clothoid length easing each curve."
+          },
+          "furniture": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "Something repeated along a road: a prefab or a model, facing the road.",
+              "required": [
+                "spacing"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "prefab": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The group to repeat. Give this or `asset`."
+                },
+                "asset": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "A project-relative glTF to repeat."
+                },
+                "pivot": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 3,
+                  "maxItems": 3,
+                  "description": "The prefab's origin; the bottom center of its group when absent."
+                },
+                "spacing": {
+                  "type": "number",
+                  "description": "Meters between copies."
+                },
+                "offset": {
+                  "type": "number",
+                  "description": "Meters outward from the curb."
+                },
+                "side": {
+                  "enum": [
+                    "left",
+                    "right",
+                    "both"
+                  ]
+                },
+                "yaw": {
+                  "type": "number",
+                  "description": "Extra turn in radians; at 0 local +Z faces the road."
+                }
+              }
+            },
+            "description": "Replaces the road's furniture; [] for none."
+          },
+          "snap": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "With points: join what lies this many meters away. Default 3."
+          },
+          "drape": {
+            "type": "boolean",
+            "description": "With points: take their heights from the terrain."
+          },
+          "max_grade": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "With points: steepest rise over run between them, 0.005 to 1."
+          }
+        },
+        "required": [
+          "id"
+        ]
       }
     }
   ]

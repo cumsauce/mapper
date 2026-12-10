@@ -6,7 +6,7 @@
 -- markings true, ruts 0). profile.props[kind] = {prefab?, asset?, spacing?, off?}.
 --
 --   local props = require("props")
---   props.KINDS                    -- the 19 prop kind names
+--   props.KINDS                    -- the 22 prop kind names
 --   props.spacing(profile, kind)   -- meters between a kind along a road, or nil
 --                                  --   (barrier: length of one piece)
 --
@@ -47,6 +47,7 @@ M.KINDS = {
 	"exit_sign", "crash_cushion", "bollard", "ped_signal", "yield_sign", "utility_pole",
 	"parked_car", "cone", "roadwork", "lamp", "tree", "bench", "bin", "hydrant",
 	"speed_sign", "bus_stop", "barrier", "pier_column", "pier_cap",
+	"tram_pole", "crossbuck", "rail_barrier",
 }
 
 function M.spacing(profile, kind)
@@ -75,6 +76,10 @@ function M.spacing(profile, kind)
 		return 2
 	elseif kind == "exit_sign" or kind == "crash_cushion" or kind == "ped_signal" or kind == "yield_sign" then
 		return 1
+	elseif kind == "crossbuck" or kind == "rail_barrier" then
+		return 1
+	elseif kind == "tram_pole" then
+		return 30
 	elseif kind == "pier_column" or kind == "pier_cap" then
 		return 20
 	elseif not dressing then
@@ -281,6 +286,42 @@ function Placer:stand(owner, profile, kind, id, base, facing, text)
 		self:frame(SIGN_WHITE, ahead(face, bottom), facing, wide - 0.16, high - 0.16, 0.08, 0.05)
 		self:lettering(SIGN_WHITE, destination, ahead(face, bottom + high - 0.3 - big), facing, big)
 		self:lettering(SIGN_WHITE, "EXIT", ahead(face, bottom + 0.3), facing, small)
+	elseif kind == "tram_pole" then
+		self:block(POLE, base, facing, { 0.24, 7, 0.24 })
+		self:block(POLE, up(6.25), facing, { 0.12, 0.12, 0.5 })
+	elseif kind == "crossbuck" then
+		self:block(POLE, base, facing, { 0.09, 2.9, 0.09 })
+		-- Two white boards crossed at right angles, red-edged, both faces.
+		local across = right(facing)
+		local c = { base[1] + facing[1] * 0.06, base[2] + 2.45, base[3] + facing[2] * 0.06 }
+		for _, lean in ipairs({ 1, -1 }) do
+			local u = { across[1] * 0.42 * lean, 0.42, across[2] * 0.42 * lean }
+			local v = { -across[1] * 0.085 * lean, 0.085, -across[2] * 0.085 * lean }
+			for _, pair in ipairs({ { "#b3261e", 1.25, 0 }, { "#e8e8e2", 1, 0.004 } }) do
+				local k, out = pair[2], pair[3]
+				local o = { c[1] + facing[1] * out, c[2], c[3] + facing[2] * out }
+				local function p(a, b)
+					return { o[1] + u[1] * a * k + v[1] * b * k, o[2] + u[2] * a * k + v[2] * b * k, o[3] + u[3] * a * k + v[3] * b * k }
+				end
+				local ring = { p(-1, -1), p(1, -1), p(1, 1), p(-1, 1) }
+				self.drawing:quad(pair[1], ring, { facing[1], 0, facing[2] })
+				if out == 0 then
+					self.drawing:quad(pair[1], { ring[4], ring[3], ring[2], ring[1] }, { -facing[1], 0, -facing[2] })
+				end
+			end
+		end
+	elseif kind == "rail_barrier" then
+		-- A post with its boom raised, striped red and white.
+		self:block("#d9d6cf", base, facing, { 0.35, 1.1, 0.35 })
+		local beside_up = function(h)
+			local across = right(facing)
+			return { base[1] - across[1] * 0.25, base[2] + h, base[3] - across[2] * 0.25 }
+		end
+		for k = 0, 7 do
+			local color = if k % 2 == 0 then "#c62f26" else "#eeeeea"
+			self:block(color, beside_up(0.7 + k * 0.5), facing, { 0.1, 0.5, 0.1 })
+		end
+		self:block("#d0342c", up(1.1), facing, { 0.22, 0.22, 0.12 })
 	elseif kind == "crash_cushion" then
 		for k = 0, 3 do
 			self:block("#d8a51c", ahead(k * 0.55, 0), facing, { 0.9, 0.85, 0.45 })

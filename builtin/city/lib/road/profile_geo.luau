@@ -5,6 +5,8 @@
 --   pgeo.width(profile)                 curb to curb
 --   pgeo.pocket(profile) -> -1 | 1 | nil which side turn lanes approach on
 --   pgeo.divide_of(profile, half, median) where traffic splits
+--   pgeo.bus_width(profile)             an added bus lane each side, or 0
+--   pgeo.inset(profile)                 curb to the traffic lanes: parking, bike, bus
 --   pgeo.slip_span(slip) -> {a, b}      host stations a slip lane covers
 --   pgeo.shift(opening, s)              how far an opening pushes the edge out
 local axis = require("road/axis")
@@ -50,9 +52,20 @@ function M.pocket(profile)
 	return nil
 end
 
+-- An added bus lane's width each side (`bus_lane` a number), else 0.
+function M.bus_width(profile)
+	local bus = profile.bus_lane
+	return if type(bus) == "number" and bus > 0 then bus else 0
+end
+
+-- What lies between the curb and the traffic lanes on each side.
+function M.inset(profile)
+	return profile.parking + profile.bike + M.bus_width(profile)
+end
+
 function M.divide_of(profile, half, median)
 	local x = -half + profile.parking
-	x = x + profile.bike
+	x = x + profile.bike + M.bus_width(profile)
 	x = x + (profile.lanes_back * profile.lane_width)
 	return x + median
 end

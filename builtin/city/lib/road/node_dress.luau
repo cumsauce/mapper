@@ -43,6 +43,9 @@ function M.corners(net, node, placer)
 			placer:stand(owner, profile, "ped_signal", `{owner.id}#walk{i}`, p, right(leg.d))
 		end
 		local arriving = if leg.e == 0 then profile.lanes_back else profile.lanes_forward
+		if profile.traffic == false then
+			arriving = 0
+		end
 		if node.control == "roundabout" and arriving > 0 and props.spacing(profile, "yield_sign") then
 			local p = at(at_leg(leg, setback + 0.3, kerb * (leg.half + 0.5)), y)
 			placer:stand(owner, profile, "yield_sign", `{owner.id}#yield{i}`, p, leg.d)
@@ -154,7 +157,8 @@ function M.controls(net, ctx, node, drawing)
 	for _, leg in node.legs do
 		local road = net.roads[leg.road]
 		local arriving = if leg.e == 0 then road.profile.lanes_back else road.profile.lanes_forward
-		if arriving == 0 then
+		-- Trains at a level crossing, and streets nothing drives on, get none.
+		if arriving == 0 or road.profile.traffic == false or (node.level_crossing and leg.rail) then
 			continue
 		end
 		local setback = road.setback[leg.e + 1]

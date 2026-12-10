@@ -29,6 +29,9 @@ return function(args)
 	if args.island_radius ~= nil then
 		node.kind.island_radius = args.island_radius
 	end
+	if args.bulb_radius ~= nil then
+		node.kind.bulb_radius = args.bulb_radius
+	end
 	if args.corner_radius ~= nil then
 		node.kind.corner_radius = args.corner_radius
 	end
