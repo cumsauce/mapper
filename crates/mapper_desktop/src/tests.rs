@@ -1394,6 +1394,71 @@ fn scene_item(world: &World, root: Entity, key: &str) -> Option<slopkit::element
 }
 
 #[test]
+fn another_object_with_the_same_sections_keeps_the_inspector_roots() {
+    let mut workspace = mapper::workspace::Workspace::new(None).expect("workspace");
+    let markers = ["a", "b"].map(|id| Command::Put {
+        entity: MapEntity::new(
+            id,
+            &format!("Spawn {id}"),
+            EntityKind::Marker {
+                category: "spawn".into(),
+            },
+        ),
+    });
+    assert!(
+        workspace
+            .edit("test".into(), "add".into(), markers.into())
+            .is_ok()
+    );
+    let mut app = App::new();
+    app.insert_resource(Session(std::sync::Arc::new(Mutex::new(workspace))))
+        .insert_resource(View::default())
+        .insert_resource(Theme::shared())
+        .add_systems(
+            Update,
+            (rebuild_ui, refresh_selection, described::redescribe).chain(),
+        );
+    app.update();
+    let mut drawn = app
+        .world_mut()
+        .query_filtered::<(Entity, &slopkit::element::ElementRoot), With<described::RootPlace>>();
+    let inspector = |app: &mut App, drawn: &mut QueryState<_, _>| -> Vec<(Entity, String)> {
+        let world = app.world_mut();
+        let mut panel = world.query_filtered::<&Children, With<SelectionInspector>>();
+        let children: Vec<Entity> = panel
+            .single(world)
+            .map(|c| c.iter().collect())
+            .unwrap_or_default();
+        children
+            .into_iter()
+            .filter_map(|e| {
+                drawn.get(world, e).ok().map(
+                    |(e, root): (Entity, &slopkit::element::ElementRoot)| {
+                        (e, format!("{:?}", root.0))
+                    },
+                )
+            })
+            .collect()
+    };
+    selection::set(
+        &mut app.world_mut().resource_mut::<View>(),
+        vec!["a".into()],
+    );
+    app.update();
+    let first = inspector(&mut app, &mut drawn);
+    assert!(!first.is_empty(), "the Inspector draws the selection");
+    selection::set(
+        &mut app.world_mut().resource_mut::<View>(),
+        vec!["b".into()],
+    );
+    app.update();
+    let second = inspector(&mut app, &mut drawn);
+    let entities = |v: &[(Entity, String)]| v.iter().map(|(e, _)| *e).collect::<Vec<_>>();
+    assert_eq!(entities(&first), entities(&second), "the roots are kept");
+    assert!(second.iter().any(|(_, tree)| tree.contains("Spawn b")));
+}
+
+#[test]
 #[ignore = "timing probe"]
 fn time_selecting_from_the_outline_on_hilly_city() {
     let mut workspace = mapper::workspace::Workspace::new(None).expect("workspace");

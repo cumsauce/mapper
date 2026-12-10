@@ -96,9 +96,32 @@ pub fn spawn(
     place: Place,
     entity: Option<&MapEntity>,
 ) {
+    spawn_made(parent, place, made(view, facts, place, entity));
+}
+
+/// Each plugin's trees for `place`, in drawing order.
+pub fn made(
+    view: &View,
+    facts: &Facts,
+    place: Place,
+    entity: Option<&MapEntity>,
+) -> Vec<(String, Vec<Element>)> {
+    entries(view)
+        .map(|entry| {
+            let trees = described(view, entry, place, entity, facts);
+            (entry.plugin.clone(), trees)
+        })
+        .collect()
+}
+
+/// Draws trees `made` gave, a rule between owners in a panel.
+pub fn spawn_made(
+    parent: &mut ChildSpawnerCommands,
+    place: Place,
+    made: Vec<(String, Vec<Element>)>,
+) {
     let mut drawn = false;
-    for entry in entries(view) {
-        let trees = described(view, entry, place, entity, facts);
+    for (plugin, trees) in made {
         // In a panel, a rule sets each owner's sections apart.
         if drawn
             && !trees.is_empty()
@@ -109,7 +132,7 @@ pub fn spawn(
         drawn |= !trees.is_empty();
         for (index, element) in trees.into_iter().enumerate() {
             parent.spawn((
-                PluginRoot(entry.plugin.clone()),
+                PluginRoot(plugin.clone()),
                 RootPlace(Spot::Shared(place), index),
                 ElementRoot(element),
             ));
