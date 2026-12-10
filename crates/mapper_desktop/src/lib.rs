@@ -159,7 +159,7 @@ struct View {
     plugin_tools: Vec<plugins::Entry>,
     /// The plugin toolbar button whose subtools are showing.
     plugin_flyout: Option<(String, String)>,
-    /// The editor's own tool whose flyout is open (`snap`, `shape`, `light`,
+    /// The editor's own tool whose flyout is open (`mode`, `snap`, `shading`, `shape`, `light`,
     /// `type`); any other action closes it.
     flyout: Option<String>,
     /// The plugin mode chosen, if any.

@@ -111,7 +111,7 @@ export type ButtonProps = {
 	variant: ButtonVariant?,
 }
 --- How a button reads.
-export type ButtonVariant = "button" | "primary" | "menu" | "tab" | "chip"
+export type ButtonVariant = "button" | "primary" | "menu" | "tab"
 --- A labelled choice among `options`, picked from a list under it.
 export type ChoiceProps = {
 	bind: string,
@@ -462,15 +462,16 @@ export type ToggleProps = {
 	label: string,
 	value: boolean?,
 }
---- A tool button: an icon, named on hover, lit when `on`. Its children, if
---- any, are its flyout, shown to its right (or under it, with `below`).
+--- A tool button: an icon, named on hover, lit when `on`, or with no icon
+--- its label as text (a mode). Its children, if any, are its flyout, shown
+--- to its right (or under it, with `below`).
 export type ToolProps = {
 	action: string,
 	--- Its flyout opens under it rather than to its right: a tool in a row.
 	below: boolean?,
 	--- A kit icon name ([`crate::Icon::named`]) or an image the host named
-	--- in [`crate::element::ImageIcons`].
-	icon: string,
+	--- in [`crate::element::ImageIcons`]; empty shows the label instead.
+	icon: string?,
 	label: string,
 	--- Marks a tool that opens a flyout (a small corner triangle).
 	menu: boolean?,
@@ -545,7 +546,7 @@ declare ui: {
 	text: (props: TextProps & Children) -> Element,
 	--- A labelled on / off switch.
 	toggle: (props: ToggleProps & Children) -> Element,
-	--- A tool button: an icon, named on hover, lit when `on`. Its children, if
+	--- A tool button: an icon, named on hover, lit when `on`, or with no icon
 	tool: (props: ToolProps & Children) -> Element,
 	--- A label over a row of number boxes, one per value (X, Y, Z by default).
 	vector: (props: VectorProps & Children) -> Element,

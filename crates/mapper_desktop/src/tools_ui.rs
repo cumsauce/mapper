@@ -4,7 +4,7 @@
 //! data (`ctx.viewbar`, `ctx.tools`) and reads their `editor:` actions:
 //!
 //! - `mode:object`, `mode:<plugin>:<mode>`: the editing mode;
-//! - `flyout:<snap | shape | light | type>`: a tool's flyout, open or shut;
+//! - `flyout:<mode | snap | shading | shape | light | type>`: a tool's flyout, open or shut;
 //! - `snap`, `grid_snap`: snapping on and off, and grid snapping on;
 //! - `shading:<shaded | lit | fullbright | wireframe>`;
 //! - `tool:<transform | brush | entity>`: an object tool;

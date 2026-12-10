@@ -34,7 +34,7 @@ Definitions for editors: [`types/ui.d.luau`](../../types/ui.d.luau).
 | `ui.strip` | `(props: StripProps & Children) -> Element` | A named column of tools. |
 | `ui.text` | `(props: TextProps & Children) -> Element` | A labelled text box; edits send text to `bind`. |
 | `ui.toggle` | `(props: ToggleProps & Children) -> Element` | A labelled on / off switch. |
-| `ui.tool` | `(props: ToolProps & Children) -> Element` | A tool button: an icon, named on hover, lit when `on`. Its children, if |
+| `ui.tool` | `(props: ToolProps & Children) -> Element` | A tool button: an icon, named on hover, lit when `on`, or with no icon |
 | `ui.vector` | `(props: VectorProps & Children) -> Element` | A label over a row of number boxes, one per value (X, Y, Z by default). |
 | `ui.element` | `(kind: string, props: {[string]: any}) -> Element` | An element of a kind by name, for a kind whose name is not a valid field. |
 
@@ -103,7 +103,7 @@ Definitions for editors: [`types/ui.d.luau`](../../types/ui.d.luau).
 | `StripProps` | from the JSON schema | A named column of tools. See `describe_op`. |
 | `TextProps` | from the JSON schema | A labelled text box; edits send text to `bind`. See `describe_op`. |
 | `ToggleProps` | from the JSON schema | A labelled on / off switch. See `describe_op`. |
-| `ToolProps` | from the JSON schema | A tool button: an icon, named on hover, lit when `on`. Its children, if See `describe_op`. |
+| `ToolProps` | from the JSON schema | A tool button: an icon, named on hover, lit when `on`, or with no icon See `describe_op`. |
 | `VectorProps` | from the JSON schema | A label over a row of number boxes, one per value (X, Y, Z by default). See `describe_op`. |
 
 ## Elements
@@ -337,13 +337,13 @@ A labelled on / off switch.
 
 ### `tool`
 
-A tool button: an icon, named on hover, lit when `on`. Its children, if any, are its flyout, shown to its right (or under it, with `below`).
+A tool button: an icon, named on hover, lit when `on`, or with no icon its label as text (a mode). Its children, if any, are its flyout, shown to its right (or under it, with `below`).
 
 | Field | Type | |
 | --- | --- | --- |
 | `action` | `string` |  |
 | `below`? | `boolean` | Its flyout opens under it rather than to its right: a tool in a row. |
-| `icon` | `string` | A kit icon name ([`crate::Icon::named`]) or an image the host named in [`crate::element::ImageIcons`]. |
+| `icon`? | `string` | A kit icon name ([`crate::Icon::named`]) or an image the host named in [`crate::element::ImageIcons`]; empty shows the label instead. |
 | `label` | `string` |  |
 | `menu`? | `boolean` | Marks a tool that opens a flyout (a small corner triangle). |
 | `on`? | `boolean` |  |
