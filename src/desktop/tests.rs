@@ -55,7 +55,7 @@ fn mars_needs_no_texture() {
             .all(|term| !matches!(term.phase, PhaseFunction::ChromaticTexture(_)))
     );
 }
-use super::*;
+
 #[test]
 fn selecting_an_object_keeps_the_workbench_and_outline_entities() {
     let mut app = App::new();
@@ -725,4 +725,81 @@ fn titlebar_drag_only_starts_on_blank_header() {
             .get_mut::<Window>(window_id)
             .is_some_and(|mut w| !w.internal.take_move_request())
     );
+}
+
+fn town_entry() -> plugin_ui::Entry {
+    let tools: Vec<mapper::plugin::Tool> = serde_json::from_value(serde_json::json!([
+        {"id": "town", "name": "Town", "script": "town.luau", "params": [
+            {"id": "spacing", "type": "number", "label": "Spacing (m)", "default": 24, "min": 4},
+            {"id": "sidewalks", "type": "boolean", "label": "Sidewalks", "default": true},
+            {"id": "style", "type": "choice", "label": "Style", "default": "grid",
+             "options": ["grid", "organic"]}
+        ]},
+        {"id": "avenue", "name": "Avenue", "script": "avenue.luau"}
+    ]))
+    .expect("tools");
+    plugin_ui::Entry {
+        plugin: "city".into(),
+        tools,
+        at: Default::default(),
+    }
+}
+
+#[test]
+fn a_flyout_is_described_with_the_kit() {
+    let entry = town_entry();
+    let tool = entry.tool("town").expect("town").clone();
+    let fields = ["spacing".to_owned(), "sidewalks".into(), "style".into()];
+    let element =
+        plugin_ui::flyout_element(&View::default(), &entry, &tool, &["avenue".into()], &fields);
+    assert_eq!(element.kind, "popover");
+    assert_eq!(element.props["title"], "Town");
+    let kinds: Vec<_> = element.children.iter().map(|c| c.kind.as_str()).collect();
+    assert_eq!(kinds, ["button", "number", "toggle", "choice", "button"]);
+    assert_eq!(element.children[0].props["variant"], "menu");
+    assert_eq!(element.children[1].props["value"], 24.0);
+    assert_eq!(element.children[1].props["min"], 4.0);
+    assert_eq!(element.children[4].props["action"], "town");
+    assert_eq!(element.children[4].props["variant"], "button");
+}
+
+#[test]
+fn flyout_edits_are_kept_and_only_toggles_redraw() {
+    use slopkit::element::ElementEvent;
+    let Ok(workspace) = mapper::workspace::Workspace::new(None) else {
+        panic!("failed to create test workspace");
+    };
+    let mut app = App::new();
+    app.add_message::<ElementEvent>()
+        .insert_resource(Session(std::sync::Arc::new(Mutex::new(workspace))))
+        .insert_resource(View {
+            plugin_tools: vec![town_entry()],
+            ui_generation: Some(7),
+            ..default()
+        })
+        .add_systems(Update, plugins::flyout_events);
+    let root = app
+        .world_mut()
+        .spawn(plugin_ui::FlyoutRoot(("city".into(), "town".into())))
+        .id();
+    let send = |app: &mut App, bind: &str, value: serde_json::Value| {
+        app.world_mut().write_message(ElementEvent::Change {
+            root,
+            bind: bind.into(),
+            value,
+        });
+        app.update();
+    };
+    let key = ("city".to_owned(), "town".to_owned());
+    send(&mut app, "spacing", serde_json::json!(30));
+    let view = app.world().resource::<View>();
+    assert_eq!(view.plugin_args[&key]["spacing"], serde_json::json!(30.0));
+    assert_eq!(view.ui_generation, Some(7), "typing does not redraw");
+    send(&mut app, "sidewalks", serde_json::json!(false));
+    let view = app.world().resource::<View>();
+    assert_eq!(
+        view.plugin_args[&key]["sidewalks"],
+        serde_json::json!(false)
+    );
+    assert_eq!(view.ui_generation, None, "a toggle redraws");
 }

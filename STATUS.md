@@ -1,6 +1,6 @@
 # Mapper handoff
 
-Last verified December 8, 2026. Read [AGENTS.md](AGENTS.md) before editing a
+Last verified December 9, 2026. Read [AGENTS.md](AGENTS.md) before editing a
 map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts, and
 [the history](docs/history.md) records what was checked and how.
 
@@ -18,6 +18,18 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
   audit, geometry and solid measurements, cross-sections, spawns, routes,
   diagnostic views, file save, and export. On this Mac, Codex Desktop has a
   user-level `mapper` entry pointing at the installed app's headless service.
+
+## Described UI (December 9, 2026)
+
+Plugin and editor UI are moving to one vocabulary, slopkit's `element`: a UI
+is an `Element` tree of plain data (popover, section, row, strip, button,
+tool, number, text, toggle, choice, note, hint), drawn by slopkit and redrawn
+only where it changes; buttons and fields report `ElementEvent`s. The toolbar
+flyout is the first user (`plugin_ui::flyout_element`, `flyout_events`):
+checked by hand on hilly-city's Town flyout in the installed app (title,
+label-left 96 px fields, Run). Still the old controls: plugin Inspector and
+World sections, and every plugin tool shows the part icon. Next: Luau `ui.*`
+functions with the same names, then the World tab ported to them.
 
 ## Cities and buildings (December 8, 2026)
 

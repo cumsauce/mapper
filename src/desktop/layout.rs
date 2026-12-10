@@ -322,7 +322,7 @@ fn workbench(
                             });
                         }
                         tool_options(stack, &theme, &view, project.definitions.as_ref());
-                        plugins::toolbar(stack, &theme, &view);
+                        plugins::toolbar(stack, &view);
                     });
             });
         workbench

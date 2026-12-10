@@ -5,6 +5,7 @@
 //! running tools). This is the part meant to move to slopkit with the schema.
 use super::*;
 use mapper::plugin;
+use slopkit::element::{Element, ElementEvent, ElementRoot};
 
 /// One enabled plugin: its tools and where it places them.
 #[derive(Clone)]
@@ -178,7 +179,7 @@ pub fn set(view: &mut View, plugin: &str, tool: &str, param: &str, value: serde_
 }
 
 /// Icon buttons under the tools, and a strip for each one a plugin names.
-pub fn toolbar(column: &mut ChildSpawnerCommands, theme: &Theme, view: &View) {
+pub fn toolbar(column: &mut ChildSpawnerCommands, view: &View) {
     // In a plugin's mode the column holds the mode's tools alone.
     if let Some((plugin, mode)) = &view.plugin_mode {
         let found = view
@@ -243,15 +244,7 @@ pub fn toolbar(column: &mut ChildSpawnerCommands, theme: &Theme, view: &View) {
                     );
                     continue;
                 }
-                flyout(
-                    strip,
-                    theme,
-                    view,
-                    entry,
-                    tool,
-                    &item.subtools,
-                    &item.fields,
-                );
+                flyout(strip, view, entry, tool, &item.subtools, &item.fields);
             }
         });
     }
@@ -280,7 +273,6 @@ pub fn toolbar(column: &mut ChildSpawnerCommands, theme: &Theme, view: &View) {
 /// A button that opens the tool and its subtools to the right.
 pub fn flyout(
     strip: &mut ChildSpawnerCommands,
-    theme: &Theme,
     view: &View,
     entry: &Entry,
     tool: &plugin::Tool,
@@ -294,7 +286,7 @@ pub fn flyout(
             anchor,
             tool.name.clone(),
             ds::Icon::Part,
-            Action::PluginFlyout(key.0, key.1),
+            Action::PluginFlyout(key.0.clone(), key.1.clone()),
             open,
         );
         anchor
@@ -311,36 +303,155 @@ pub fn flyout(
                 corner.spawn((PendingIcon(ds::Icon::Corner), Pickable::IGNORE));
             });
         if open {
-            anchor
-                .spawn((
-                    Node {
-                        position_type: PositionType::Absolute,
-                        top: px(0),
-                        left: px(32. + 10.),
-                        min_width: px(170),
-                        padding: UiRect::all(px(6)),
-                        row_gap: px(4),
-                        border: UiRect::all(px(1)),
-                        border_radius: BorderRadius::all(px(6)),
-                        ..column()
-                    },
-                    BackgroundColor(ds::RAISE),
-                    BorderColor::all(ds::FIELD),
-                    ds::overlay_shadow(),
-                    GlobalZIndex(10),
-                ))
-                .with_children(|popup| {
-                    for id in std::iter::once(&tool.id).chain(subtools) {
-                        if let Some(t) = entry.tool(id) {
-                            button(popup, theme, t.name.clone(), action(entry, &t.id), false);
-                        }
-                    }
-                    for param in tool.params.iter().filter(|p| fields.contains(&p.id)) {
-                        control(popup, theme, view, entry, tool, param);
-                    }
-                });
+            anchor.spawn((
+                Node {
+                    position_type: PositionType::Absolute,
+                    top: px(0),
+                    left: px(32. + 10.),
+                    ..default()
+                },
+                GlobalZIndex(10),
+                FlyoutRoot(key),
+                ElementRoot(flyout_element(view, entry, tool, subtools, fields)),
+            ));
         }
     });
+}
+
+/// The plugin tool a flyout belongs to: plugin and tool ids.
+#[derive(Component)]
+pub struct FlyoutRoot(pub(super) (String, String));
+
+/// A tool's flyout as described UI: its name over its subtools, its
+/// settings, and a button that runs it.
+pub fn flyout_element(
+    view: &View,
+    entry: &Entry,
+    tool: &plugin::Tool,
+    subtools: &[String],
+    fields: &[String],
+) -> Element {
+    use slopkit::element::{ButtonVariant, props};
+    let mut items: Vec<Element> = subtools
+        .iter()
+        .filter_map(|id| entry.tool(id))
+        .map(|t| {
+            Element::of(props::Button {
+                label: t.name.clone(),
+                action: t.id.clone(),
+                variant: ButtonVariant::Menu,
+            })
+        })
+        .collect();
+    for param in tool.params.iter().filter(|p| fields.contains(&p.id)) {
+        items.push(setting(&current(view, &entry.plugin, tool, param), param));
+    }
+    items.push(Element::of(props::Button {
+        label: "Run".into(),
+        action: tool.id.clone(),
+        variant: ButtonVariant::Button,
+    }));
+    Element::of(props::Popover {
+        title: Some(tool.name.clone()),
+        icon: Some("part".into()),
+    })
+    .children(items)
+}
+
+/// The control for one tool setting.
+fn setting(value: &serde_json::Value, param: &plugin::Param) -> Element {
+    use plugin::ParamKind::*;
+    use slopkit::element::props;
+    let (label, bind) = (param.label.clone(), param.id.clone());
+    match param.kind {
+        Number | Integer => Element::of(props::Number {
+            label,
+            bind,
+            value: value.as_f64().unwrap_or_default(),
+            min: param.min,
+            max: param.max,
+            unit: None,
+        }),
+        Boolean => Element::of(props::Toggle {
+            label,
+            bind,
+            value: value.as_bool().unwrap_or(false),
+        }),
+        Choice => Element::of(props::Choice {
+            label,
+            bind,
+            value: value
+                .as_str()
+                .or(param.options.first().map(std::string::String::as_str))
+                .unwrap_or_default()
+                .to_owned(),
+            options: param.options.clone(),
+        }),
+        String | Point => Element::of(props::Text {
+            label,
+            bind,
+            value: shown(value),
+        }),
+    }
+}
+
+/// What a flyout's buttons and fields do: a button runs its tool; a setting
+/// is kept for the next run. Typed values change nothing on screen, so the
+/// field being typed in is left alone; a toggle or a choice redraws.
+pub fn flyout_events(
+    mut events: MessageReader<ElementEvent>,
+    roots: Query<&FlyoutRoot>,
+    session: Res<Session>,
+    network: Option<Res<Network>>,
+    mut view: ResMut<View>,
+) {
+    for event in events.read() {
+        match event {
+            ElementEvent::Action { root, action } => {
+                let Ok(FlyoutRoot((plugin, _))) = roots.get(*root) else {
+                    continue;
+                };
+                let run = Action::Plugin(plugin.clone(), action.clone());
+                if let Err(error) = run_action(&run, &session, network.as_deref(), &mut view) {
+                    view.status = error;
+                }
+                view.ui_generation = None;
+            }
+            ElementEvent::Change { root, bind, value } => {
+                let Ok(FlyoutRoot((plugin, tool))) = roots.get(*root) else {
+                    continue;
+                };
+                let param = view
+                    .plugin_tools
+                    .iter()
+                    .find(|e| &e.plugin == plugin)
+                    .and_then(|e| e.tool(tool))
+                    .and_then(|t| t.params.iter().find(|p| &p.id == bind))
+                    .cloned();
+                let Some(param) = param else {
+                    continue;
+                };
+                let typed = match value {
+                    serde_json::Value::String(text) => text.clone(),
+                    other => other.to_string(),
+                };
+                let Ok(value) = param.parse(&typed) else {
+                    continue;
+                };
+                if matches!(
+                    param.kind,
+                    plugin::ParamKind::Boolean | plugin::ParamKind::Choice
+                ) {
+                    set(&mut view, plugin, tool, bind, value);
+                } else {
+                    view.plugin_args
+                        .entry((plugin.clone(), tool.clone()))
+                        .or_default()
+                        .insert(bind.clone(), value);
+                }
+            }
+        }
+    }
 }
 
 /// The modes plugins add: label, plugin, mode.

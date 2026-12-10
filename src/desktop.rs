@@ -492,6 +492,7 @@ pub fn run(workspace: SharedWorkspace, network: Option<crate::network::Collabora
             settings::escape,
             plugin_icon::load,
             plugins::commit_field,
+            plugins::flyout_events,
             runs::commit_field,
             plugins::commit_bound,
         ),
