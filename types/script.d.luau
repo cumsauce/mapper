@@ -476,6 +476,10 @@ declare map: {
 declare plugin: {
 	--- The merged object of the plugins' JSON data file `name` (such as `roads.json`), or empty.
 	data: (name: string) -> {[string]: any},
+	--- What a plugin report (as `plugin_report` runs it) tells of the map as it stands.
+	report: (id: string, args: {[string]: any}?) -> any,
+	--- Why an entity kind does not fit its plugin's schema and `validate.luau`, or nil when it fits.
+	check: (kind: {type: string, [string]: any}) -> string?,
 }
 declare generated: {
 	--- A named result of the generators for the map as it stands, such as `lanes`.
@@ -486,6 +490,10 @@ declare generated: {
 	meshes: (spec: { entity: string?, material: string?, far: boolean?, uvs: boolean? }?) -> { { entity: string, material: string?, detail: string, positions: {Vec3}, indices: {number}, uvs: {{number}}? } },
 	--- The entities the generators make of the map as it stands (IDs `owner#...`), of one kind's `type` if given.
 	entities: (kind: string?) -> {Entity},
+	--- The procedural surfaces of the meshes `generated.meshes` would give: each layer's material and texel bytes, and the surface sampled at `uv` meters (default `{0, 0}`). Meshes with plain materials are left out.
+	surfaces: (spec: { entity: string?, material: string? }?, uv: {number}?) -> { { entity: string, material: string?, layers: { { name: string, tile: number, texels: number } }, sample: { color: Vec3, normal: Vec3, roughness: number, metallic: number } } },
+	--- Why the map as it stands would not export, or nil when it would (nothing is written).
+	export_error: () -> string?,
 }
 --- A module from the plugin's `lib` folder, loaded once.
 declare require: (name: string) -> any

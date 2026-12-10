@@ -1,0 +1,230 @@
+-- What `city_fill` lays out in a block: parking bays and walks the ground
+-- generator publishes, addresses, and the suburb's streets joining the
+-- outer roads.
+local places = require("test/places")
+
+-- The plan point `[x, z]` of a point `[x, y, z]`.
+local function plan(p)
+	return { p[1], p[3] }
+end
+
+return {
+	a_parking_lot_publishes_its_bays_with_an_aisle_behind_each = function()
+		places.block(28)
+		places.fill("parking")
+		local bays = {}
+		for _, b in generated.data("parking") or {} do
+			if b.kind == "lot" then
+				table.insert(bays, b)
+			end
+		end
+		assert(#bays >= 8, `{#bays} bays`)
+		for i, bay in bays do
+			assert(math.abs(bay.size[1] - 2.6) < 1e-4, `bay {i} width {bay.size[1]}`)
+			assert(math.abs(bay.size[2] - 5) < 1e-4, `bay {i} length {bay.size[2]}`)
+			assert(string.sub(bay.owner, 1, 2) == "d-", `bay {i} owner {bay.owner}`)
+			local heading = math.rad(bay.heading)
+			local back = { bay.access[1] - bay.at[1], bay.access[3] - bay.at[3] }
+			local gap = math.sqrt(back[1] ^ 2 + back[2] ^ 2)
+			assert(gap >= 2.3 and gap < 5.7, `bay {i} aisle {gap} m away`)
+			-- The car drives in nose first: the aisle lies behind it.
+			local ahead = back[1] * math.sin(heading) + back[2] * math.cos(heading)
+			assert(ahead < -2, `bay {i} aisle {ahead} m ahead`)
+		end
+	end,
+
+	plaza_walks_reach_the_block_edge_and_wear_the_paving = function()
+		places.block(50)
+		places.fill("plaza")
+		local ground
+		for _, e in map.list("ground") do
+			if e.group == "d" and e.kind.surface == "plaza" then
+				ground = e
+			end
+		end
+		assert(ground, "no plaza")
+		local edge = {}
+		for i, p in ground.kind.outline do
+			edge[i] = p
+		end
+		edge[#edge + 1] = ground.kind.outline[1]
+		local segments, outer, ends = 0, 0, {}
+		for _, w in generated.data("walks") or {} do
+			if w.owner == ground.id and w.kind == "plaza" then
+				segments += 1
+				table.insert(ends, w.a)
+				table.insert(ends, w.b)
+			end
+		end
+		local joined = 0
+		for i, p in ends do
+			if geo.nearest(edge, { p[1], p[3] }) < 0.5 then
+				outer += 1
+			end
+			for j, q in ends do
+				if i ~= j and math.abs(p[1] - q[1]) < 0.05 and math.abs(p[3] - q[3]) < 0.05 then
+					joined += 1
+					break
+				end
+			end
+		end
+		assert(segments >= 6, `{segments} walk segments`)
+		-- At least two entrances on the block's edge, where the sidewalk is.
+		assert(outer >= 2, `{outer} entrances`)
+		-- Everything but the entrances and the benches' ends meets another walk.
+		assert(joined * 2 >= #ends, `{joined} of {#ends} ends joined`)
+		local worn = false
+		for _, m in generated.meshes({ entity = ground.id }) do
+			if m.entity == ground.id and m.material and string.find(m.material, '"paths":[{', 1, true) then
+				worn = true
+			end
+		end
+		assert(worn, "no trodden paths on the plaza")
+	end,
+
+	city_fill_gives_each_building_an_address_on_its_street = function()
+		places.block(50)
+		places.fill("midtown")
+		local by_street, count, streets = {}, 0, 0
+		for _, e in map.list("building") do
+			if e.group == "d" then
+				count += 1
+				local x, z = 0, 0
+				local n = #e.kind.footprint
+				for _, p in e.kind.footprint do
+					x += p[1] / n
+					z += p[2] / n
+				end
+				local street, number = e.kind.address.street, e.kind.address.number
+				assert(number > 0, `{e.id}: number {number}`)
+				-- Pieces of a split road are one street, named after the road.
+				assert(
+					street == "x-50" or street == "x50" or street == "z-50" or street == "z50",
+					`{e.id}: street {street}`
+				)
+				local along = if string.sub(street, 1, 1) == "x" then x else z
+				if not by_street[street] then
+					by_street[street] = {}
+					streets += 1
+				end
+				table.insert(by_street[street], { along, number })
+			end
+		end
+		assert(count >= 8, `{count} buildings`)
+		assert(streets >= 3, `{streets} streets`)
+		for street, houses in by_street do
+			-- One block faces one side of each street: one parity, rising
+			-- along the road, never repeated.
+			table.sort(houses, function(a, b)
+				return a[1] < b[1]
+			end)
+			local parity = houses[1][2] % 2
+			for i = 2, #houses do
+				assert(houses[i][2] > houses[i - 1][2], `{street}: {houses[i - 1][2]} then {houses[i][2]}`)
+			end
+			for _, h in houses do
+				assert(h[2] % 2 == parity, `{street}: {h[2]} breaks the parity`)
+			end
+		end
+	end,
+
+	a_suburb_refill_leaves_no_junction_of_two_roads = function()
+		places.block(80)
+		local before = {}
+		for _, e in map.list("road") do
+			table.insert(before, e.id)
+		end
+		table.sort(before)
+		places.fill("suburb")
+		-- Roads and nodes outside the fill, and nodes of degree two.
+		local first = places.census()
+		assert(first.streets >= 1, `{first.streets} streets`)
+		assert(first.two == 0, `{first.two} nodes of two roads`)
+		-- Filling again replaces the fill.
+		places.fill("suburb")
+		local again = places.census()
+		assert(again.two == 0, `refilled: {again.two} nodes of two roads`)
+		assert(places.same(again.outside, first.outside), "refilled: the outer roads changed")
+		assert(again.streets == first.streets, `refilled: {again.streets} streets, not {first.streets}`)
+		places.evaluates()
+		-- Clearing the fill joins the outer roads back as they were.
+		require("lot/clear")("d")
+		local cleared = places.census()
+		assert(
+			places.same(cleared.outside, before),
+			`cleared: roads {table.concat(cleared.outside, " ")}, not {table.concat(before, " ")}`
+		)
+		assert(cleared.two == 0, `cleared: {cleared.two} nodes of two roads`)
+		assert(cleared.streets == 0, `cleared: {cleared.streets} streets`)
+	end,
+
+	a_car_parks_entry_and_the_sidewalks_meet_the_lots_aisles = function()
+		places.block(50)
+		places.fill("parking")
+		local function gap(p, a, b)
+			return places.to_segment(plan(p), plan(a), plan(b))
+		end
+		local walks = generated.data("walks") or {}
+		local aisles, sidewalks, doors = {}, {}, {}
+		local garages = {}
+		for _, e in map.list("building") do
+			if e.group == "d" and e.kind.garage ~= nil then
+				garages[e.id] = true
+			end
+		end
+		for _, w in walks do
+			if w.kind == "aisle" then
+				table.insert(aisles, w)
+			end
+			if w.kind == "sidewalk" then
+				table.insert(sidewalks, w)
+			end
+			if w.kind == "door" and garages[w.owner] then
+				table.insert(doors, w)
+			end
+		end
+		local worst = 0
+		for _, door in doors do
+			local near = math.huge
+			for _, a in aisles do
+				near = math.min(near, gap(door.b, a.a, a.b))
+			end
+			worst = math.max(worst, near)
+		end
+		local linked = 0
+		for _, a in aisles do
+			for _, p in { a.a, a.b } do
+				local near = math.huge
+				for _, s in sidewalks do
+					near = math.min(near, gap(p, s.a, s.b))
+				end
+				if near < 3 then
+					linked += 1
+				end
+			end
+		end
+		assert(#aisles >= 3, `{#aisles} aisles`)
+		assert(#sidewalks >= 1, `{#sidewalks} sidewalks`)
+		assert(#doors >= 1, `{#doors} car park doors`)
+		assert(worst < 3, `a car park door is {worst} m from an aisle`)
+		assert(linked >= 2, `{linked} aisle ends meet a sidewalk`)
+	end,
+
+	a_plugin_hook_rejoins_the_outer_road_when_a_suburb_group_is_deleted = function()
+		places.block(80)
+		local before = places.census()
+		places.fill("suburb")
+		local filled = places.census()
+		assert(filled.streets >= 1, `{filled.streets} streets`)
+		assert(not places.same(filled.outside, before.outside), "the fill split no outer road")
+		map.shape({ op = "delete", group = "d" })
+		local after = places.census()
+		assert(after.two == 0, `{after.two} nodes of two roads`)
+		assert(after.streets == 0, `{after.streets} streets`)
+		assert(
+			places.same(after.outside, before.outside),
+			`roads {table.concat(after.outside, " ")}, not {table.concat(before.outside, " ")}`
+		)
+		places.evaluates()
+	end,
+}

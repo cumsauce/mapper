@@ -92,3 +92,36 @@ fn scripts_sense_patch_find_and_set_the_world() {
     // `apply` has no way to return the world, so it refuses.
     assert!(shaping::apply(&project, &ops).is_err());
 }
+
+/// A script op is repeatable and boxed in, whatever it builds.
+#[test]
+fn a_script_op_is_repeatable_and_boxed_in() {
+    let mut editor = crate::Editor::new(Project::new("t")).unwrap();
+    let row = "for i = 1, args.count do
+        map.put({id = `{args.id}-{i}`, transform = {translation = {i * 3, 0, 0}},
+                 kind = {type = 'brush', operation = 'add', size = {2, 2, 2}}})
+    end";
+    let apply = |project: &Project, source: &str| {
+        let ops = serde_json::from_value::<Vec<_>>(serde_json::json!([
+            {"op": "script", "source": source, "args": {"id": "row", "count": 3}, "seed": 4}
+        ]))
+        .unwrap();
+        shaping::apply(project, &ops)
+    };
+    let commands = apply(&editor.project, row).unwrap();
+    assert_eq!(commands.len(), 3);
+    editor.apply(commands).unwrap();
+    // Running it again changes nothing, and it can take things away.
+    assert!(apply(&editor.project, row).unwrap().is_empty());
+    let removed = apply(&editor.project, "map.delete(map.list('brush')[1].id)").unwrap();
+    assert!(matches!(removed[..], [crate::Command::Delete { .. }]));
+    for escape in [
+        "io.open('/etc/passwd')",
+        "os.execute('true')",
+        "require('x')",
+        "while true do end",
+        "map.shape({op = 'script', source = ''})",
+    ] {
+        assert!(apply(&editor.project, escape).is_err(), "{escape}");
+    }
+}

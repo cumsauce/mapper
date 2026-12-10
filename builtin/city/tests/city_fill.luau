@@ -1,0 +1,101 @@
+-- Filling blocks with districts, on flat ground and on hills.
+local t = require("test/shapes")
+
+-- The height of the ring `o` (plan points `{x, y, z}`, fanned from its first)
+-- over a plan point, or nil off it.
+local function surface(o, x, z)
+	local a = o[1]
+	for i = 2, #o - 1 do
+		local b, c = o[i], o[i + 1]
+		local det = (b[3] - c[3]) * (a[1] - c[1]) + (c[1] - b[1]) * (a[3] - c[3])
+		local u = ((b[3] - c[3]) * (x - c[1]) + (c[1] - b[1]) * (z - c[3])) / det
+		local w = ((c[3] - a[3]) * (x - c[1]) + (a[1] - c[1]) * (z - c[3])) / det
+		local r = 1 - u - w
+		if u >= -1e-4 and w >= -1e-4 and r >= -1e-4 then
+			return u * a[2] + w * b[2] + r * c[2]
+		end
+	end
+	return nil
+end
+
+return {
+	districts_fill_blocks_and_refill_replaces_them = function()
+		for _, v in { -50, 50 } do
+			map.shape({ op = "road", id = `x{v}`, points = { { -80, 0, v }, { 80, 0, v } } })
+			map.shape({ op = "road", id = `z{v}`, points = { { v, 0, -80 }, { v, 0, 80 } } })
+		end
+		for _, district in { "downtown", "midtown", "houses", "industrial", "park", "parking" } do
+			map.shape({ op = "city_fill", id = "d", district = district, lit = 0.4, seed = 3 })
+			local buildings = #map.list("building")
+			assert((buildings == 0) == (district == "park"), `{district}: {buildings} buildings`)
+			t.no_warnings(district)
+			generated.meshes()
+		end
+	end,
+
+	city_fill_sinks_the_terrain_and_seats_buildings_on_the_lowest_ground = function()
+		t.hill_block()
+		map.shape({ op = "city_fill", id = "m", district = "houses", seed = 4 })
+		local worst, floating, buildings = -1e9, -1e9, 0
+		local block = map.get("m-1").kind.outline
+		for _, e in map.list("ground") do
+			for _, p in e.kind.outline do
+				worst = math.max(worst, terrain.ground(p[1], p[3]) - surface(e.kind.outline, p[1], p[3]))
+			end
+		end
+		for _, e in map.list("building") do
+			buildings += 1
+			for _, p in e.kind.footprint do
+				local at = surface(block, p[1], p[2])
+				if at then
+					floating = math.max(floating, e.transform.translation[2] - at)
+				end
+			end
+		end
+		assert(buildings > 3, `{buildings} buildings`)
+		-- Terrain sits at least 0.3 m under every ground, and no building hovers.
+		assert(worst < -0.3, `terrain {worst} m from a ground`)
+		assert(floating < 0.05, `a building floats {floating} m`)
+		-- Without sinking, the same hills poke through the ground.
+		t.clear()
+		t.hill_block()
+		map.shape({ op = "city_fill", id = "m", district = "houses", seed = 4, level = false })
+		local poke = t.worst_poke()
+		assert(poke > 0.3, `unsunk terrain pokes {poke} m`)
+	end,
+
+	a_city_grid_builds_a_whole_hilly_town_in_one_op = function()
+		t.shape({
+			{ op = "terrain_create", id = "land", center = { 0, 0, 0 }, size = { 440, 440 }, spacing = 4 },
+			{ op = "terrain_noise", id = "land", amount = 16, feature = 140, seed = 5 },
+			{
+				op = "city_grid",
+				id = "town",
+				terrain = "land",
+				lines = { 4, 4 },
+				spacing = 80,
+				max_grade = 0.08,
+				main_x = { -40 },
+				junction = "signals",
+				seed = 2,
+				lit = 0.4,
+			},
+		})
+		local report = t.roads_report()
+		assert(#report.blocks == 9, `{#report.blocks} blocks`)
+		assert(#report.warnings == 0, t.show(report.warnings))
+		local groups, kinds, buildings = {}, 0, 0
+		for _, e in map.list("building") do
+			buildings += 1
+			if e.group and not groups[e.group] then
+				groups[e.group] = true
+				kinds += 1
+			end
+		end
+		assert(buildings > 40, `{buildings} buildings`)
+		assert(kinds >= 5, `{kinds} groups`)
+		-- Not one ground has the terrain showing through it.
+		local worst = t.worst_poke()
+		assert(worst < 0, `terrain pokes {worst} m through a ground`)
+	end,
+}

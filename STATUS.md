@@ -48,8 +48,17 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
   built-in plugin's `tests/*.luau` (named functions, each on a fresh map in
   the op sandbox; helpers in `tests/lib/` as `require("test/x")`;
   `MAPPER_TEST=text` filters). New generic natives for tests and scripts:
-  `generated.meshes(spec)` and `generated.entities(kind)`. The city's Rust
-  tests are being moved into `builtin/city/tests/`. Evidence: 216
+  `generated.meshes(spec)`, `generated.entities(kind)`,
+  `generated.surfaces(spec, uv)`, `generated.export_error()`,
+  `plugin.report(id, args)` and `plugin.check(kind)`. All of the city's Rust
+  tests (105, ~4,500 lines in `src/generate/city_*_tests.rs` and
+  `interior_tests.rs`) are now 107 Luau tests in `builtin/city/tests/`, plus
+  the five city unit suites moved from `tests/luau/` (25); core keeps
+  `tests/luau/` for `geo`, `curve` and `grid`, a generic export LOD test
+  (`src/export/plugin_lod_tests.rs`, a throwaway plugin kind) and a generic
+  script-op test. Each port was run and broken on purpose to see it fail.
+  Evidence: `cargo test --workspace` (192 Rust tests; the plugin suite runs
+  132 Luau tests in ~10 s, files in parallel), `scripts/check-luau.sh`. Evidence: 216
   lib tests, workspace, Luau suite, export of a 3x3 town (walks one graph with
   garages and stair cores; dead-end avenue one piece), GPU plaza render, smoke
   on the release and installed app.

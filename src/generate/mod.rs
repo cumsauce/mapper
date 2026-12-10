@@ -368,24 +368,6 @@ thread_local! {
 }
 
 #[cfg(test)]
-mod city_building_tests;
-#[cfg(test)]
-mod city_data_tests;
-#[cfg(test)]
-mod city_district_tests;
-#[cfg(test)]
-mod city_edit_tests;
-#[cfg(test)]
-mod city_export_tests;
-#[cfg(test)]
-mod city_lot_tests;
-#[cfg(test)]
-mod city_road_tests;
-#[cfg(test)]
-mod city_tests;
-#[cfg(test)]
-mod interior_tests;
-#[cfg(test)]
 mod luau_tests;
 #[cfg(test)]
 mod tests;

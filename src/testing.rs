@@ -96,38 +96,64 @@ fn renumber(message: &str) -> String {
 }
 
 /// Runs every test of `files` (`(file name, source)`), keeping those whose
-/// `file/name` contains `only` when given.
+/// `file/name` contains `only` when given. Files run side by side, each on
+/// its own thread; the tests of a file run in order.
 pub fn run(
     files: &[(String, String)],
     modules: &BTreeMap<String, String>,
     only: Option<&str>,
 ) -> Outcome {
+    let parts: Vec<Outcome> = std::thread::scope(|scope| {
+        let running: Vec<_> = files
+            .iter()
+            .map(|(file, source)| scope.spawn(move || run_file(file, source, modules, only)))
+            .collect();
+        running
+            .into_iter()
+            .map(|t| t.join().expect("a test file's thread panicked"))
+            .collect()
+    });
     let mut outcome = Outcome::default();
-    for (file, source) in files {
-        let tests = match names(source, modules) {
-            Ok(tests) => tests,
-            Err(message) => {
+    for part in parts {
+        outcome.ran += part.ran;
+        outcome.failed.extend(part.failed);
+    }
+    outcome
+}
+
+fn run_file(
+    file: &str,
+    source: &str,
+    modules: &BTreeMap<String, String>,
+    only: Option<&str>,
+) -> Outcome {
+    let mut outcome = Outcome::default();
+    let tests = match names(source, modules) {
+        Ok(tests) => tests,
+        Err(message) => {
+            // A file that does not load fails only when it is asked for.
+            if only.is_none_or(|o| file.contains(o)) {
                 outcome.ran += 1;
                 outcome.failed.push(Failure {
-                    file: file.clone(),
+                    file: file.to_owned(),
                     name: "(loading)".into(),
                     message: renumber(&message),
                 });
-                continue;
             }
-        };
-        for name in tests {
-            if only.is_some_and(|o| !format!("{file}/{name}").contains(o)) {
-                continue;
-            }
-            outcome.ran += 1;
-            if let Err(message) = run_one(source, &name, modules) {
-                outcome.failed.push(Failure {
-                    file: file.clone(),
-                    name,
-                    message,
-                });
-            }
+            return outcome;
+        }
+    };
+    for name in tests {
+        if only.is_some_and(|o| !format!("{file}/{name}").contains(o)) {
+            continue;
+        }
+        outcome.ran += 1;
+        if let Err(message) = run_one(source, &name, modules) {
+            outcome.failed.push(Failure {
+                file: file.to_owned(),
+                name,
+                message,
+            });
         }
     }
     outcome

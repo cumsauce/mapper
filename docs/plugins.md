@@ -207,8 +207,12 @@ sandbox (`map.*` including `map.shape`, `generated.*`, `require` of the
 plugin's `lib`) and passes unless it raises an error; a failure names its
 file and line. Shared helpers go in `tests/lib/` and load as
 `require("test/<name>")`. `generated.meshes{entity, material, far, uvs}`
-gives the drawn triangles and `generated.entities(kind)` what the
-generators made, so a test can check what its kinds build. The built-in
+gives the drawn triangles, `generated.entities(kind)` what the
+generators made, `generated.surfaces` samples procedural materials,
+`generated.export_error()` says whether the map would export,
+`plugin.report(id)` runs a report and `plugin.check(kind)` validates a
+kind, so a test can check what its kinds build. Files run side by side;
+a file's tests run in order. The built-in
 plugins' tests run with `cargo test -p mapper --lib builtin_plugin_tests`
 (`MAPPER_TEST=text` runs those whose `file/name` contains it).
 

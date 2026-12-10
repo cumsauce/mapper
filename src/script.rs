@@ -104,6 +104,26 @@ pub(crate) const LUAU: &[crate::api::Luau] = &[
         "The entities the generators make of the map as it stands (IDs `owner#...`), of one kind's `type` if given.",
     ),
     crate::api::luau(
+        "generated.surfaces",
+        "(spec: { entity: string?, material: string? }?, uv: {number}?) -> { { entity: string, material: string?, layers: { { name: string, tile: number, texels: number } }, sample: { color: Vec3, normal: Vec3, roughness: number, metallic: number } } }",
+        "The procedural surfaces of the meshes `generated.meshes` would give: each layer's material and texel bytes, and the surface sampled at `uv` meters (default `{0, 0}`). Meshes with plain materials are left out.",
+    ),
+    crate::api::luau(
+        "generated.export_error",
+        "() -> string?",
+        "Why the map as it stands would not export, or nil when it would (nothing is written).",
+    ),
+    crate::api::luau(
+        "plugin.report",
+        "(id: string, args: {[string]: any}?) -> any",
+        "What a plugin report (as `plugin_report` runs it) tells of the map as it stands.",
+    ),
+    crate::api::luau(
+        "plugin.check",
+        "(kind: {type: string, [string]: any}) -> string?",
+        "Why an entity kind does not fit its plugin's schema and `validate.luau`, or nil when it fits.",
+    ),
+    crate::api::luau(
         "require",
         "(name: string) -> any",
         "A module from the plugin's `lib` folder, loaded once.",
@@ -365,6 +385,40 @@ fn execute(
             "data",
             lua.create_function(|lua, name: String| give(lua, &crate::plugin::data_file(&name)))?,
         )?;
+        plugin.set(
+            "report",
+            scope.create_function(|lua, (id, args): (String, Option<Value>)| {
+                let args = match args {
+                    Some(v) => read(lua, v)?,
+                    None => serde_json::json!({}),
+                };
+                let report = crate::generate::builtin_reports()
+                    .iter()
+                    .find(|r| r.decl.id == id)
+                    .ok_or_else(|| mlua::Error::runtime(format!("no report `{id}`")))?;
+                let found = crate::script::run_report(
+                    state.borrow().0,
+                    &report.source,
+                    &report.modules,
+                    &args,
+                )
+                .map_err(mlua::Error::runtime)?;
+                give(lua, &found)
+            })?,
+        )?;
+        plugin.set(
+            "check",
+            lua.create_function(|lua, kind: Value| {
+                let kind = read(lua, kind)?;
+                Ok(match crate::EntityKind::from_value(kind) {
+                    Err(e) => Some(e.to_string()),
+                    Ok(crate::EntityKind::Custom { kind, data }) => {
+                        crate::generate::check(&kind, &data).err()
+                    }
+                    Ok(_) => None,
+                })
+            })?,
+        )?;
         lua.globals().set("plugin", plugin)?;
         // `generated.data(name)` and `generated.warnings()`: what the
         // generators make of the map as it stands.
@@ -420,6 +474,66 @@ fn execute(
                     })
                     .collect();
                 give(lua, &found)
+            })?,
+        )?;
+        let surface_root = root.clone();
+        let surface_state = &state;
+        generated.set(
+            "surfaces",
+            scope.create_function(move |lua, (spec, uv): (Option<Value>, Option<[f32; 2]>)| {
+                let spec: MeshSpec = match spec {
+                    Some(v) => {
+                        serde_json::from_value(read(lua, v)?).map_err(mlua::Error::external)?
+                    }
+                    None => MeshSpec::default(),
+                };
+                let state = surface_state.borrow();
+                let scene = crate::geometry::evaluate(state.0)
+                    .map_err(|e| mlua::Error::runtime(e.to_string()))?;
+                let mut found = Vec::new();
+                for mesh in scene.meshes.iter().filter(|m| spec.keeps(m)) {
+                    let Ok(Some(crate::material::Surface::Procedural(surface))) =
+                        crate::material::surface(
+                            state.0,
+                            mesh,
+                            surface_root.as_deref().unwrap_or(std::path::Path::new(".")),
+                        )
+                    else {
+                        continue;
+                    };
+                    let p = surface.sample(uv.unwrap_or([0., 0.]));
+                    found.push(serde_json::json!({
+                        "entity": mesh.entity_id,
+                        "material": mesh.material,
+                        "layers": surface.slots.iter().map(|l| serde_json::json!({
+                            "name": l.name, "tile": l.tile, "texels": l.base.len(),
+                        })).collect::<Vec<_>>(),
+                        "sample": {
+                            "color": p.color, "normal": p.normal,
+                            "roughness": p.roughness, "metallic": p.metallic,
+                        },
+                    }));
+                }
+                give(lua, &found)
+            })?,
+        )?;
+        generated.set(
+            "export_error",
+            scope.create_function(|_, ()| {
+                let dir = std::env::temp_dir().join(format!(
+                    "mapper-export-check-{}-{}",
+                    std::process::id(),
+                    EXPORT_CHECKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+                ));
+                std::fs::create_dir_all(dir.join("assets")).map_err(mlua::Error::external)?;
+                let found = crate::export::validate_project_export(
+                    state.borrow().0,
+                    &dir,
+                    &dir.join("assets/map.bsn"),
+                )
+                .err();
+                std::fs::remove_dir_all(&dir).ok();
+                Ok(found)
             })?,
         )?;
         lua.globals().set("generated", generated)?;
@@ -506,19 +620,20 @@ struct MeshSpec {
 }
 
 impl MeshSpec {
+    fn keeps(&self, m: &crate::geometry::EvaluatedMesh) -> bool {
+        self.entity
+            .as_deref()
+            .is_none_or(|id| m.entity_id == id || m.entity_id.starts_with(&format!("{id}#")))
+            && self
+                .material
+                .as_deref()
+                .is_none_or(|p| m.material.as_deref().is_some_and(|mat| mat.starts_with(p)))
+    }
+
     fn pick(&self, meshes: &[crate::geometry::EvaluatedMesh]) -> Vec<serde_json::Value> {
         meshes
             .iter()
-            .filter(|m| {
-                self.entity.as_deref().is_none_or(|id| {
-                    m.entity_id == id || m.entity_id.starts_with(&format!("{id}#"))
-                })
-            })
-            .filter(|m| {
-                self.material
-                    .as_deref()
-                    .is_none_or(|p| m.material.as_deref().is_some_and(|mat| mat.starts_with(p)))
-            })
+            .filter(|m| self.keeps(m))
             .map(|m| {
                 let mut v = serde_json::json!({
                     "entity": m.entity_id,
@@ -535,3 +650,6 @@ impl MeshSpec {
             .collect()
     }
 }
+
+/// Numbers each `generated.export_error` call's scratch folder.
+static EXPORT_CHECKS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);

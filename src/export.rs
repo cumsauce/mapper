@@ -841,3 +841,6 @@ mod budget_tests;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod plugin_lod_tests;

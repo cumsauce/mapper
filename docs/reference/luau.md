@@ -38,6 +38,8 @@ Definitions for editors: [`types/script.d.luau`](../../types/script.d.luau).
 | Name | Type | |
 | --- | --- | --- |
 | `plugin.data` | `(name: string) -> {[string]: any}` | The merged object of the plugins' JSON data file `name` (such as `roads.json`), or empty. |
+| `plugin.report` | `(id: string, args: {[string]: any}?) -> any` | What a plugin report (as `plugin_report` runs it) tells of the map as it stands. |
+| `plugin.check` | `(kind: {type: string, [string]: any}) -> string?` | Why an entity kind does not fit its plugin's schema and `validate.luau`, or nil when it fits. |
 
 ### `generated`
 
@@ -47,6 +49,8 @@ Definitions for editors: [`types/script.d.luau`](../../types/script.d.luau).
 | `generated.warnings` | `() -> {string}` | What the generators warn about for the map as it stands. |
 | `generated.meshes` | `(spec: { entity: string?, material: string?, far: boolean?, uvs: boolean? }?) -> { { entity: string, material: string?, detail: string, positions: {Vec3}, indices: {number}, uvs: {{number}}? } }` | The triangles the map draws as it stands, generated ones included: those of `entity` (an ID, or an owner's ID before `#`), whose material starts with `material`; `far` adds distant levels, `uvs` the texture coordinates. |
 | `generated.entities` | `(kind: string?) -> {Entity}` | The entities the generators make of the map as it stands (IDs `owner#...`), of one kind's `type` if given. |
+| `generated.surfaces` | `(spec: { entity: string?, material: string? }?, uv: {number}?) -> { { entity: string, material: string?, layers: { { name: string, tile: number, texels: number } }, sample: { color: Vec3, normal: Vec3, roughness: number, metallic: number } } }` | The procedural surfaces of the meshes `generated.meshes` would give: each layer's material and texel bytes, and the surface sampled at `uv` meters (default `{0, 0}`). Meshes with plain materials are left out. |
+| `generated.export_error` | `() -> string?` | Why the map as it stands would not export, or nil when it would (nothing is written). |
 
 ### Globals
 

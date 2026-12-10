@@ -81,7 +81,7 @@ type-checks the shipped Luau against them. Shapes Rust already describes
 **An entity kind:** prefer a generator kind in a plugin (`plugin.json`
 `generators`, with `kind_docs` for its `describe_op` text, schema, example and
 solidity; see [generators](generators.md)). A city kind also needs
-[the city guide](cities.md) and a test in `src/generate/city_tests.rs`. A core kind
+[the city guide](cities.md) and a Luau test in `builtin/city/tests/`. A core kind
 needs the variant and validation in `src/lib.rs`; `describe_op` text in
 `src/mcp/describe.rs`; the match arms the compiler then asks for; a test.
 
