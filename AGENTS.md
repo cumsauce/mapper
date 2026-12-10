@@ -39,12 +39,21 @@ meters, Y up, and ground at y = 0.
   layouts and game rules in [scripts](docs/scripting.md). Make generators
   produce plain data that a person, agent or script could write.
 - Mapper's core is agnostic of roads, buildings, grounds and stunts. They are
-  plugin kinds of the built-in `city` plugin (`builtin/city`: kind schemas
+  plugin kinds of the preinstalled `city` plugin (`builtin/city`: kind schemas
   and examples in `plugin.json`, `validate.luau`, Luau generators and ops);
   the Rust they need is generic (`src/geom/`: geometry, curves, terrain, grids,
   stone courses). Do not add city
   types, names or checks anywhere else in core; extend the plugin, or give
   core a generic hook.
+- Preinstalled and installed plugins are one `Plugin` type
+  (`src/plugin/registry.rs`). Look ops, kinds, reports, hooks and data up
+  through `registry::active()`, or `registry::within(folder, ..)` for one
+  project's edit or report; never add a separate path for preinstalled ones.
+- Test a plugin's behavior in Luau in its own `tests/` folder (shared
+  helpers in `tests/lib/common.luau`); run them with `cargo test -p mapper
+  --lib preinstalled_plugin_tests` (`MAPPER_TEST=file/name` filters). When a
+  test cannot see something, add a generic read native, not a Rust test that
+  names the plugin's kinds. Rust tests cover core and its natives.
 - Keep it maintainable: update the guide, `describe_op` text and tests in the
   same change as the behavior. Declare a new Luau function in its module's
   `LUAU` list and regenerate the reference (`MAPPER_BLESS=1 cargo test
@@ -62,7 +71,9 @@ meters, Y up, and ground at y = 0.
 - Keep this file a short briefing: `tests/agents_md.rs` caps it at 6 KB;
   move reference prose into `docs/`.
 - Run `cargo fmt --all` before committing; `tests/format.rs` fails on
-  unformatted code.
+  unformatted code. Keep `cargo clippy --workspace --all-targets` clean.
+- When several agents work at once, give them shared helpers to extend, and
+  look for duplicated helpers and leftovers when merging their work.
 - Keep agent setup client-neutral. Put shared instructions in this file and
   the linked docs. See [README](README.md) for build and regression commands.
 - After verifying a build on macOS, run
