@@ -279,6 +279,102 @@ impl<'a> IndexedGeometry<'a> {
     }
 }
 
+/// Evaluated geometry that owns its owners' IDs, so it outlives the
+/// project it came from: a script's snapshot of the map, queried many times.
+pub struct Space {
+    index: TriangleIndex,
+    owners: Vec<(String, SurfaceSource)>,
+    bounds: Option<Bounds>,
+    /// What could not be evaluated: entity, reason and detail.
+    pub unavailable: Vec<(String, &'static str, Option<String>)>,
+}
+
+impl Geometry<'_> {
+    /// An owned snapshot to query again and again.
+    pub fn into_space(self) -> Space {
+        let bounds = self.bounds();
+        let mut triangles = Vec::new();
+        let mut owners = Vec::new();
+        for surface in &self.surfaces {
+            for triangle in surface.triangles() {
+                triangles.push(triangle);
+                owners.push((surface.id.to_owned(), surface.source));
+            }
+        }
+        Space {
+            index: TriangleIndex::new(triangles),
+            owners,
+            bounds,
+            unavailable: self
+                .unavailable
+                .into_iter()
+                .map(|u| (u.entity_id.to_owned(), u.reason, u.detail))
+                .collect(),
+        }
+    }
+}
+
+impl Space {
+    pub fn bounds(&self) -> Option<Bounds> {
+        self.bounds
+    }
+
+    /// The first surface along a ray, within `max` meters.
+    pub fn raycast(
+        &self,
+        origin: [f32; 3],
+        direction: [f32; 3],
+        max: Option<f32>,
+    ) -> Result<Option<SurfaceHit<'_>>, String> {
+        validate_point(origin)?;
+        validate_point(direction)?;
+        validate_distance(max)?;
+        let length = direction.iter().map(|v| v * v).sum::<f32>().sqrt();
+        if length == 0. {
+            return Err("ray direction must be nonzero".into());
+        }
+        let direction = direction.map(|v| v / length);
+        Ok(self
+            .index
+            .raycast(origin, direction)
+            .filter(|hit| hit.distance <= max.unwrap_or(f32::INFINITY))
+            .map(|hit| self.hit(hit.triangle, hit.point, hit.distance)))
+    }
+
+    /// The surface point nearest `point`, within `max` meters.
+    pub fn nearest(
+        &self,
+        point: [f32; 3],
+        max: Option<f32>,
+    ) -> Result<Option<SurfaceHit<'_>>, String> {
+        validate_point(point)?;
+        validate_distance(max)?;
+        Ok(self
+            .index
+            .nearest(point, max.unwrap_or(f32::INFINITY))
+            .map(|hit| self.hit(hit.triangle, hit.point, hit.distance)))
+    }
+
+    /// The highest surface above or below a plan point.
+    pub fn ground(&self, x: f32, z: f32) -> Option<SurfaceHit<'_>> {
+        let top = self.bounds?.max[1] + 1.;
+        self.raycast([x, top, z], [0., -1., 0.], None)
+            .ok()
+            .flatten()
+    }
+
+    fn hit(&self, index: usize, position: [f32; 3], distance_m: f32) -> SurfaceHit<'_> {
+        let (entity_id, source) = &self.owners[index];
+        SurfaceHit {
+            entity_id,
+            position,
+            distance_m,
+            source: *source,
+            normal: self.index.triangle(index).map(normal).unwrap_or_default(),
+        }
+    }
+}
+
 fn normal([a, b, c]: [[f32; 3]; 3]) -> [f32; 3] {
     let [a, b, c] = [a, b, c].map(|p| p.map(f64::from));
     let u: [f64; 3] = std::array::from_fn(|i| b[i] - a[i]);

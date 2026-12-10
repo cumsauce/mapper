@@ -6,6 +6,20 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
 
 ## Current checkpoint
 
+- Scripts reach what MCP agents do (Dec 10, 2026): `map.find`, `map.patch`
+  and `map.unset`, `map.world`/`set_world` (landing with the script's edits
+  as one step through `Workspace::change_world`; not suggestable),
+  `map.space` snapshots of evaluated geometry (`bounds`, `raycast`,
+  `closest`, `ground`), `map.measure`, `section`, `route`, `spawns`,
+  `assets` and `materials`, `drop` inside `map.shape`, `geo.untransform`,
+  `terrain.height`, and a `selection` global (the editor passes its
+  selection to tool runs; `script`/`plugin` ops take `selection`). MCP's
+  patch and inspect filter now share `src/patch.rs` and `src/filter.rs`.
+  Checked by `script::tests`, the API declaration tests, the full workspace
+  suite and `tests/stdio_smoke.py` (a `shape_map` script that raycasts,
+  patches and sets the world). Not checked by hand: an Inspector tool
+  reading `selection` in the window.
+
 - Modes are gone (Dec 2026): the viewport bar sits at the top right with
   Snap and Shading tool flyouts, and the tool column always holds the move,
   brush and entity tools, then each plugin's strips. A plugin strip with

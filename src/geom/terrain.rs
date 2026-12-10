@@ -585,6 +585,11 @@ pub(crate) const LUAU: &[crate::api::Luau] = &[
         "The terrain height under a plan point, or nil.",
     ),
     crate::api::luau(
+        "terrain.height",
+        "(terrain: string, x: number, z: number) -> number?",
+        "One terrain's height under a plan point, or nil off it.",
+    ),
+    crate::api::luau(
         "terrain.route",
         "(terrain: string, from: Vec2, to: Vec2, max_grade: number, water: number?, favored: {Vec2}?) -> {Vec3}",
         "A gentle way over a terrain; ground near `favored` points is cheaper.",
@@ -630,6 +635,19 @@ pub(crate) fn install<'scope, 'env, 'p>(
         "ground",
         scope.create_function(|_, (x, z): (f32, f32)| {
             Ok(crate::geometry::ground(state.borrow().0, [x, z]))
+        })?,
+    )?;
+    terrain.set(
+        "height",
+        scope.create_function(|_, (id, x, z): (String, f32, f32)| {
+            let state = state.borrow();
+            let entity = state
+                .0
+                .entities
+                .get(&id)
+                .filter(|e| matches!(e.kind, crate::EntityKind::Terrain { .. }))
+                .ok_or_else(|| fail(format!("no terrain `{id}`")))?;
+            Ok(crate::geometry::terrain_height(entity, [x, z]))
         })?,
     )?;
     terrain.set(

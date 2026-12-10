@@ -173,7 +173,8 @@ pub fn run_at(
         let dragged = start.distance(end) > 0.5;
         set.insert(second.id.clone(), at(if dragged { end } else { start }));
     }
-    run(workspace, &plugin, &tool, Some(&set))
+    let selection = crate::selection::chosen(view);
+    run(workspace, &plugin, &tool, Some(&set), &selection)
 }
 
 /// Run a tool with its defaults. Returns what to tell the person.
@@ -182,6 +183,8 @@ pub fn run(
     plugin: &str,
     tool: &str,
     set: Option<&serde_json::Map<String, serde_json::Value>>,
+    // What the person has selected, which the tool reads as `selection`.
+    selection: &[String],
 ) -> Result<String, String> {
     let shipped = mapper::generate::builtin_plugins()
         .iter()
@@ -220,10 +223,14 @@ pub fn run(
         seed: None,
         run: None,
         overwrite: false,
+        selection: selection.to_vec(),
     };
     let root = workspace.root().ok().map(PathBuf::from);
-    let commands = shaping::apply_in(&workspace.editor.project, root.as_deref(), &[op])?;
+    let shaped = shaping::apply_in(&workspace.editor.project, root.as_deref(), &[op])?;
     let description = format!("Ran {}", tool.name);
-    workspace.edit("You".into(), description.clone(), commands)?;
+    match shaped.world {
+        Some(world) => workspace.change_world("You".into(), world, shaped.commands)?,
+        None => workspace.edit("You".into(), description.clone(), shaped.commands)?,
+    }
     Ok(description)
 }

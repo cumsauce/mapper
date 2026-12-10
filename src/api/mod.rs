@@ -109,6 +109,7 @@ fn new_entity() -> (String, serde_json::Value) {
 /// Scripts, plugin tools, ops and reports.
 pub fn script() -> Sandbox {
     let mut items = crate::script::LUAU.to_vec();
+    items.extend_from_slice(crate::script::SENSES);
     items.extend_from_slice(crate::geom::GEO);
     items.extend_from_slice(crate::geom::curve::LUAU);
     items.extend_from_slice(crate::geom::grid::LUAU);
@@ -118,6 +119,7 @@ pub fn script() -> Sandbox {
     shapes.extend_from_slice(crate::geom::curve::SHAPES);
     shapes.extend_from_slice(crate::geom::grid::SHAPES);
     shapes.extend_from_slice(crate::geom::terrain::SHAPES);
+    shapes.extend_from_slice(crate::script::SHAPES);
     Sandbox {
         id: "script",
         title: "Scripts, tools, ops and reports",
@@ -132,6 +134,7 @@ pub fn script() -> Sandbox {
             new_entity(),
             schema::<crate::shaping::ShapeOp>("ShapeOp"),
             schema::<crate::Transform>("Transform"),
+            schema::<crate::World>("World"),
         ],
     }
 }

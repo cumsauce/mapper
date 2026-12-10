@@ -116,15 +116,48 @@ impl Server {
     ) -> Result<CallToolResult, ErrorData> {
         // The commands come from the current map, so that is their base, not
         // whatever was last inspected.
-        let (commands, heads) = {
+        let (shaped, heads) = {
             let mut session = self.session()?;
             session.authorize(args.doc).map_err(problem)?;
             let root = session.root().ok().map(PathBuf::from);
-            let commands =
+            let shaped =
                 mapper::shaping::apply_in(&session.editor.project, root.as_deref(), &args.ops)
                     .map_err(problem)?;
-            (commands, session.heads())
+            (shaped, session.heads())
         };
+        let commands = shaped.commands;
+        // A script set the world: it lands with the entity edits as one step.
+        if let Some(world) = shaped.world {
+            if args.suggest {
+                return Err(problem(
+                    "these ops change the world settings, which cannot be suggested".into(),
+                ));
+            }
+            let operation = args.operation_id.unwrap_or_else(Uuid::new_v4);
+            let base = args.base_heads.unwrap_or(heads);
+            let edit = RemoteEdit::World {
+                author: args.author,
+                world,
+                commands,
+            };
+            if let Some(guest) = self.attached() {
+                let receipt = guest
+                    .remote_edit_receipt(args.doc, base, operation, edit)
+                    .map_err(problem)?;
+                return Ok(CallToolResult::structured(json!({
+                    "revision": receipt.revision, "heads": receipt.heads,
+                    "operation_id": operation, "world": true,
+                })));
+            }
+            let mut session = self.session()?;
+            session
+                .execute_remote(&self.actor.to_string(), &operation.to_string(), base, edit)
+                .map_err(problem)?;
+            return Ok(CallToolResult::structured(json!({
+                "revision": session.editor.project.revision, "heads": session.heads(),
+                "operation_id": operation, "world": true,
+            })));
+        }
         let commands = commands
             .into_iter()
             .map(serde_json::to_value)

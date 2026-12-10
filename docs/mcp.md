@@ -66,6 +66,11 @@ with `ids`, `group`, `name`, `kind` or `area` (`min` and `max` as `[x, z]`).
 `list_assets` lists the glTF models beside the map with their size, bounds
 relative to the origin, and triangle count.
 
+`script` and `plugin` ops take `selection`, the IDs a tool should act on
+(scripts read it as `selection`). A script that changes the world settings
+makes `shape_map` apply them with its edits, like `set_world` (not as a
+suggestion).
+
 `shape_map`'s `{"op":"drop","ids":[...]}` stands entities on the terrain, brush
 or mesh patch under their origin, lowest point first. `on` limits what counts as
 ground (and may name linked models), and `offset` raises or sinks them.

@@ -61,6 +61,21 @@ def check(binary, root):
             ])
         tool("shape_map", doc=doc, author="Test agent", description="Group it",
              ops=[{"op": "group", "ids": ["hill"], "group": "land"}])
+        # A script senses the map, patches an entity and sets the world, all as one edit.
+        tool("shape_map", doc=doc, author="Test agent", description="Script senses", ops=[{
+            "op": "script", "selection": ["hill"], "source": """
+                local hit = map.space():raycast({40, 50, 40}, {0, -1, 0})
+                assert(hit and hit.entity_id == selection[1], "raycast")
+                assert(math.abs(hit.position[2] - 4) < 0.01, "hill top " .. hit.position[2])
+                map.patch("hill", {name = "Sensed hill"})
+                local w = map.world()
+                w.clear_color = {1, 0, 0}
+                map.set_world(w)
+            """,
+        }])
+        sensed = tool("inspect_map")["project"]
+        assert sensed["entities"]["hill"]["name"] == "Sensed hill", sensed["entities"]["hill"]["name"]
+        assert sensed["world"]["clear_color"] == [1, 0, 0], sensed["world"]
         tool("edit_map", doc=doc, base_heads=tool("inspect_map")["heads"], author="Test agent",
              description="Remove the hill", commands=[{"command": "delete", "id": "hill"}])
         before = tool("inspect_map")

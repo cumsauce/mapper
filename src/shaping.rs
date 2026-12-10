@@ -72,9 +72,23 @@ pub fn check_op(op: &ShapeOp) -> Result<(), String> {
     )
 }
 
+/// What shaping changed: entity edits, and the world settings if a script
+/// set them. Submit both as one edit (`Workspace::change_world`).
+#[derive(Debug, Default)]
+pub struct Shaped {
+    pub commands: Vec<Command>,
+    pub world: Option<crate::World>,
+}
+
 /// Runs the operations in order and returns the edits for what changed.
+/// Fails if a script changed the world settings, which only [`apply_in`]
+/// returns.
 pub fn apply(project: &Project, ops: &[ShapeOp]) -> Result<Vec<Command>, String> {
-    apply_in(project, None, ops)
+    let shaped = apply_in(project, None, ops)?;
+    match shaped.world {
+        Some(_) => Err("the ops changed the world settings; use apply_in".into()),
+        None => Ok(shaped.commands),
+    }
 }
 
 /// [`apply`] for a saved map, whose linked models under `root` can be measured.
@@ -82,16 +96,36 @@ pub fn apply_in(
     project: &Project,
     root: Option<&std::path::Path>,
     ops: &[ShapeOp],
-) -> Result<Vec<Command>, String> {
+) -> Result<Shaped, String> {
     let before = ROOT.with(|r| r.replace(root.map(std::path::Path::to_owned)));
     let result = crate::plugin::with_data(root, || apply_ops(project, root, ops));
     ROOT.with(|r| *r.borrow_mut() = before);
     result
 }
 
+/// The project folder of the map being shaped, if it is saved.
+pub(crate) fn root() -> Option<std::path::PathBuf> {
+    ROOT.with(|r| r.borrow().clone())
+}
+
+/// What the person had selected when the running tool or script was asked for.
+pub(crate) fn selection() -> Vec<String> {
+    SELECTION.with(|s| s.borrow().clone())
+}
+
+/// Runs `f` with `ids` as the selection.
+fn selecting<T>(ids: &[String], f: impl FnOnce() -> T) -> T {
+    let before = SELECTION.with(|s| s.replace(ids.to_vec()));
+    let result = f();
+    SELECTION.with(|s| *s.borrow_mut() = before);
+    result
+}
+
 thread_local! {
     /// The project folder of the map being shaped, where plugin ops are found.
     static ROOT: std::cell::RefCell<Option<std::path::PathBuf>> = Default::default();
+    /// The selection a tool or script runs with.
+    static SELECTION: std::cell::RefCell<Vec<String>> = Default::default();
     /// Plugin ops running inside one another.
     static DEPTH: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
@@ -142,7 +176,7 @@ fn apply_ops(
     project: &Project,
     root: Option<&std::path::Path>,
     ops: &[ShapeOp],
-) -> Result<Vec<Command>, String> {
+) -> Result<Shaped, String> {
     let mut work = project.clone();
     let mut touched = BTreeSet::new();
     for (index, op) in ops.iter().enumerate() {
@@ -155,9 +189,12 @@ fn apply_ops(
                 path,
                 args,
                 seed,
+                selection,
             } => script_source(root, source.as_deref(), path.as_deref()).and_then(|source| {
                 let none = Default::default();
-                crate::script::run(&mut work, &source, args, *seed, &none, None, &mut touched)
+                selecting(selection, || {
+                    crate::script::run(&mut work, &source, args, *seed, &none, None, &mut touched)
+                })
             }),
             ShapeOp::Plugin {
                 plugin,
@@ -166,19 +203,22 @@ fn apply_ops(
                 seed,
                 run,
                 overwrite,
-            } => plugin_run(
-                &mut work,
-                root,
-                crate::plugin::run::Request {
-                    plugin: plugin.as_deref(),
-                    tool: tool.as_deref(),
-                    args,
-                    seed: *seed,
-                    run: run.as_deref(),
-                    overwrite: *overwrite,
-                },
-                &mut touched,
-            ),
+                selection,
+            } => selecting(selection, || {
+                plugin_run(
+                    &mut work,
+                    root,
+                    crate::plugin::run::Request {
+                        plugin: plugin.as_deref(),
+                        tool: tool.as_deref(),
+                        args,
+                        seed: *seed,
+                        run: run.as_deref(),
+                        overwrite: *overwrite,
+                    },
+                    &mut touched,
+                )
+            }),
             ShapeOp::PluginRemove { run, overwrite } => {
                 crate::plugin::run::end(&mut work, run, false, *overwrite, &mut touched)
             }
@@ -189,7 +229,7 @@ fn apply_ops(
         }
         .map_err(|e| format!("op {index}: {e}"))?;
     }
-    Ok(touched
+    let commands = touched
         .iter()
         .filter_map(|id| match work.entities.get(id) {
             Some(entity) => (project.entities.get(id) != Some(entity)).then(|| Command::Put {
@@ -200,7 +240,11 @@ fn apply_ops(
                 .contains_key(id)
                 .then(|| Command::Delete { id: id.clone() }),
         })
-        .collect())
+        .collect();
+    Ok(Shaped {
+        commands,
+        world: (work.world != project.world).then_some(work.world),
+    })
 }
 
 /// One op asked for by a script.
@@ -210,13 +254,22 @@ pub(crate) fn nested(
     touched: &mut BTreeSet<String>,
 ) -> Result<(), String> {
     match op {
-        ShapeOp::Drop { .. }
-        | ShapeOp::Script { .. }
+        ShapeOp::Drop { ids, on, offset } => drop_onto(
+            project,
+            root().as_deref(),
+            ids,
+            on.as_deref(),
+            *offset,
+            touched,
+        ),
+        ShapeOp::Script { .. }
         | ShapeOp::Plugin { .. }
         | ShapeOp::PluginRemove { .. }
-        | ShapeOp::PluginDetach { .. } => {
-            Err("scripts cannot run `drop`, `script` or `plugin`".into())
-        }
+        | ShapeOp::PluginDetach { .. } => Err(
+            "scripts cannot run `script` or `plugin`, `plugin_remove` or `plugin_detach`: \
+             call a plugin op by name, or `require` the code"
+                .into(),
+        ),
         _ => run(project, op, touched),
     }
 }

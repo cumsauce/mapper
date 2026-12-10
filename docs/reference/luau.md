@@ -19,7 +19,19 @@ Definitions for editors: [`types/script.d.luau`](../../types/script.d.luau).
 | `map.list` | `(kind: string?) -> {Entity}` | All entities, or those of one kind such as `"road"`. |
 | `map.put` | `(entity: NewEntity) -> ()` | Add or replace. `id` and `kind` are required; `name`, `revision` and transform fields may be left out. |
 | `map.delete` | `(id: string) -> boolean` | Remove an entity; whether it existed. |
-| `map.shape` | `(op: ShapeOp) -> ()` | Run one shaping op (not `drop` or `script`). |
+| `map.shape` | `(op: ShapeOp) -> ()` | Run one shaping op or plugin op, such as `drop` or `road` (not `script` or a `plugin` tool run). |
+| `map.find` | `(filter: Filter) -> {Entity}` | The entities matching every field given: `ids`, `kind`, `group`, `name` (part of ID or name) and plan `area`. |
+| `map.patch` | `(id: string, set: {[string]: any}) -> Entity` | Change part of an entity and return it: objects merge, arrays and values replace, nil fields are kept. |
+| `map.unset` | `(id: string, fields: {string}) -> Entity` | Clear optional fields, such as `group`, given as dotted paths; returns the entity. |
+| `map.world` | `() -> World` | The world settings: clear color and atmosphere. |
+| `map.set_world` | `(world: World) -> ()` | Replace the world settings; a changed sun path aims the Sun light when the edit lands. |
+| `map.space` | `(spec: SpaceSpec?) -> Space` | A snapshot of the map's evaluated surfaces (brushes after cuts, meshes, terrain, generated geometry, linked models and colliders) to measure many times. |
+| `map.measure` | `(a: string, b: string, clearance: number?, solid: boolean?) -> Measure` | Closest points of two entities and the gap between them; `solid` adds shared volume for closed solids. |
+| `map.section` | `(axis: "x" \| "y" \| "z", at: number, ids: {string}?, offset: number?) -> Section` | Where an axis-aligned plane cuts the map's surfaces and colliders, as segments per entity: 4096 at a time from `offset`. |
+| `map.route` | `(spec: Route) -> RouteCheck` | Whether a body can walk from one point to another over the map's collision geometry. |
+| `map.spawns` | `(marker: string?, standing: number?, drop: number?) -> SpawnReport` | Floor and headroom at visible `spawn` markers, or one marker. |
+| `map.assets` | `(query: string?) -> {Asset}` | The glTF models in the map's project folder, with their size relative to their origin. |
+| `map.materials` | `(query: string?) -> {Material}` | The tiling materials the map can use, as `material` values with their tile size. |
 
 ### `plugin`
 
@@ -41,12 +53,24 @@ Definitions for editors: [`types/script.d.luau`](../../types/script.d.luau).
 | `require` | `(name: string) -> any` | A module from the plugin's `lib` folder, loaded once. |
 | `args` | `{[string]: any}` | The op's or tool's arguments, checked. |
 | `run` | `string?` | In a plugin tool, the name of the run; otherwise nil. |
+| `selection` | `{string}` | The IDs selected when the tool or script was run; empty when nothing was. |
+
+### `Space`
+
+| Name | Type | |
+| --- | --- | --- |
+| `Space:bounds` | `(self: Space) -> Bounds?` | The box around every surface in the snapshot, or nil if it is empty. |
+| `Space:raycast` | `(self: Space, origin: Vec3, direction: Vec3, max: number?) -> Hit?` | The first surface along a ray, within `max` meters. |
+| `Space:closest` | `(self: Space, point: Vec3, max: number?) -> Hit?` | The surface point nearest a point, within `max` meters. |
+| `Space:ground` | `(self: Space, x: number, z: number) -> Hit?` | The highest surface over a plan point. |
+| `Space:unavailable` | `(self: Space) -> {Unavailable}` | What could not be evaluated, such as a linked model of an unsaved map; queries do not see it. |
 
 ### `geo`
 
 | Name | Type | |
 | --- | --- | --- |
 | `geo.transform` | `(p: Vec3, t: Transform) -> Vec3` | A point moved by a transform. |
+| `geo.untransform` | `(p: Vec3, t: Transform) -> Vec3` | The local point a transform moves to `p`: world to local. |
 | `geo.area` | `(ring: Ring) -> number` | The plan area of a ring, in square meters. |
 | `geo.inside` | `(p: Vec2, ring: Ring) -> boolean` | Whether a plan point is inside a ring. |
 | `geo.length` | `(a: Vec2, b: Vec2) -> number` | The plan distance between two points. |
@@ -78,6 +102,7 @@ Definitions for editors: [`types/script.d.luau`](../../types/script.d.luau).
 | Name | Type | |
 | --- | --- | --- |
 | `terrain.ground` | `(x: number, z: number) -> number?` | The terrain height under a plan point, or nil. |
+| `terrain.height` | `(terrain: string, x: number, z: number) -> number?` | One terrain's height under a plan point, or nil off it. |
 | `terrain.route` | `(terrain: string, from: Vec2, to: Vec2, max_grade: number, water: number?, favored: {Vec2}?) -> {Vec3}` | A gentle way over a terrain; ground near `favored` points is cheaper. |
 | `terrain.level` | `(terrain: string, spec: Level) -> ()` | Level a terrain under capsules, tunnelling under deep corridors. |
 | `terrain.carve` | `(terrain: string, points: {Vec3}, width: number, depth: number) -> ()` | Cut a channel along points whose heights are the surface. |
@@ -97,10 +122,23 @@ Definitions for editors: [`types/script.d.luau`](../../types/script.d.luau).
 | `GridSpec` | `{ width: number, depth: number, cell: number, edge: number, clear: number, margin: number, segments: {{Vec2}}?, boxes: {{number}}?, starts: {Vec2}?, targets: {Vec2}?, bounds: boolean? }` | A plan of `width` by `depth` meters in cells; walls as `segments`, blocks as `boxes` `[x0, z0, x1, z1]`. |
 | `Capsule` | `{ a: Vec3, b: Vec3, half: number }` | A piece of levelled ground: end points and half width. |
 | `Level` | `{ margin: number, pieces: {Capsule}, corridors: {{Capsule}}?, clear: number?, tunnel: number?, bore: number? }` | How to level: ease back over `margin` m; corridors tunnel where deeper than `tunnel` m, with `bore` m of headroom. |
+| `Filter` | `{ ids: {string}?, kind: string?, group: string?, name: string?, area: { min: Vec2, max: Vec2 }? }` | Which entities to list; every field given must match. |
+| `SpaceSpec` | `{ ids: {string}?, without: {string}?, scope: ("visual" \| "collision" \| "all")? }` | What a snapshot holds: only `ids`, or everything but `without`; visual surfaces (the default), colliders or both. |
+| `Bounds` | `{ min: Vec3, max: Vec3 }` | An axis-aligned box in world meters. |
+| `Hit` | `{ entity_id: string, position: Vec3, distance_m: number, normal: Vec3, source: string }` | A surface point: whose it is, where, how far from the query and which way it faces. |
+| `Unavailable` | `{ entity_id: string, reason: string, detail: string? }` | An entity a query could not evaluate, and why. |
+| `Measure` | `{ measurement: { distance_m: number, point_a: Vec3, point_b: Vec3, meets_clearance: boolean? }?, solid: any?, unavailable: {Unavailable} }` | The gap between two entities, with the closest point on each. |
+| `Section` | `{ sections: {{ entity_id: string, source: string, segments: {{{number}}} }}, unavailable: {Unavailable}, total_segments: number, next_offset: number? }` | Segments in the plane's own two coordinates (`z, y` across X, `x, z` across Y, `x, y` across Z). |
+| `Route` | `{ from: Vec3, to: Vec3, via: {Vec3}?, radius: number?, height: number?, step: number?, max_slope: number?, cell: number? }` | A walk to check and the body making it: radius 0.3, height 1.8, step 0.3 m and 45 degrees unless given. |
+| `RouteCheck` | `{ reachable: boolean?, computed_reachable: boolean, message: string, cell_m: number, unavailable: {Unavailable} }` | Whether the walk is possible; `reachable` is nil when something could not be evaluated. |
+| `SpawnReport` | `{ checks: {{ marker_id: string, passed: boolean?, supported: boolean, below: Hit?, obstruction: Hit?, inside_colliders: {string} }}, unsupported_colliders: {string} }` | Each spawn marker's floor, headroom and enclosing colliders. |
+| `Asset` | `{ asset: string, size: Vec3?, min: Vec3?, max: Vec3?, triangles: number, error: string? }` | A model as a linked_prop `asset` path; a prop resting on height h goes at y = h - min[2]. |
+| `Material` | `{ material: string, tile_m: number, description: string, tags: {string} }` | A tiling material and the meters one repeat covers. |
 | `Entity` | from the JSON schema |  See `describe_op`. |
 | `NewEntity` | from the JSON schema | An entity to write: `name`, `revision` and transform fields may be left out. See `describe_op`. |
 | `ShapeOp` | from the JSON schema |  See `describe_op`. |
 | `Transform` | from the JSON schema |  See `describe_op`. |
+| `World` | from the JSON schema | Map-wide settings. Colors are sRGB in 0..=1. See `describe_op`. |
 
 ## Generators
 
@@ -133,6 +171,7 @@ Definitions for editors: [`types/generator.d.luau`](../../types/generator.d.luau
 | `geo.triangulate` | `(ring: Ring) -> {{number}}` | Triangles filling a ring, as one-based corner indices. |
 | `geo.seed` | `(name: string) -> number` | A repeatable seed from a name. |
 | `geo.transform` | `(p: Vec3, t: Transform) -> Vec3` | A point moved by a transform. |
+| `geo.untransform` | `(p: Vec3, t: Transform) -> Vec3` | The local point a transform moves to `p`: world to local. |
 | `geo.area` | `(ring: Ring) -> number` | The plan area of a ring, in square meters. |
 | `geo.inside` | `(p: Vec2, ring: Ring) -> boolean` | Whether a plan point is inside a ring. |
 | `geo.length` | `(a: Vec2, b: Vec2) -> number` | The plan distance between two points. |

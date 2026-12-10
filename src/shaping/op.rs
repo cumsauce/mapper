@@ -169,6 +169,10 @@ pub enum ShapeOp {
         /// Replace objects of this run that were changed or deleted by hand.
         #[serde(default)]
         overwrite: bool,
+        /// The IDs the person has selected, which the tool reads as
+        /// `selection`.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        selection: Vec<String>,
     },
     /// Delete what a plugin run made, and the run.
     PluginRemove {
@@ -180,10 +184,10 @@ pub enum ShapeOp {
     PluginDetach {
         run: String,
     },
-    /// Run a Luau script once; what it makes are ordinary entities. In it,
-    /// `map.get(id)`, `map.list(type?)`, `map.put(entity)`, `map.delete(id)`,
-    /// `map.shape(op)` (any shaping op but this one and `drop`),
-    /// `roads.blocks()`, `args` and a seeded `math.random`. No files or network.
+    /// Run a Luau script once; what it makes are ordinary entities. It reads
+    /// and changes the map through `map` (`describe_op topic:luau` lists every
+    /// function), gets `args`, `selection` and a seeded `math.random`. No
+    /// files or network.
     Script {
         /// The script itself, or give `path`.
         #[serde(default)]
@@ -195,6 +199,10 @@ pub enum ShapeOp {
         args: serde_json::Value,
         #[serde(default)]
         seed: u64,
+        /// The IDs the person has selected, which the script reads as
+        /// `selection`.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        selection: Vec<String>,
     },
     /// Place a live copy of a group standing at a point.
     PrefabPlace {

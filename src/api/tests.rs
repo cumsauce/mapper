@@ -86,9 +86,22 @@ fn same(what: &str, declared: BTreeSet<String>, found: BTreeSet<String>) {
 #[test]
 fn script_globals_are_all_declared() {
     let mut project = Project::new("t");
+    let methods: Vec<String> = script()
+        .items
+        .iter()
+        .filter_map(|i| i.name.strip_prefix("Space:"))
+        .map(|m| format!("{m:?}"))
+        .collect();
+    let extra = format!(
+        r#"
+local s = map.space()
+for _, m in {{ {} }} do if s[m] ~= nil then table.insert(found, "Space:" .. m) end end
+"#,
+        methods.join(", ")
+    );
     let error = crate::script::run(
         &mut project,
-        &walker(""),
+        &walker(&extra),
         &serde_json::json!({}),
         0,
         &Default::default(),

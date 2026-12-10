@@ -184,7 +184,9 @@ plain error with `error(text, 0)`. The built-in `city` plugin's ops (`road`,
 
 `run` is the name of the run being made. Build the IDs and group of what you
 make from it, so that two runs never collide. What the run made before is
-already cleared when the script starts.
+already cleared when the script starts. `selection` lists the IDs the person
+had selected when they ran the tool (over MCP, the op's `selection` field),
+so an Inspector tool can act on what it was run from.
 
 The script API and limits are in [the scripting guide](scripting.md). `require`
 reaches only the plugin's own `lib` folder.

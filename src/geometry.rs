@@ -367,40 +367,81 @@ pub fn ground(project: &Project, p: [f32; 2]) -> Option<f32> {
     project
         .entities
         .values()
-        .filter_map(|e| {
-            let EntityKind::Terrain {
-                width,
-                depth,
-                spacing,
-                heights,
-                ..
-            } = &e.kind
-            else {
-                return None;
-            };
-            let t = &e.transform;
-            if e.hidden || t.rotation != [0.; 3] {
-                return None;
-            }
-            let x = (p[0] - t.translation[0]) / (spacing * t.scale[0]);
-            let z = (p[1] - t.translation[2]) / (spacing * t.scale[2]);
-            let (w, d) = (*width as usize, *depth as usize);
-            if x < 0. || z < 0. || x > (w - 1) as f32 || z > (d - 1) as f32 {
-                return None;
-            }
-            let (i, k) = ((x as usize).min(w - 2), (z as usize).min(d - 2));
-            let (fx, fz) = (x - i as f32, z - k as f32);
-            let h = |i: usize, k: usize| heights.get(k * w + i).copied().unwrap_or(0.);
-            let near = h(i, k) + (h(i + 1, k) - h(i, k)) * fx;
-            let far = h(i, k + 1) + (h(i + 1, k + 1) - h(i, k + 1)) * fx;
-            Some(t.translation[1] + (near + (far - near) * fz) * t.scale[1])
-        })
+        .filter_map(|e| terrain_height(e, p))
         .reduce(f32::max)
+}
+
+/// One terrain's height under a point, if it is a visible, unrotated
+/// terrain that reaches there.
+pub fn terrain_height(e: &crate::Entity, p: [f32; 2]) -> Option<f32> {
+    let EntityKind::Terrain {
+        width,
+        depth,
+        spacing,
+        heights,
+        ..
+    } = &e.kind
+    else {
+        return None;
+    };
+    let t = &e.transform;
+    if e.hidden || t.rotation != [0.; 3] {
+        return None;
+    }
+    let x = (p[0] - t.translation[0]) / (spacing * t.scale[0]);
+    let z = (p[1] - t.translation[2]) / (spacing * t.scale[2]);
+    let (w, d) = (*width as usize, *depth as usize);
+    if w < 2 || d < 2 || x < 0. || z < 0. || x > (w - 1) as f32 || z > (d - 1) as f32 {
+        return None;
+    }
+    let (i, k) = ((x as usize).min(w - 2), (z as usize).min(d - 2));
+    let (fx, fz) = (x - i as f32, z - k as f32);
+    let h = |i: usize, k: usize| heights.get(k * w + i).copied().unwrap_or(0.);
+    let near = h(i, k) + (h(i + 1, k) - h(i, k)) * fx;
+    let far = h(i, k + 1) + (h(i + 1, k + 1) - h(i, k + 1)) * fx;
+    Some(t.translation[1] + (near + (far - near) * fz) * t.scale[1])
+}
+
+/// The local point that [`transformed`] moves to `p`.
+pub(crate) fn untransformed(p: [f32; 3], t: &Transform) -> [f32; 3] {
+    let [x, y, z] = [
+        p[0] - t.translation[0],
+        p[1] - t.translation[1],
+        p[2] - t.translation[2],
+    ];
+    let (sx, cx) = t.rotation[0].sin_cos();
+    let (sy, cy) = t.rotation[1].sin_cos();
+    let (sz, cz) = t.rotation[2].sin_cos();
+    // Undo X, then Y, then Z: the transpose of R = Rx * Ry * Rz.
+    let (y1, z1) = (cx * y + sx * z, -sx * y + cx * z);
+    let x1 = x;
+    let (x2, z2) = (cy * x1 - sy * z1, sy * x1 + cy * z1);
+    let y2 = y1;
+    let (x3, y3) = (cz * x2 + sz * y2, -sz * x2 + cz * y2);
+    let unscale = |v: f32, s: f32| if s == 0. { 0. } else { v / s };
+    [
+        unscale(x3, t.scale[0]),
+        unscale(y3, t.scale[1]),
+        unscale(z2, t.scale[2]),
+    ]
 }
 
 #[cfg(test)]
 mod tests {
     use crate::BrushOperation;
+    #[test]
+    fn untransformed_undoes_transformed() {
+        let t = crate::Transform {
+            translation: [3., -1., 7.],
+            rotation: [0.4, -1.1, 2.3],
+            scale: [2., 0.5, 1.5],
+        };
+        let p = [0.3, 1.7, -2.2];
+        let back = super::untransformed(super::transformed(p, &t), &t);
+        for k in 0..3 {
+            assert!((back[k] - p[k]).abs() < 1e-4, "{back:?} vs {p:?}");
+        }
+    }
     fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
         a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
     }

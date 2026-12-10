@@ -21,6 +21,66 @@ export type GridSpec = { width: number, depth: number, cell: number, edge: numbe
 export type Capsule = { a: Vec3, b: Vec3, half: number }
 --- How to level: ease back over `margin` m; corridors tunnel where deeper than `tunnel` m, with `bore` m of headroom.
 export type Level = { margin: number, pieces: {Capsule}, corridors: {{Capsule}}?, clear: number?, tunnel: number?, bore: number? }
+--- Which entities to list; every field given must match.
+export type Filter = { ids: {string}?, kind: string?, group: string?, name: string?, area: { min: Vec2, max: Vec2 }? }
+--- What a snapshot holds: only `ids`, or everything but `without`; visual surfaces (the default), colliders or both.
+export type SpaceSpec = { ids: {string}?, without: {string}?, scope: ("visual" | "collision" | "all")? }
+--- An axis-aligned box in world meters.
+export type Bounds = { min: Vec3, max: Vec3 }
+--- A surface point: whose it is, where, how far from the query and which way it faces.
+export type Hit = { entity_id: string, position: Vec3, distance_m: number, normal: Vec3, source: string }
+--- An entity a query could not evaluate, and why.
+export type Unavailable = { entity_id: string, reason: string, detail: string? }
+--- The gap between two entities, with the closest point on each.
+export type Measure = { measurement: { distance_m: number, point_a: Vec3, point_b: Vec3, meets_clearance: boolean? }?, solid: any?, unavailable: {Unavailable} }
+--- Segments in the plane's own two coordinates (`z, y` across X, `x, z` across Y, `x, y` across Z).
+export type Section = { sections: {{ entity_id: string, source: string, segments: {{{number}}} }}, unavailable: {Unavailable}, total_segments: number, next_offset: number? }
+--- A walk to check and the body making it: radius 0.3, height 1.8, step 0.3 m and 45 degrees unless given.
+export type Route = { from: Vec3, to: Vec3, via: {Vec3}?, radius: number?, height: number?, step: number?, max_slope: number?, cell: number? }
+--- Whether the walk is possible; `reachable` is nil when something could not be evaluated.
+export type RouteCheck = { reachable: boolean?, computed_reachable: boolean, message: string, cell_m: number, unavailable: {Unavailable} }
+--- Each spawn marker's floor, headroom and enclosing colliders.
+export type SpawnReport = { checks: {{ marker_id: string, passed: boolean?, supported: boolean, below: Hit?, obstruction: Hit?, inside_colliders: {string} }}, unsupported_colliders: {string} }
+--- A model as a linked_prop `asset` path; a prop resting on height h goes at y = h - min[2].
+export type Asset = { asset: string, size: Vec3?, min: Vec3?, max: Vec3?, triangles: number, error: string? }
+--- A tiling material and the meters one repeat covers.
+export type Material = { material: string, tile_m: number, description: string, tags: {string} }
+--- Air that works for any body. Thickness is optical depth straight up.
+export type Air = {
+	--- Light an upper layer absorbs, as ozone does.
+	absorber_color: {number},
+	absorber_thickness: number,
+	--- Share of the light dust and haze scatter rather than absorb.
+	dust_color: {number},
+	--- Dust's forward scattering, -1 to 1.
+	dust_forward: number,
+	dust_scale_height_km: number,
+	dust_thickness: number,
+	--- Light the gas scatters, strongest channel at full.
+	gas_color: {number},
+	gas_scale_height_km: number,
+	gas_thickness: number,
+}
+--- Bevy's atmosphere. The sun is a directional light in the map.
+export type Atmosphere = {
+	--- What the air is made of. Absent: the planet preset's own.
+	air: Air?,
+	ground_albedo: {number}?,
+	--- Distance over which aerial haze is computed.
+	haze_km: number?,
+	--- Height of the air above the planet surface.
+	height_km: number?,
+	--- Which planet's air scatters the light.
+	planet: Planet?,
+	--- Planet radius.
+	radius_km: number?,
+	rendering: SkyRendering?,
+	--- Brightness of the light the sky casts on the map.
+	sky_light: number?,
+	sky_samples: number?,
+	--- Where the sun stands. Setting it aims the map's sun light.
+	sun: SunPath?,
+}
 export type Axis = "x" | "y" | "z"
 export type BrushOperation = "add" | "subtract"
 export type BrushShape = {
@@ -187,6 +247,7 @@ export type NewTransform = {
 	scale: {number}?,
 	translation: {number}?,
 }
+export type Planet = "earth" | "hazy_earth" | "mars" | "venus" | "titan" | "custom"
 export type Sculpt = "raise" | "lower" | "smooth" | "flatten"
 export type ShapeOp = {
 	center: {number},
@@ -290,6 +351,9 @@ export type ShapeOp = {
 	plugin: string?,
 	run: string?,
 	seed: number?,
+	--- The IDs the person has selected, which the tool reads as
+	--- `selection`.
+	selection: {string}?,
 	tool: string?,
 } | {
 	op: "plugin_remove",
@@ -304,6 +368,9 @@ export type ShapeOp = {
 	--- A script file inside the map's project folder.
 	path: string?,
 	seed: number?,
+	--- The IDs the person has selected, which the script reads as
+	--- `selection`.
+	selection: {string}?,
 	--- The script itself, or give `path`.
 	source: string?,
 } | {
@@ -321,6 +388,23 @@ export type ShapeOp = {
 	on: {string}?,
 	op: "drop",
 }
+export type SkyRendering = "lookup" | "raymarched"
+--- The sun's place in the sky, in angles so any body reads the same. North
+--- is -Z and east is +X until `north_deg` turns them.
+export type SunPath = {
+	--- 0 to 180; past 90 the body spins backwards.
+	axial_tilt_deg: number?,
+	illuminance_lx: number?,
+	latitude_deg: number?,
+	--- Turns north clockwise as seen from above.
+	north_deg: number?,
+	--- Position in the orbit from the spring equinox, 0 to 360.
+	orbit_deg: number?,
+	--- The body's turn from local noon, -180 to 180.
+	rotation_deg: number?,
+	--- Apparent diameter of the sun.
+	size_deg: number?,
+}
 export type TerrainLayer = {
 	--- "#RRGGBB" or "mat:name".
 	material: string,
@@ -331,6 +415,13 @@ export type Transform = {
 	rotation: {number},
 	scale: {number},
 	translation: {number},
+}
+--- Map-wide settings. Colors are sRGB in 0..=1.
+export type World = {
+	--- Absent until one is added.
+	atmosphere: Atmosphere?,
+	--- Viewport and game background.
+	clear_color: {number}?,
 }
 
 declare map: {
@@ -344,8 +435,32 @@ declare map: {
 	put: (entity: NewEntity) -> (),
 	--- Remove an entity; whether it existed.
 	delete: (id: string) -> boolean,
-	--- Run one shaping op (not `drop` or `script`).
+	--- Run one shaping op or plugin op, such as `drop` or `road` (not `script` or a `plugin` tool run).
 	shape: (op: ShapeOp) -> (),
+	--- The entities matching every field given: `ids`, `kind`, `group`, `name` (part of ID or name) and plan `area`.
+	find: (filter: Filter) -> {Entity},
+	--- Change part of an entity and return it: objects merge, arrays and values replace, nil fields are kept.
+	patch: (id: string, set: {[string]: any}) -> Entity,
+	--- Clear optional fields, such as `group`, given as dotted paths; returns the entity.
+	unset: (id: string, fields: {string}) -> Entity,
+	--- The world settings: clear color and atmosphere.
+	world: () -> World,
+	--- Replace the world settings; a changed sun path aims the Sun light when the edit lands.
+	set_world: (world: World) -> (),
+	--- A snapshot of the map's evaluated surfaces (brushes after cuts, meshes, terrain, generated geometry, linked models and colliders) to measure many times.
+	space: (spec: SpaceSpec?) -> Space,
+	--- Closest points of two entities and the gap between them; `solid` adds shared volume for closed solids.
+	measure: (a: string, b: string, clearance: number?, solid: boolean?) -> Measure,
+	--- Where an axis-aligned plane cuts the map's surfaces and colliders, as segments per entity: 4096 at a time from `offset`.
+	section: (axis: "x" | "y" | "z", at: number, ids: {string}?, offset: number?) -> Section,
+	--- Whether a body can walk from one point to another over the map's collision geometry.
+	route: (spec: Route) -> RouteCheck,
+	--- Floor and headroom at visible `spawn` markers, or one marker.
+	spawns: (marker: string?, standing: number?, drop: number?) -> SpawnReport,
+	--- The glTF models in the map's project folder, with their size relative to their origin.
+	assets: (query: string?) -> {Asset},
+	--- The tiling materials the map can use, as `material` values with their tile size.
+	materials: (query: string?) -> {Material},
 }
 declare plugin: {
 	--- The merged object of the plugins' JSON data file `name` (such as `roads.json`), or empty.
@@ -363,9 +478,25 @@ declare require: (name: string) -> any
 declare args: {[string]: any}
 --- In a plugin tool, the name of the run; otherwise nil.
 declare run: string?
+--- The IDs selected when the tool or script was run; empty when nothing was.
+declare selection: {string}
+export type Space = {
+	--- The box around every surface in the snapshot, or nil if it is empty.
+	bounds: (self: Space) -> Bounds?,
+	--- The first surface along a ray, within `max` meters.
+	raycast: (self: Space, origin: Vec3, direction: Vec3, max: number?) -> Hit?,
+	--- The surface point nearest a point, within `max` meters.
+	closest: (self: Space, point: Vec3, max: number?) -> Hit?,
+	--- The highest surface over a plan point.
+	ground: (self: Space, x: number, z: number) -> Hit?,
+	--- What could not be evaluated, such as a linked model of an unsaved map; queries do not see it.
+	unavailable: (self: Space) -> {Unavailable},
+}
 declare geo: {
 	--- A point moved by a transform.
 	transform: (p: Vec3, t: Transform) -> Vec3,
+	--- The local point a transform moves to `p`: world to local.
+	untransform: (p: Vec3, t: Transform) -> Vec3,
 	--- The plan area of a ring, in square meters.
 	area: (ring: Ring) -> number,
 	--- Whether a plan point is inside a ring.
@@ -404,6 +535,8 @@ declare grid: {
 declare terrain: {
 	--- The terrain height under a plan point, or nil.
 	ground: (x: number, z: number) -> number?,
+	--- One terrain's height under a plan point, or nil off it.
+	height: (terrain: string, x: number, z: number) -> number?,
 	--- A gentle way over a terrain; ground near `favored` points is cheaper.
 	route: (terrain: string, from: Vec2, to: Vec2, max_grade: number, water: number?, favored: {Vec2}?) -> {Vec3},
 	--- Level a terrain under capsules, tunnelling under deep corridors.

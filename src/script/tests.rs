@@ -1,0 +1,94 @@
+//! The map functions scripts get beyond reading and writing entities.
+use crate::{BrushOperation, Entity, EntityKind, Project, shaping};
+
+fn brush(id: &str, size: [f32; 3], at: [f32; 3]) -> Entity {
+    let mut entity = Entity::new(
+        id,
+        id,
+        EntityKind::Brush {
+            operation: BrushOperation::Add,
+            size,
+            material: None,
+            targets: vec![],
+            mapping: Default::default(),
+            faces: Default::default(),
+            shape: Default::default(),
+        },
+    );
+    entity.transform.translation = at;
+    entity
+}
+
+const SCRIPT: &str = r#"
+local function near(a, b) return math.abs(a - b) < 1e-3 end
+assert(#selection == 1 and selection[1] == "box", "selection")
+
+local s = map.space()
+assert(s:bounds().max[2] > 5, "bounds")
+local hit = s:raycast({0, 10, 0}, {0, -1, 0})
+assert(hit.entity_id == "floor" and near(hit.position[2], 1) and near(hit.normal[2], 1), "raycast")
+assert(s:raycast({0, 10, 0}, {0, -1, 0}, 2) == nil, "raycast max")
+assert(s:ground(2, 2).entity_id == "box", "ground")
+assert(map.space({without = {"box"}}):ground(2, 2).entity_id == "floor", "without")
+assert(s:closest({0, 3, 0}).entity_id == "floor", "closest")
+assert(#s:unavailable() == 0, "unavailable")
+
+map.shape({op = "drop", ids = {"box"}})
+assert(near(map.get("box").transform.translation[2], 1.5), "drop")
+assert(map.measure("floor", "box").measurement.distance_m < 1e-3, "measure")
+assert(map.section("y", 0.5).total_segments > 0, "section")
+assert(map.route({from = {-3, 1, -3}, to = {3, 1, -3}}).computed_reachable, "route")
+assert(#map.spawns().checks == 0, "spawns")
+assert(not pcall(map.assets), "assets need a saved map")
+
+local e = map.patch("box", {group = "props", transform = {translation = {3, 1.5, 3}}})
+assert(e.group == "props" and e.transform.scale[1] == 1, "patch")
+assert(not pcall(map.patch, "box", {revision = 4}), "patch refuses")
+assert(#map.find({group = "props"}) == 1, "find group")
+assert(#map.find({kind = "brush", area = {min = {2.5, 2.5}, max = {4, 4}}}) == 1, "find area")
+assert(#map.find({name = "FLO"}) == 1, "find name")
+map.unset("box", {"group"})
+assert(map.get("box").group == nil, "unset")
+
+local w = map.world()
+w.clear_color = {1, 0, 0}
+map.set_world(w)
+assert(map.world().clear_color[1] == 1, "world")
+
+local t = {translation = {1, 1, 1}, rotation = {0.3, 1, -0.2}, scale = {2, 2, 2}}
+local p = geo.untransform(geo.transform({1, 2, 3}, t), t)
+assert(near(p[1], 1) and near(p[2], 2) and near(p[3], 3), "untransform")
+
+map.shape({op = "terrain_create", id = "hill", center = {0, 0, 40}, size = {4, 4}, spacing = 1})
+assert(near(terrain.height("hill", 0, 40), 0), "terrain.height")
+assert(terrain.height("hill", 0, 0) == nil, "off the terrain")
+"#;
+
+#[test]
+fn scripts_sense_patch_find_and_set_the_world() {
+    let mut project = Project::new("t");
+    for entity in [
+        brush("floor", [10., 1., 10.], [0., 0.5, 0.]),
+        brush("box", [1., 1., 1.], [2., 5., 2.]),
+    ] {
+        project.entities.insert(entity.id.clone(), entity);
+    }
+    let ops: Vec<shaping::ShapeOp> = serde_json::from_value(serde_json::json!([
+        {"op": "script", "source": SCRIPT, "selection": ["box"]}
+    ]))
+    .unwrap();
+    let shaped = shaping::apply_in(&project, None, &ops).unwrap();
+    assert_eq!(shaped.world.map(|w| w.clear_color), Some([1., 0., 0.]));
+    let moved = shaped
+        .commands
+        .iter()
+        .find_map(|c| match c {
+            crate::Command::Put { entity } if entity.id == "box" => Some(entity),
+            _ => None,
+        })
+        .expect("the box moved");
+    assert_eq!(moved.transform.translation, [3., 1.5, 3.]);
+    assert_eq!(moved.group, None);
+    // `apply` has no way to return the world, so it refuses.
+    assert!(shaping::apply(&project, &ops).is_err());
+}

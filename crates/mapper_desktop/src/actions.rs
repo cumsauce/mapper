@@ -112,8 +112,9 @@ pub(super) fn run_action(
     match action {
         Action::Settings(_) => {}
         Action::Plugin(plugin, tool) => {
+            let selection = crate::selection::chosen(view);
             let set = view.plugin_args.get(&(plugin.clone(), tool.clone()));
-            view.status = plugins::run(&mut workspace, plugin, tool, set)?;
+            view.status = plugins::run(&mut workspace, plugin, tool, set, &selection)?;
         }
         Action::PluginBind(id, path, value) => {
             view.status = match plugins::bind(&mut workspace, id, path, value.clone()) {

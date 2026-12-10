@@ -175,6 +175,7 @@ pub fn act(
                 seed: None,
                 run: Some(run.clone()),
                 overwrite: *overwrite,
+                selection: Vec::new(),
             };
             (op, "Updated", Refused::Update)
         }
@@ -194,9 +195,12 @@ pub fn act(
     };
     let root = workspace.root().ok().map(PathBuf::from);
     let result = shaping::apply_in(&workspace.editor.project, root.as_deref(), &[shape]).and_then(
-        |commands| {
+        |shaped| {
             let description = format!("{what} {run}");
-            workspace.edit("You".into(), description.clone(), commands)?;
+            match shaped.world {
+                Some(world) => workspace.change_world("You".into(), world, shaped.commands)?,
+                None => workspace.edit("You".into(), description.clone(), shaped.commands)?,
+            }
             Ok(description)
         },
     );

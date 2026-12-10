@@ -225,6 +225,8 @@ declare geo: {
 	seed: (name: string) -> number,
 	--- A point moved by a transform.
 	transform: (p: Vec3, t: Transform) -> Vec3,
+	--- The local point a transform moves to `p`: world to local.
+	untransform: (p: Vec3, t: Transform) -> Vec3,
 	--- The plan area of a ring, in square meters.
 	area: (ring: Ring) -> number,
 	--- Whether a plan point is inside a ring.

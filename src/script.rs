@@ -11,6 +11,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod senses;
+pub(crate) use senses::{LUAU as SENSES, SHAPES};
+
 const TIME: Duration = Duration::from_secs(20);
 const MEMORY: usize = 256 << 20;
 
@@ -73,7 +76,7 @@ pub(crate) const LUAU: &[crate::api::Luau] = &[
     crate::api::luau(
         "map.shape",
         "(op: ShapeOp) -> ()",
-        "Run one shaping op (not `drop` or `script`).",
+        "Run one shaping op or plugin op, such as `drop` or `road` (not `script` or a `plugin` tool run).",
     ),
     crate::api::luau(
         "plugin.data",
@@ -242,6 +245,7 @@ fn execute(
             Ok(VmState::Continue)
         }
     });
+    let root = crate::shaping::root();
     let state: State = RefCell::new((project, touched));
     lua.scope(|scope| {
         let map = lua.create_table()?;
@@ -335,6 +339,7 @@ fn execute(
         lua.globals().set("geo", geo)?;
         crate::geom::install(&lua)?;
         crate::geom::terrain::install(&lua, scope, &state)?;
+        senses::install(scope, &state, &root, &map)?;
         let globals = lua.globals();
         let loaded = lua.create_table()?;
         let modules = modules.clone();
@@ -355,6 +360,7 @@ fn execute(
         )?;
         globals.set("map", map)?;
         globals.set("run", run_id)?;
+        globals.set("selection", crate::shaping::selection())?;
         let args = give(&lua, args)?;
         globals.set("args", args.clone())?;
         let math: mlua::Table = globals.get("math")?;
@@ -385,3 +391,6 @@ fn execute(
         }
     })
 }
+
+#[cfg(test)]
+mod tests;

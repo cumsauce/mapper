@@ -10,7 +10,7 @@
 use crate::{
     Transform,
     generate::draw::{self, V2, V3, add, cross, dot, length, right, scale, sub, unit},
-    geometry::transformed,
+    geometry::{transformed, untransformed},
     script::read,
 };
 use mlua::{Lua, Table, Value};
@@ -28,6 +28,11 @@ pub(crate) const GEO: &[crate::api::Luau] = &[
         "geo.transform",
         "(p: Vec3, t: Transform) -> Vec3",
         "A point moved by a transform.",
+    ),
+    crate::api::luau(
+        "geo.untransform",
+        "(p: Vec3, t: Transform) -> Vec3",
+        "The local point a transform moves to `p`: world to local.",
     ),
     crate::api::luau(
         "geo.area",
@@ -166,6 +171,14 @@ pub(crate) fn geo(lua: &Lua) -> mlua::Result<Table> {
             let transform: Transform =
                 serde_json::from_value(read(lua, transform)?).map_err(fail)?;
             Ok(transformed(p, &transform))
+        })?,
+    )?;
+    geo.set(
+        "untransform",
+        lua.create_function(|lua, (p, transform): (V3, Value)| {
+            let transform: Transform =
+                serde_json::from_value(read(lua, transform)?).map_err(fail)?;
+            Ok(untransformed(p, &transform))
         })?,
     )?;
     geo.set(

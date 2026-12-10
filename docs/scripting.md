@@ -16,9 +16,22 @@ folder; the map must be saved).
 
 ## API
 
-A script gets `map` (read and change entities, run ops), `plugin.data`,
-`generated` (what the generators make of the map), the geometry natives
-(`geo`, `curve`, `terrain`, `grid`), `args`, `run` and `require`. Every
+A script gets `map`, `plugin.data`, `generated` (what the generators make of
+the map), the geometry natives (`geo`, `curve`, `terrain`, `grid`), `args`,
+`selection`, `run` and `require`. `map` offers what an MCP agent has:
+
+| Job | Functions |
+| --- | --- |
+| Read entities | `get`, `has`, `list(kind)`, `find{ids, kind, group, name, area}` |
+| Change them | `put` (whole entity), `patch(id, set)` (a merge, as MCP's `patch`), `unset(id, fields)`, `delete` |
+| Run ops | `shape(op)`: any core op, `drop` included, or a plugin op such as `road`; not `script` or a `plugin` tool run |
+| Measure the built map | `space{ids, without, scope}` takes a snapshot of every evaluated surface; ask it `bounds`, `raycast`, `closest` and `ground` as often as you like. `measure`, `section`, `route` and `spawns` match the MCP tools |
+| The project | `assets(query)` (models and their sizes), `materials(query)` |
+| World settings | `world()`, `set_world(world)` |
+
+A snapshot does not follow later changes: take another after moving things.
+A script that sets the world lands it with its other edits as one step, which
+cannot be suggested. Every
 function, with its Luau type, is in the [Luau reference](reference/luau.md)
 (`describe_op {"kind":"topic:luau"}` over MCP), generated from the source.
 Editors and type checkers can use [`types/script.d.luau`](../types/script.d.luau);
