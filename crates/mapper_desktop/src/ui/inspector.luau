@@ -82,6 +82,51 @@ local function properties(m): Element
   }
 end
 
+-- A plugin kind's own fields, from its schema (src/kind_fields.rs).
+local function kind_field(f): Element?
+  local bind = "selected." .. f.path
+  if f.type == "number" then
+    return ui.number { label = f.label, bind = bind, value = f.value, min = f.min, max = f.max, commit = "enter" }
+  elseif f.type == "toggle" then
+    return ui.toggle { label = f.label, bind = bind, value = f.value }
+  elseif f.type == "choice" then
+    return ui.choice { label = f.label, bind = bind, value = f.value, options = f.options }
+  elseif f.type == "text" then
+    return ui.text { label = f.label, bind = bind, value = f.value, commit = "enter" }
+  elseif f.type == "vector" then
+    return ui.vector { label = f.label, bind = bind, value = f.value, min = f.min, max = f.max, commit = "enter" }
+  elseif f.type == "count" then
+    return ui.row { ui.note { text = f.label }, ui.spacer {}, ui.note { text = f.value } }
+  end
+  return nil
+end
+
+local function kind(m): Element?
+  local k = m.kind
+  if not k then
+    return nil
+  end
+  local rows = {}
+  for _, f in k.fields do
+    if f.type == "group" then
+      local inner = {}
+      for _, g in f.fields do
+        local field = kind_field(g)
+        if field then
+          table.insert(inner, field)
+        end
+      end
+      table.insert(rows, ui.column { ui.label { text = f.label, size = "small", tone = "dim" }, inner })
+    else
+      local field = kind_field(f)
+      if field then
+        table.insert(rows, field)
+      end
+    end
+  end
+  return ui.section { title = k.title, meta = k.plugin, rows }
+end
+
 local function material(m): Element?
   local s = m.material
   if not s then
@@ -153,7 +198,7 @@ return function(_entity: Entity?, ctx: UiCtx): Made
     m.modeler == "edit" and ui.button { label = "Edit in Modeler", action = "editor:edit_in_modeler" },
     m.modeler == "link" and ui.button { label = "Link Modeler source", action = "editor:link_source" },
   }
-  local all = { identity, properties(m), cuts(m), material(m) }
+  local all = { identity, properties(m), kind(m), cuts(m), material(m) }
   for _, c in components(m) do
     table.insert(all, c)
   end

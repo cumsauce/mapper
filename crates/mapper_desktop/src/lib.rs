@@ -91,6 +91,7 @@ mod dialogs;
 mod editor_ui;
 mod footer_ui;
 mod header_ui;
+mod kind_fields;
 mod layout;
 mod materials;
 mod outline;

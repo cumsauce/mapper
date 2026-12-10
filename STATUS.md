@@ -6,6 +6,16 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
 
 ## Current checkpoint
 
+- Plugin kinds in the Inspector (Dec 10, 2026): selecting an entity of a
+  plugin kind shows a section titled with the kind and its plugin, a field
+  per property of its `kind_docs` schema (`crates/mapper_desktop/src/kind_fields.rs`,
+  drawn by `ui/inspector.luau`); edits go through `selected.kind.<path>` and
+  the plugin's schema, and a field left out is added when set. Designed first
+  in the mapper HTML design (`plugins.js` `kind` slot). `src/collab.rs` and
+  the desktop `tests.rs` were split by job. Evidence: 202 workspace tests,
+  plugin Luau suite, Luau check and clippy clean; release smoke passed on the
+  installed app. Not yet looked at in the window (screen access was not
+  available); a building put over MCP into the open window is there to select.
 - City gaps closed (Dec 10, 2026, round 3): bus stops come from where dress
   stands each prop; dead ends, ramp sidewalks and slip-lane pushes join the
   walk graph; interior walks never cut a wall (generic `geo.flood_trace`),

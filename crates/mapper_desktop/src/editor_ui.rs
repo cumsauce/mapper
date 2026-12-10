@@ -4,7 +4,8 @@
 //!
 //! - `selected.<path>`: a value anywhere in the selected entity
 //!   (`transform.translation.0`, `name`, `kind.size.2`), one undoable edit;
-//!   moving a parent carries its children;
+//!   moving a parent carries its children; a plugin kind's field left out
+//!   is added (see [`super::kind_fields`]);
 //! - `component.<component>.<field>`: a component field of the selection, or
 //!   of the entity about to be placed;
 //! - `skin.face`, `skin.material`, `skin.tile`, `skin.offset.<0|1>`,
@@ -64,6 +65,7 @@ pub fn inspector(view: &View, project: &mapper::Project, root: Option<&Path>, ho
         "cut": cuts::model(project, entity),
         "components": components(entity, definitions),
         "run": runs::owner(project, &entity.id).map(|run| runs::model(view, root, run)),
+        "kind": kind_fields::model(entity),
     })
 }
 
@@ -226,6 +228,31 @@ pub fn set_path(json: &mut Value, path: &str, value: Value) -> Result<(), String
     Ok(())
 }
 
+/// Makes `path` (`a.b.c`) in `json` an object at each step that is not
+/// there yet, the last one null, so [`set_path`] can set it. Lists are left
+/// as they are.
+fn add_path(json: &mut Value, path: &str) {
+    let mut at = json;
+    let keys: Vec<&str> = path.split('.').collect();
+    for (i, key) in keys.iter().enumerate() {
+        let last = i + 1 == keys.len();
+        at = match at {
+            Value::Object(map) => map.entry(*key).or_insert_with(|| {
+                if last {
+                    Value::Null
+                } else {
+                    Value::Object(Default::default())
+                }
+            }),
+            Value::Array(list) => match key.parse::<usize>().ok().and_then(|i| list.get_mut(i)) {
+                Some(next) => next,
+                None => return,
+            },
+            _ => return,
+        };
+    }
+}
+
 fn set_selected(
     view: &View,
     workspace: &mut mapper::workspace::Workspace,
@@ -246,6 +273,11 @@ fn set_selected(
         return set_brush_operation(next, view, workspace);
     }
     let mut json = serde_json::to_value(&before).map_err(|e| e.to_string())?;
+    // A plugin kind's field may be left out until it is first set; its
+    // plugin's schema checks what is written.
+    if matches!(before.kind, EntityKind::Custom { .. }) && path.starts_with("kind.") {
+        add_path(&mut json, path);
+    }
     set_path(&mut json, path, value.clone())?;
     let entity: MapEntity = serde_json::from_value(json).map_err(|e| format!("{path}: {e}"))?;
     if entity == before {

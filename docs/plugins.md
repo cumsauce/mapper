@@ -46,7 +46,7 @@ generated from the source. In short:
 | `contributes` | Where the editor offers the tools, as data; see below. |
 | `place` | Shorthand for a tool that `contributes` does not name: `toolbar`, `inspector`, `world` (default) or `menu` (File). A button runs the tool with its parameters' defaults as one undoable edit; use `shape_map` to choose settings. |
 | `params[]` | `id`, `type`, `label`, `default`, and `min`/`max` or `options`. |
-| `generators[]` | Entity kinds built by Luau, with `kind_docs`, `validate` and `exports`; see [generators](generators.md). |
+| `generators[]` | Entity kinds built by Luau, with `kind_docs`, `validate` and `exports`; see [generators](generators.md). A kind's `kind_docs` schema also gives it an Inspector section with no UI of its own: numbers, booleans, `enum` strings, other strings and fixed-length lists of 2–4 numbers are edited in place, a nested object is a group one level deep, and anything else shows its size. `title` names a field (else its name), `description` is its tooltip, and a field left out shows its `default` and is added when set. |
 | `ops[]` | Shaping ops: `id` (the `op` name, not a core one), `script` (returns `function(args)`), `about`, and `params_schema`, a JSON Schema object for the arguments. |
 
 ## contributes
