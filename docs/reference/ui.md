@@ -29,6 +29,7 @@ Definitions for editors: [`types/ui.d.luau`](../../types/ui.d.luau).
 | `ui.text` | `(props: TextProps & Children) -> Element` | A labelled text box; edits send text to `bind`. |
 | `ui.toggle` | `(props: ToggleProps & Children) -> Element` | A labelled on / off switch. |
 | `ui.tool` | `(props: ToolProps & Children) -> Element` | A tool button: an icon, named on hover, lit when `on`. Its children, if |
+| `ui.vector` | `(props: VectorProps & Children) -> Element` | A label over a row of number boxes, one per value (X, Y, Z by default). |
 | `ui.element` | `(kind: string, props: {[string]: any}) -> Element` | An element of a kind by name, for a kind whose name is not a valid field. |
 
 ### Globals
@@ -50,6 +51,8 @@ Definitions for editors: [`types/ui.d.luau`](../../types/ui.d.luau).
 | `UiCtx.selected` | `Entity?` | The selected entity. |
 | `UiCtx.world` | `World` | The map's world settings, with any preset the map has not changed filled in (the air and sun of its planet). `world.<path>` binds set them. |
 | `UiCtx.sunlit` | `boolean` | Whether the map has a sun (a directional light). |
+| `UiCtx.inspector` | `any` | What the Inspector shows: `state` (`none`, `one`, `many`, `draft`) and its groups (see `src/desktop/editor_ui.rs`). |
+| `UiCtx.assets` | `{ search: string, files: { string }, saved: boolean }` | The Assets tab: the search typed, the project's model files matching it, and whether the map is saved in a project. |
 | `UiCtx.flags` | `{[string]: boolean}` | The UI's own flags that are on (`toggle:<flag>` flips one): a group that is open. |
 | `UiCtx.setting` | `(bind: string) -> Element` | The usual control of a tool setting, by bind (`<tool>.<param>`). |
 
@@ -63,7 +66,7 @@ Definitions for editors: [`types/ui.d.luau`](../../types/ui.d.luau).
 | `Element` | `{ type: string, key: string?, children: {Element}?, [string]: any }` | Described UI: a kind, its props and its children. |
 | `Children` | `{ [number]: (Element \| {Element} \| false)? }` | An element's list part: its children. `nil` and `false` are skipped; a list counts as its items. |
 | `Made` | `Element \| {Element} \| nil` | What a place's function returns. |
-| `UiScript` | `{ toolbar: ((ctx: UiCtx) -> Made)?, inspector: ((entity: Entity, ctx: UiCtx) -> Made)?, world: ((ctx: UiCtx) -> Made)?, menus: { file: ((ctx: UiCtx) -> Made)?, view: ((ctx: UiCtx) -> Made)? }?, modes: {{ id: string, name: string }}? }` | What a `ui` script returns: a function per place. Annotate it (`local places: UiScript = {...}`) to have it checked. |
+| `UiScript` | `{ toolbar: ((ctx: UiCtx) -> Made)?, inspector: ((entity: Entity, ctx: UiCtx) -> Made)?, world: ((ctx: UiCtx) -> Made)?, assets: ((ctx: UiCtx) -> Made)?, menus: { file: ((ctx: UiCtx) -> Made)?, view: ((ctx: UiCtx) -> Made)? }?, modes: {{ id: string, name: string }}? }` | What a `ui` script returns: a function per place. Annotate it (`local places: UiScript = {...}`) to have it checked. |
 | `Entity` | from the JSON schema |  See `describe_op`. |
 | `World` | from the JSON schema | Map-wide settings. Colors are sRGB in 0..=1. See `describe_op`. |
 | `ButtonProps` | from the JSON schema | A button that sends its `action`. With `menu`, it opens its children See `describe_op`. |
@@ -81,6 +84,7 @@ Definitions for editors: [`types/ui.d.luau`](../../types/ui.d.luau).
 | `TextProps` | from the JSON schema | A labelled text box; edits send text to `bind`. See `describe_op`. |
 | `ToggleProps` | from the JSON schema | A labelled on / off switch. See `describe_op`. |
 | `ToolProps` | from the JSON schema | A tool button: an icon, named on hover, lit when `on`. Its children, if See `describe_op`. |
+| `VectorProps` | from the JSON schema | A label over a row of number boxes, one per value (X, Y, Z by default). See `describe_op`. |
 
 ## Elements
 
@@ -235,4 +239,19 @@ A tool button: an icon, named on hover, lit when `on`. Its children, if any, are
 | `label` | `string` |  |
 | `menu`? | `boolean` | Marks a tool that opens a flyout (a small corner triangle). |
 | `on`? | `boolean` |  |
+
+### `vector`
+
+A label over a row of number boxes, one per value (X, Y, Z by default). Each box sends its own number to `<bind>.<index>`.
+
+| Field | Type | |
+| --- | --- | --- |
+| `bind` | `string` |  |
+| `commit`? | `Commit` |  |
+| `factor`? | `number?` | Values are shown multiplied by this and sent divided by it (57.2958 shows radians as degrees). |
+| `label` | `string` |  |
+| `labels`? | `{string}?` | A short name per box ("U", "V"); coloured X, Y, Z, W if missing. |
+| `max`? | `number?` |  |
+| `min`? | `number?` |  |
+| `value` | `{number}` |  |
 

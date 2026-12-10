@@ -100,6 +100,7 @@ return {
   end,
   inspector = function(entity, ctx) ... end,  -- the selection, as a map holds it
   world = function(ctx) ... end,
+  assets = function(ctx) ... end,             -- the Assets tab
   menus = { file = function(ctx) return { ui.button{ label = "Add…", action = "run:terrace" } } end },
   modes = { { id = "build", name = "Build houses" } },
 }
@@ -128,11 +129,15 @@ the houses example does.
 `ctx` holds `plugin`, `params` (every setting's value, by tool),
 `icons` (each tool's icon, by tool), `open`, `active`, `mode` (this plugin's
 only), `selected`, `world` (the world settings, presets filled in),
-`sunlit` and `flags`. In a mode, `toolbar` draws the column alone.
+`sunlit`, `flags`, `inspector` and `assets`. In a mode, `toolbar` draws the
+column alone. Tools placed with `place: "assets"` and `contributes.assets`
+sections appear in the Assets tab.
 
-The editor's own World tab is a script of this kind,
-[`src/desktop/ui/world.luau`](../src/desktop/ui/world.luau): a good example
-of sliders, colours, dropdowns and a group that opens.
+The editor's own World tab, Inspector and Assets tab are scripts of this
+kind, in [`src/desktop/ui/`](../src/desktop/ui/): `world.luau` is a good
+example of sliders, colours, dropdowns and a group that opens;
+`inspector.luau` of `vector` rows (`factor` shows radians as degrees). Their
+own binds and `editor:` actions are listed in `src/desktop/editor_ui.rs`.
 
 The editor calls these functions when it redraws, never per frame, each in
 a fresh sandbox with `require` (the plugin's `lib`) and a limit of 250 ms;

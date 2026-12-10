@@ -420,83 +420,6 @@ fn toggling_linked_visibility_preserves_outline_and_render_entities() {
 }
 
 #[test]
-fn inspector_number_click_focuses_the_editor_and_enter_commits() {
-    use bevy::input_focus::{AcquireFocus, tab_navigation::acquire_focus_tab_index};
-
-    let Ok(mut workspace) = mapper::workspace::Workspace::new(None) else {
-        panic!("failed to create test workspace");
-    };
-    let entity = MapEntity::new(
-        "marker",
-        "Marker",
-        EntityKind::Marker {
-            category: "spawn".into(),
-        },
-    );
-    assert!(
-        workspace
-            .edit("test".into(), "place".into(), vec![Command::Put { entity }])
-            .is_ok()
-    );
-    let session = std::sync::Arc::new(Mutex::new(workspace));
-    let mut app = App::new();
-    app.init_resource::<InputFocus>()
-        .init_resource::<ButtonInput<KeyCode>>()
-        .add_observer(acquire_focus_tab_index)
-        .insert_resource(Session(session.clone()))
-        .insert_resource(View {
-            selected: Some("marker".into()),
-            ..default()
-        })
-        .add_systems(Startup, |mut commands: Commands| {
-            commands.spawn(Node::default()).with_children(|parent| {
-                control_row(
-                    parent,
-                    &Theme::shared(),
-                    "Position",
-                    AxisProperty::Position,
-                    [0.; 3],
-                    0.5,
-                );
-            });
-        })
-        .add_systems(Update, commit_numeric_field);
-    let window = app.world_mut().spawn(Window::default()).id();
-    app.update();
-    let world = app.world_mut();
-    let editor = world
-        .query::<(Entity, &NumericField)>()
-        .iter(world)
-        .find(|(_, field)| field.axis == 0)
-        .map(|(entity, _)| entity);
-    let Some(editor) = editor else {
-        panic!("missing Position X field")
-    };
-    world.trigger(AcquireFocus {
-        focused_entity: editor,
-        window,
-    });
-    assert_eq!(world.resource::<InputFocus>().get(), Some(editor));
-    world.entity_mut(editor).insert(EditableText::new("-2.75"));
-    world
-        .resource_mut::<ButtonInput<KeyCode>>()
-        .press(KeyCode::NumpadEnter);
-    app.update();
-    let Ok(workspace) = session.lock() else {
-        panic!("workspace lock")
-    };
-    assert!(
-        (workspace.editor.project.entities["marker"]
-            .transform
-            .translation[0]
-            + 2.75)
-            .abs()
-            < 1e-5
-    );
-    assert!(app.world().resource::<InputFocus>().get().is_none());
-}
-
-#[test]
 fn perspective_is_default_and_forward_moves_the_camera() {
     let mut camera = courtyard_camera();
     let start = camera.translation;
@@ -1140,6 +1063,8 @@ end }}"#,
         &plugin_view::Facts {
             world: plugin_view::effective(&mapper::World::default()),
             sunlit: true,
+            inspector: serde_json::json!({ "state": "none" }),
+            assets: serde_json::json!({ "search": "", "files": [], "saved": false }),
         },
     );
     let text = made[0].props["text"].as_str().unwrap_or_default();
@@ -1174,6 +1099,8 @@ fn world_view(
     let facts = plugin_view::Facts {
         world: plugin_view::effective(&world),
         sunlit,
+        inspector: serde_json::Value::Null,
+        assets: serde_json::Value::Null,
     };
     plugin_view::described(
         &view,
@@ -1321,4 +1248,101 @@ fn a_dragged_world_value_previews_then_is_kept_once() {
     app.update();
     assert_eq!(app.world().resource::<View>().world_preview, None);
     assert_eq!(kept(), Some([1., 0., 0.]));
+}
+
+fn inspected(view: &View, project: &mapper::Project) -> Vec<String> {
+    let facts = plugin_view::Facts::of(project, None, view, true);
+    let entity = view
+        .selected
+        .as_ref()
+        .and_then(|id| project.entities.get(id));
+    let made = plugin_view::described(
+        view,
+        plugin_view::editor(),
+        mapper::plugin::Place::Inspector,
+        entity,
+        &facts,
+    );
+    let mut found = Vec::new();
+    binds(&made, &mut found);
+    fn texts(e: &[slopkit::element::Element], out: &mut Vec<String>) {
+        for e in e {
+            for key in ["text", "title"] {
+                if let Some(t) = e.props.get(key).and_then(|v| v.as_str()) {
+                    out.push(t.to_owned());
+                }
+            }
+            texts(&e.children, out);
+        }
+    }
+    texts(&made, &mut found);
+    found
+}
+
+#[test]
+fn the_inspector_is_described_by_its_script() {
+    let mut project = mapper::Project::new("Test");
+    let mut view = View::default();
+    assert!(inspected(&view, &project).contains(&"Select an object".to_owned()));
+    let Ok(brush) = new_object(AddKind::Brush) else {
+        panic!("a brush");
+    };
+    let id = brush.id.clone();
+    project.entities.insert(id.clone(), brush);
+    view.selected = Some(id);
+    let found = inspected(&view, &project);
+    for bind in [
+        "selected.name",
+        "selected.transform.translation",
+        "selected.transform.rotation",
+        "selected.kind.size",
+        "selected.kind.operation",
+        "skin.material",
+        "skin.offset",
+    ] {
+        assert!(found.contains(&bind.to_owned()), "{bind}: {found:?}");
+    }
+}
+
+#[test]
+fn a_selected_bind_edits_the_entity_once() {
+    let Ok(mut workspace) = mapper::workspace::Workspace::new(None) else {
+        panic!("failed to create test workspace");
+    };
+    let Ok(brush) = new_object(AddKind::Brush) else {
+        panic!("a brush");
+    };
+    let id = brush.id.clone();
+    let _ = workspace.edit(
+        "You".into(),
+        "Added".into(),
+        vec![Command::Put { entity: brush }],
+    );
+    let shared = std::sync::Arc::new(Mutex::new(workspace));
+    let session = Session(shared.clone());
+    let mut view = View {
+        selected: Some(id.clone()),
+        ..default()
+    };
+    let done = editor_ui::change(
+        &session,
+        &mut view,
+        "selected.transform.translation.1",
+        &serde_json::json!(4.5),
+    );
+    assert_eq!(done, Some(Ok(())));
+    let y = shared.lock().ok().and_then(|w| {
+        w.editor
+            .project
+            .entities
+            .get(&id)
+            .map(|e| e.transform.translation[1])
+    });
+    assert_eq!(y, Some(4.5));
+    let bad = editor_ui::change(&session, &mut view, "selected.nope", &serde_json::json!(1));
+    assert!(matches!(bad, Some(Err(_))));
+    assert_eq!(
+        editor_ui::change(&session, &mut view, "town.spacing", &serde_json::json!(1)),
+        None
+    );
 }

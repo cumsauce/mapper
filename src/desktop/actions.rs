@@ -2,7 +2,10 @@
 
 use super::*;
 
+/// Runs on the main thread: ⌘O and ⌘S open native file dialogs, which on
+/// macOS deadlock when opened from a worker thread.
 pub(super) fn history_shortcuts(
+    _main_thread: bevy::ecs::system::NonSendMarker,
     keys: Res<ButtonInput<KeyCode>>,
     mouse: Res<ButtonInput<MouseButton>>,
     focus: Res<InputFocus>,
@@ -142,12 +145,6 @@ pub(super) fn run_action(
     }
     match action {
         Action::Settings(_) => {}
-        Action::CutTarget(solid) => {
-            let cut = selected_entity(view, &workspace);
-            if let Some(cut) = cut {
-                cuts::toggle(&mut workspace, &cut, solid)?;
-            }
-        }
         Action::Plugin(plugin, tool) => {
             let set = view.plugin_args.get(&(plugin.clone(), tool.clone()));
             view.status = plugins::run(&mut workspace, plugin, tool, set)?;
@@ -230,39 +227,6 @@ pub(super) fn run_action(
                 mapper::export::export_project(&project, &root, &path)
                     .map_err(|e| e.to_string())?;
                 view.status = format!("Exported {}", path.display());
-            }
-        }
-        Action::ToggleField {
-            component,
-            field,
-            draft,
-            value,
-        } => {
-            let entity = if *draft {
-                view.pending_entity.clone()
-            } else {
-                selected_entity(view, &workspace)
-            };
-            if let Some(mut entity) = entity {
-                if let Some(fields) = entity
-                    .components
-                    .get_mut(component)
-                    .and_then(serde_json::Value::as_object_mut)
-                {
-                    fields.insert(field.clone(), serde_json::Value::Bool(*value));
-                }
-                if let Some(definitions) = &workspace.editor.project.definitions {
-                    definitions.validate_components(&entity.components)?;
-                }
-                if *draft {
-                    view.pending_entity = Some(entity);
-                } else {
-                    workspace.edit(
-                        "You".into(),
-                        format!("Edited {}", entity.name),
-                        vec![Command::Put { entity }],
-                    )?;
-                }
             }
         }
         Action::Menu(menu) => {
@@ -392,17 +356,6 @@ pub(super) fn run_action(
                 arm_entity(view, &workspace)?;
             }
         }
-        Action::SetBrushOperation(next) => set_brush_operation(*next, view, &mut workspace)?,
-        Action::SetFace(face) => {
-            view.face = *face;
-            view.menu = None;
-            view.ui_generation = None;
-        }
-        Action::SetMaterial(value) => {
-            materials::set_material(view, &mut workspace, value)?;
-            view.menu = None;
-            view.ui_generation = None;
-        }
         Action::ResetFace => materials::reset_face(view, &mut workspace)?,
         Action::Snap => view.snap = !view.snap,
         Action::EnableGridSnap => view.snap = true,
@@ -494,18 +447,6 @@ pub(super) fn run_action(
                 view.status = "Click a surface to place entity · Esc cancels".into();
             }
         }
-        Action::Adjust(property, axis, delta) => {
-            if let Some(mut entity) = selected_entity(view, &workspace) {
-                let before = entity.clone();
-                adjust(&mut entity, *property, *axis, *delta);
-                let description = format!("Edited {}", entity.name);
-                let commands = selection::carried(&workspace.editor.project, &before, entity)
-                    .into_iter()
-                    .map(|entity| Command::Put { entity })
-                    .collect();
-                workspace.edit("You".into(), description, commands)?;
-            }
-        }
         Action::EditInModeler | Action::LinkSource => modeler_source(action, view, &mut workspace)?,
     }
     Ok(())
@@ -521,7 +462,7 @@ fn selected_entity(view: &View, workspace: &mapper::workspace::Workspace) -> Opt
 
 /// Switches the selected brush between add and cut, renaming a default name
 /// and, for a cut, parenting it to the brush around it.
-fn set_brush_operation(
+pub(super) fn set_brush_operation(
     next: BrushOperation,
     view: &View,
     workspace: &mut mapper::workspace::Workspace,

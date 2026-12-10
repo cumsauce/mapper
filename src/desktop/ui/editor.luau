@@ -1,0 +1,9 @@
+-- The editor's own panels, described with the same elements plugins use
+-- (types/ui.d.luau). Each panel is a module beside this one.
+local places: UiScript = {
+  world = require("world"),
+  inspector = require("inspector"),
+  assets = require("assets"),
+}
+
+return places

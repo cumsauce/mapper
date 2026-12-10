@@ -20,14 +20,6 @@ const FACES: [(&str, Option<Face>); 7] = [
     ("Right", Some(Face::Right)),
 ];
 
-#[derive(Component, Clone, Copy)]
-pub(super) enum SkinNumber {
-    Tile,
-    OffsetU,
-    OffsetV,
-    Rotation,
-}
-
 /// What the chosen face (or every face) of a brush shows.
 fn shown(kind: &EntityKind, face: Option<Face>) -> Option<FaceStyle> {
     let EntityKind::Brush {
@@ -127,81 +119,29 @@ fn label(material: &Option<String>) -> String {
     }
 }
 
-/// A list that opens in place, so the scrolling inspector never clips it.
-fn list(parent: &mut ChildSpawnerCommands, theme: &Theme, choices: Vec<MenuEntry>) {
-    parent.spawn(column()).with_children(|holder| {
-        let popup = menu_popup(holder, theme, choices, px(0), px(0), 156.);
-        holder
-            .commands()
-            .entity(popup)
-            .entry::<Node>()
-            .and_modify(|mut node| node.position_type = PositionType::Relative);
-    });
-}
-
-pub(super) fn section(
-    parent: &mut ChildSpawnerCommands,
-    theme: &Theme,
-    view: &View,
-    entity: &MapEntity,
-    root: Option<&Path>,
-) {
+/// The Material group for a brush: the face shown (`face`, `faces`), its
+/// material (`value`, with `options` and `labels`), whether the face has its
+/// own (`overridden`), and its mapping. Null for anything else.
+pub(super) fn model(view: &View, entity: &MapEntity, root: Option<&Path>) -> serde_json::Value {
     let Some(style) = shown(&entity.kind, view.face) else {
-        return;
+        return serde_json::Value::Null;
     };
     let root = root.unwrap_or(Path::new("."));
-    text(parent, "MATERIAL", 11., ds::DIM);
-    let face_name = FACES
+    let face = FACES
         .iter()
         .find(|(_, face)| *face == view.face)
         .map_or("All faces", |(name, _)| name);
-    button(
-        parent,
-        theme,
-        face_name,
-        Action::Menu(DesktopMenu::Face),
-        view.menu == Some(DesktopMenu::Face),
-    );
-    if view.menu == Some(DesktopMenu::Face) {
-        let choices = FACES.map(|(name, face)| MenuEntry {
-            selected: face == view.face,
-            ..MenuEntry::new(name, Action::SetFace(face))
-        });
-        list(parent, theme, choices.into());
-    }
     let overridden = matches!(
         (&entity.kind, view.face),
         (EntityKind::Brush { faces, .. }, Some(face)) if faces.contains_key(&face)
     );
-    if overridden {
-        button(
-            parent,
-            theme,
-            "Use the brush material",
-            Action::ResetFace,
-            false,
-        );
-    }
-    button(
-        parent,
-        theme,
-        label(&style.material),
-        Action::Menu(DesktopMenu::Material),
-        view.menu == Some(DesktopMenu::Material),
-    );
-    if view.menu == Some(DesktopMenu::Material) {
-        let names = material::library(root)
-            .into_iter()
-            .map(|entry| Some(format!("{}{}", material::PREFIX, entry.name)));
-        let choices = std::iter::once(None)
-            .chain(names)
-            .map(|value| MenuEntry {
-                selected: value == style.material,
-                ..MenuEntry::new(&label(&value), Action::SetMaterial(value.clone()))
-            })
-            .collect();
-        list(parent, theme, choices);
-    }
+    let options: Vec<Option<String>> = std::iter::once(None)
+        .chain(
+            material::library(root)
+                .into_iter()
+                .map(|entry| Some(format!("{}{}", material::PREFIX, entry.name))),
+        )
+        .collect();
     // Without its own tile size a face uses the material's.
     let natural = style
         .material
@@ -214,80 +154,57 @@ pub(super) fn section(
         offset,
         rotation,
     } = style.mapping;
-    for (name, fields) in [
-        (
-            "Tile size (m)",
-            vec![("", SkinNumber::Tile, tile.unwrap_or(natural))],
-        ),
-        (
-            "Offset (m)",
-            vec![
-                ("U", SkinNumber::OffsetU, offset[0]),
-                ("V", SkinNumber::OffsetV, offset[1]),
-            ],
-        ),
-        ("Rotation (°)", vec![("", SkinNumber::Rotation, rotation)]),
-    ] {
-        text(parent, name, 12., theme.dim);
-        parent
-            .spawn(Node {
-                width: percent(100),
-                column_gap: px(5),
-                flex_shrink: 0.,
-                ..default()
-            })
-            .with_children(|row| {
-                for (axis, which, value) in fields {
-                    number(row, theme, axis, which, value);
-                }
-            });
-    }
+    let id = |value: &Option<String>| value.clone().unwrap_or_else(|| "none".into());
+    serde_json::json!({
+        "face": face,
+        "faces": FACES.map(|(name, _)| name),
+        "overridden": overridden,
+        "value": id(&style.material),
+        "options": options.iter().map(id).collect::<Vec<_>>(),
+        "labels": options.iter().map(label).collect::<Vec<_>>(),
+        "tile": tile.unwrap_or(natural),
+        "offset": offset,
+        "rotation": rotation,
+    })
 }
 
-fn number(
-    row: &mut ChildSpawnerCommands,
-    theme: &Theme,
-    axis: &str,
-    which: SkinNumber,
-    value: f32,
-) {
-    number_field(row, theme, (axis, theme.dim), value, which);
-}
-
-pub(super) fn commit(
-    keys: Res<ButtonInput<KeyCode>>,
-    mut focus: ResMut<InputFocus>,
-    inputs: Query<(&SkinNumber, &EditableText)>,
-    session: Res<Session>,
-    mut view: ResMut<View>,
-) {
-    let Some((&which, input)) = focus.get().and_then(|id| inputs.get(id).ok()) else {
-        return;
-    };
-    if !keys.any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter]) {
-        return;
+/// A `skin.<what>` bind: the face shown, its material, or its mapping.
+pub(super) fn set(
+    view: &mut View,
+    workspace: &mut mapper::workspace::Workspace,
+    what: &str,
+    value: &serde_json::Value,
+) -> Result<(), String> {
+    match what {
+        "face" => {
+            let name = value.as_str().unwrap_or_default();
+            view.face = FACES
+                .iter()
+                .find(|(n, _)| *n == name)
+                .map(|(_, face)| *face)
+                .ok_or_else(|| format!("`{name}` is not a face"))?;
+            return Ok(());
+        }
+        "material" => {
+            let chosen = match value.as_str() {
+                None | Some("none") => None,
+                Some(value) => Some(value.to_owned()),
+            };
+            return set_material(view, workspace, &chosen);
+        }
+        _ => {}
     }
-    let Ok(value) = input.value().to_string().trim().parse::<f32>() else {
-        view.status = "Enter a number".into();
-        return;
-    };
-    let Ok(mut workspace) = session.0.lock() else {
-        return;
-    };
+    let number = value.as_f64().ok_or("Enter a number")? as f32;
     let face = view.face;
-    let result = edit_brushes(&view, &mut workspace, "Changed texture mapping", |kind| {
-        restyle(kind, face, |style| match which {
-            SkinNumber::Tile => style.mapping.tile = Some(value),
-            SkinNumber::OffsetU => style.mapping.offset[0] = value,
-            SkinNumber::OffsetV => style.mapping.offset[1] = value,
-            SkinNumber::Rotation => style.mapping.rotation = value,
+    edit_brushes(view, workspace, "Changed texture mapping", |kind| {
+        restyle(kind, face, |style| match what {
+            "tile" => style.mapping.tile = Some(number),
+            "offset.0" => style.mapping.offset[0] = number,
+            "offset.1" => style.mapping.offset[1] = number,
+            "rotation" => style.mapping.rotation = number,
+            _ => {}
         });
-    });
-    if let Err(error) = result {
-        view.status = error;
-    }
-    view.ui_generation = None;
-    focus.clear();
+    })
 }
 
 /// Redraws the map when a material is saved in Modeler's library.

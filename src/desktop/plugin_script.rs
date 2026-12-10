@@ -60,7 +60,7 @@ pub const SHAPES: &[Shape] = &[
     ),
     shape(
         "UiScript",
-        "{ toolbar: ((ctx: UiCtx) -> Made)?, inspector: ((entity: Entity, ctx: UiCtx) -> Made)?, world: ((ctx: UiCtx) -> Made)?, menus: { file: ((ctx: UiCtx) -> Made)?, view: ((ctx: UiCtx) -> Made)? }?, modes: {{ id: string, name: string }}? }",
+        "{ toolbar: ((ctx: UiCtx) -> Made)?, inspector: ((entity: Entity, ctx: UiCtx) -> Made)?, world: ((ctx: UiCtx) -> Made)?, assets: ((ctx: UiCtx) -> Made)?, menus: { file: ((ctx: UiCtx) -> Made)?, view: ((ctx: UiCtx) -> Made)? }?, modes: {{ id: string, name: string }}? }",
         "What a `ui` script returns: a function per place. Annotate it (`local places: UiScript = {...}`) to have it checked.",
     ),
 ];
@@ -132,9 +132,11 @@ const MEMORY: usize = 64 << 20;
 /// A part of the editor a script describes.
 pub enum Where<'a> {
     Toolbar,
-    /// The Inspector, with the selected entity as a map holds it.
-    Inspector(&'a serde_json::Value),
+    /// The Inspector, with the selected entity as a map holds it (none only
+    /// for the editor's own Inspector).
+    Inspector(Option<&'a serde_json::Value>),
     World,
+    Assets,
     /// A menu by name: `file`, `view`.
     Menu(&'a str),
 }
@@ -239,6 +241,7 @@ impl UiScript {
             Where::Toolbar => places.get("toolbar")?,
             Where::Inspector(_) => places.get("inspector")?,
             Where::World => places.get("world")?,
+            Where::Assets => places.get("assets")?,
         };
         let Some(function) = function else {
             return Ok(Ok(Vec::new()));
@@ -262,7 +265,8 @@ impl UiScript {
             })?,
         )?;
         let made: Value = match at {
-            Where::Inspector(entity) => function.call((give(&lua, entity)?, context))?,
+            Where::Inspector(Some(entity)) => function.call((give(&lua, entity)?, context))?,
+            Where::Inspector(None) => function.call((Value::Nil, context))?,
             _ => function.call(context)?,
         };
         Ok(element::lua::elements(&lua, made))

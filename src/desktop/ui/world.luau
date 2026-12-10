@@ -134,14 +134,10 @@ local function ruled(sections: { Element }): { Element }
   return out
 end
 
-local places: UiScript = {
-  world = function(ctx)
-    local sections = { ui.section { title = "Background", color("Clear color", "clear_color", ctx.world.clear_color) } }
-    for _, section in atmosphere(ctx) :: { Element } do
-      table.insert(sections, section)
-    end
-    return ruled(sections)
-  end,
-}
-
-return places
+return function(ctx: UiCtx): Children
+  local sections = { ui.section { title = "Background", color("Clear color", "clear_color", ctx.world.clear_color :: { number }) } }
+  for _, section in atmosphere(ctx) :: { Element } do
+    table.insert(sections, section)
+  end
+  return ruled(sections)
+end

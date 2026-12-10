@@ -14,7 +14,7 @@ export type Children = { [number]: (Element | {Element} | false)? }
 --- What a place's function returns.
 export type Made = Element | {Element} | nil
 --- What a `ui` script returns: a function per place. Annotate it (`local places: UiScript = {...}`) to have it checked.
-export type UiScript = { toolbar: ((ctx: UiCtx) -> Made)?, inspector: ((entity: Entity, ctx: UiCtx) -> Made)?, world: ((ctx: UiCtx) -> Made)?, menus: { file: ((ctx: UiCtx) -> Made)?, view: ((ctx: UiCtx) -> Made)? }?, modes: {{ id: string, name: string }}? }
+export type UiScript = { toolbar: ((ctx: UiCtx) -> Made)?, inspector: ((entity: Entity, ctx: UiCtx) -> Made)?, world: ((ctx: UiCtx) -> Made)?, assets: ((ctx: UiCtx) -> Made)?, menus: { file: ((ctx: UiCtx) -> Made)?, view: ((ctx: UiCtx) -> Made)? }?, modes: {{ id: string, name: string }}? }
 --- Air that works for any body. Thickness is optical depth straight up.
 export type Air = {
 	--- Light an upper layer absorbs, as ozone does.
@@ -340,6 +340,21 @@ export type Transform = {
 	scale: {number},
 	translation: {number},
 }
+--- A label over a row of number boxes, one per value (X, Y, Z by default).
+--- Each box sends its own number to `<bind>.<index>`.
+export type VectorProps = {
+	bind: string,
+	commit: Commit?,
+	--- Values are shown multiplied by this and sent divided by it (57.2958
+	--- shows radians as degrees).
+	factor: number?,
+	label: string,
+	--- A short name per box ("U", "V"); coloured X, Y, Z, W if missing.
+	labels: {string}?,
+	max: number?,
+	min: number?,
+	value: {number},
+}
 --- Map-wide settings. Colors are sRGB in 0..=1.
 export type World = {
 	--- Absent until one is added.
@@ -379,6 +394,8 @@ declare ui: {
 	toggle: (props: ToggleProps & Children) -> Element,
 	--- A tool button: an icon, named on hover, lit when `on`. Its children, if
 	tool: (props: ToolProps & Children) -> Element,
+	--- A label over a row of number boxes, one per value (X, Y, Z by default).
+	vector: (props: VectorProps & Children) -> Element,
 	--- An element of a kind by name, for a kind whose name is not a valid field.
 	element: (kind: string, props: {[string]: any}) -> Element,
 }
@@ -403,6 +420,10 @@ export type UiCtx = {
 	world: World,
 	--- Whether the map has a sun (a directional light).
 	sunlit: boolean,
+	--- What the Inspector shows: `state` (`none`, `one`, `many`, `draft`) and its groups (see `src/desktop/editor_ui.rs`).
+	inspector: any,
+	--- The Assets tab: the search typed, the project's model files matching it, and whether the map is saved in a project.
+	assets: { search: string, files: { string }, saved: boolean },
 	--- The UI's own flags that are on (`toggle:<flag>` flips one): a group that is open.
 	flags: {[string]: boolean},
 	--- The usual control of a tool setting, by bind (`<tool>.<param>`).

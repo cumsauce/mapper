@@ -63,26 +63,22 @@ struct Network(crate::network::Collaboration);
 #[derive(Resource)]
 struct Theme {
     bg: Color,
-    field: Color,
     panel: Color,
     fg: Color,
     dim: Color,
     accent: Color,
     gap: f32,
-    row: f32,
 }
 
 impl Theme {
     fn shared() -> Self {
         Self {
             bg: ds::BG,
-            field: ds::FIELD,
             panel: ds::PANEL,
             fg: ds::FG,
             dim: ds::DIM,
             accent: ds::ACCENT,
             gap: ds::GAP,
-            row: ds::ROW_H,
         }
     }
 }
@@ -93,6 +89,7 @@ mod camera;
 mod chrome;
 mod cuts;
 mod dialog;
+mod editor_ui;
 mod inspector;
 mod layout;
 mod materials;
@@ -179,8 +176,6 @@ struct View {
 
 #[derive(Clone, Copy, PartialEq)]
 enum DesktopMenu {
-    Face,
-    Material,
     File,
     View,
     Settings,
@@ -276,14 +271,6 @@ struct Drag {
 }
 
 #[derive(Component)]
-struct EntityField {
-    component: String,
-    field: String,
-    ty: String,
-    draft: bool,
-}
-
-#[derive(Component)]
 struct EditorUi;
 #[derive(Component)]
 struct SceneRow(String);
@@ -308,21 +295,12 @@ struct SelectionInspector {
     rendered: Option<Option<String>>,
 }
 
-#[derive(Component)]
-struct AssetSearch;
-
 #[derive(Clone, Copy, Default, PartialEq)]
 enum SidebarTab {
     #[default]
     Scene,
     Assets,
     World,
-}
-
-#[derive(Component)]
-struct NumericField {
-    property: AxisProperty,
-    axis: usize,
 }
 
 #[derive(Component)]
@@ -352,8 +330,6 @@ struct TransformGizmos;
 
 #[derive(Component, Clone)]
 enum Action {
-    /// Add or drop a solid from the selected cut's targets.
-    CutTarget(String),
     /// Run a plugin tool with its default settings: plugin, tool.
     Plugin(String, String),
     /// Open or close the subtools under a plugin's toolbar button.
@@ -386,22 +362,18 @@ enum Action {
     Select(String),
     Review(u64, bool),
     Preview(u64),
-    Adjust(AxisProperty, usize, f32),
     EditInModeler,
     LinkSource,
     ObjectTool(ObjectTool),
     SetEntityChoice(EntityChoice),
     SetLightType(LightType),
     AssignModel,
-    SetBrushOperation(BrushOperation),
     Follow(String),
     Suggest(String, bool),
     Revoke(String),
     Invite(bool),
     LoadDefinitions,
     Menu(DesktopMenu),
-    SetFace(Option<mapper::Face>),
-    SetMaterial(Option<String>),
     ResetFace,
     Grid,
     ResetCamera,
@@ -410,21 +382,6 @@ enum Action {
     MoreParticipants,
     ToggleObject(String),
     PlaceAsset(PathBuf),
-    ToggleField {
-        component: String,
-        field: String,
-        draft: bool,
-        value: bool,
-    },
-}
-
-#[derive(Clone, Copy)]
-enum AxisProperty {
-    Position,
-    Rotation,
-    Scale,
-    Size,
-    Light,
 }
 
 #[derive(Clone, Copy)]
@@ -485,7 +442,7 @@ pub fn run(workspace: SharedWorkspace, network: Option<crate::network::Collabora
         ..default()
     })
     .add_systems(Startup, setup)
-    .add_systems(Update, (materials::commit, materials::watch))
+    .add_systems(Update, materials::watch)
     .add_systems(Update, (selection::modifiers, selection::outlines))
     .add_systems(Update, (scroll_sidebar, scroll_inspector))
     .add_systems(
@@ -498,15 +455,11 @@ pub fn run(workspace: SharedWorkspace, network: Option<crate::network::Collabora
             plugin_view::redescribe.after(plugin_view::events),
             plugin_view::tips,
             plugin_view::icons,
-            runs::commit_field,
         ),
     )
     .add_systems(
         Update,
         (
-            commit_entity_field,
-            commit_numeric_field,
-            asset_search_input,
             sync_world,
             preview_sun,
             tooltips,

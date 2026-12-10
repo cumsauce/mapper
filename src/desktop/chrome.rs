@@ -298,9 +298,7 @@ pub(super) fn button(
         Action::Tab(_) => (ds::Kind::Tab, None),
         Action::RemoveAtmosphere => (ds::Kind::IconButton, Some(ds::Icon::X)),
         Action::AddSun => (ds::Kind::Button, Some(ds::Icon::Sun)),
-        Action::Menu(DesktopMenu::Face | DesktopMenu::Material) | Action::ResetFace => {
-            (ds::Kind::Button, None)
-        }
+        Action::ResetFace => (ds::Kind::Button, None),
         Action::Menu(_) => (ds::Kind::ViewportChip, None),
         Action::ObjectTool(ObjectTool::Transform) => (ds::Kind::IconButton, Some(ds::Icon::Move)),
         Action::ObjectTool(ObjectTool::Brush) => (ds::Kind::IconButton, Some(ds::Icon::Cube)),
@@ -308,8 +306,6 @@ pub(super) fn button(
             (ds::Kind::IconButton, Some(ds::Icon::CirclePlus))
         }
         Action::Snap => (ds::Kind::IconButton, Some(ds::Icon::Magnet)),
-        // A choice: the current one is filled.
-        Action::SetBrushOperation(_) => (ds::Kind::IconButton, None),
         Action::Grid => (ds::Kind::ViewportChip, Some(ds::Icon::Grid)),
         Action::Open => (ds::Kind::Button, Some(ds::Icon::FolderOpen)),
         Action::EditInModeler | Action::LinkSource => {
@@ -327,7 +323,6 @@ pub(super) fn button(
     };
     let label = label.into();
     let tool = matches!(&action, Action::ObjectTool(_));
-    let choice = matches!(&action, Action::SetBrushOperation(_));
     let icon_only = matches!(
         &action,
         Action::ObjectTool(_)
@@ -356,15 +351,6 @@ pub(super) fn button(
             width: px(32),
             height: px(32),
             justify_content: JustifyContent::Center,
-            align_items: AlignItems::Center,
-            border_radius: BorderRadius::all(px(ds::RADIUS)),
-            ..default()
-        });
-    }
-    if choice {
-        piece.insert(Node {
-            height: px(ds::ROW_H),
-            padding: UiRect::horizontal(px(10)),
             align_items: AlignItems::Center,
             border_radius: BorderRadius::all(px(ds::RADIUS)),
             ..default()
@@ -535,11 +521,7 @@ pub(super) fn title_menu(
             })
             .collect(),
             // Built by `dropdown` in the tool strip.
-            DesktopMenu::BrushShape
-            | DesktopMenu::EntityType
-            | DesktopMenu::LightType
-            | DesktopMenu::Face
-            | DesktopMenu::Material => return,
+            DesktopMenu::BrushShape | DesktopMenu::EntityType | DesktopMenu::LightType => return,
         };
         let width = if menu == DesktopMenu::File {
             214.

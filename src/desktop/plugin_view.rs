@@ -30,6 +30,7 @@ pub fn action_of(plugin: &str, action: &str) -> Result<Action, String> {
     let owned = |s: &str| (plugin.to_owned(), s.to_owned());
     match action.split_once(':') {
         Some(("toggle", flag)) => Ok(Action::UiFlag(plugin.into(), flag.into())),
+        Some(("editor", name)) => super::editor_ui::action(name),
         Some(("world", "sun")) => Ok(Action::AddSun),
         Some(("world", "no_atmosphere")) => Ok(Action::RemoveAtmosphere),
         Some(("world", sky)) if sky.starts_with("atmosphere:") => {
@@ -44,7 +45,7 @@ pub fn action_of(plugin: &str, action: &str) -> Result<Action, String> {
         Some(("mode", "")) => Ok(Action::PluginMode(None)),
         Some(("mode", mode)) => Ok(Action::PluginMode(Some(owned(mode)))),
         _ => Err(format!(
-            "`{action}` is not an action (run:, open:, pick:, mode:, toggle:, world:)"
+            "`{action}` is not an action (run:, open:, pick:, mode:, toggle:, world:, editor:)"
         )),
     }
 }
@@ -80,6 +81,16 @@ pub const CTX: &[mapper::api::Luau] = &[
         "UiCtx.sunlit",
         "boolean",
         "Whether the map has a sun (a directional light).",
+    ),
+    mapper::api::luau(
+        "UiCtx.inspector",
+        "any",
+        "What the Inspector shows: `state` (`none`, `one`, `many`, `draft`) and its groups (see `src/desktop/editor_ui.rs`).",
+    ),
+    mapper::api::luau(
+        "UiCtx.assets",
+        "{ search: string, files: { string }, saved: boolean }",
+        "The Assets tab: the search typed, the project's model files matching it, and whether the map is saved in a project.",
     ),
     mapper::api::luau(
         "UiCtx.flags",
@@ -133,6 +144,8 @@ pub fn context(
         "selected": selected,
         "world": facts.world,
         "sunlit": facts.sunlit,
+        "inspector": facts.inspector,
+        "assets": facts.assets,
         "flags": view
             .ui_flags
             .iter()
@@ -148,14 +161,26 @@ pub struct Facts {
     /// The world being shown ([`effective`]).
     pub world: serde_json::Value,
     pub sunlit: bool,
+    /// What the Inspector shows ([`super::editor_ui::inspector`]).
+    pub inspector: serde_json::Value,
+    /// The Assets tab: `search`, and the project's model files matching it.
+    pub assets: serde_json::Value,
 }
 
 impl Facts {
-    pub fn of(project: &mapper::Project, view: &View) -> Self {
+    /// `host`: this editor may open linked Modeler sources (not a guest).
+    pub fn of(
+        project: &mapper::Project,
+        root: Option<&std::path::Path>,
+        view: &View,
+        host: bool,
+    ) -> Self {
         let world = view.world_preview.as_ref().unwrap_or(&project.world);
         Facts {
             world: effective(world),
             sunlit: has_sun(project),
+            inspector: super::editor_ui::inspector(view, project, root, host),
+            assets: super::editor_ui::assets(view, root),
         }
     }
 }
@@ -221,8 +246,14 @@ pub fn editor() -> &'static Entry {
         tools: Vec::new(),
         at: Default::default(),
         ui: Some(UiScript {
-            source: include_str!("ui/world.luau").into(),
-            modules: Default::default(),
+            source: include_str!("ui/editor.luau").into(),
+            modules: [
+                ("world", include_str!("ui/world.luau")),
+                ("inspector", include_str!("ui/inspector.luau")),
+                ("assets", include_str!("ui/assets.luau")),
+            ]
+            .map(|(name, source)| (name.to_owned(), source.to_owned()))
+            .into(),
         }),
         icons: Vec::new(),
     });
@@ -248,7 +279,7 @@ pub fn settings(view: &View, entry: &Entry) -> BTreeMap<String, Element> {
 }
 
 /// The control for one value of a setting's type.
-fn control(
+pub(super) fn control(
     value: &serde_json::Value,
     param: &plugin::Param,
     bind: String,
@@ -437,6 +468,7 @@ fn sections_of(
     let kind = entity.and_then(plugins::kind_name);
     let sections = match place {
         Place::Inspector => &entry.at.inspector,
+        Place::Assets => &entry.at.assets,
         _ => &entry.at.world,
     };
     let all = settings(view, entry);
@@ -505,8 +537,11 @@ pub fn described(
     let selected = entity.and_then(|e| serde_json::to_value(e).ok());
     let at = match (place, &selected) {
         (Place::Toolbar, _) => Where::Toolbar,
-        (Place::Inspector, Some(entity)) => Where::Inspector(entity),
+        (Place::Inspector, Some(entity)) => Where::Inspector(Some(entity)),
+        // The editor's own Inspector also says what to do with nothing chosen.
+        (Place::Inspector, None) if entry.plugin == "editor" => Where::Inspector(None),
         (Place::Inspector, None) => return Vec::new(),
+        (Place::Assets, _) => Where::Assets,
         _ => Where::World,
     };
     let ctx = context(view, entry, selected.as_ref(), facts);
@@ -545,16 +580,18 @@ pub struct RootPlace(Place, usize);
 pub fn spawn(
     parent: &mut ChildSpawnerCommands,
     view: &View,
-    project: &mapper::Project,
+    facts: &Facts,
     place: Place,
     entity: Option<&MapEntity>,
 ) {
-    let facts = Facts::of(project, view);
     let mut drawn = false;
     for entry in entries(view) {
-        let trees = described(view, entry, place, entity, &facts);
+        let trees = described(view, entry, place, entity, facts);
         // In a panel, a rule sets each owner's sections apart.
-        if drawn && !trees.is_empty() && matches!(place, Place::World | Place::Inspector) {
+        if drawn
+            && !trees.is_empty()
+            && matches!(place, Place::World | Place::Inspector | Place::Assets)
+        {
             parent.spawn(ds::divider(false));
         }
         drawn |= !trees.is_empty();
@@ -574,6 +611,7 @@ pub fn spawn(
 pub fn redescribe(
     mut view: ResMut<View>,
     session: Res<Session>,
+    network: Option<Res<Network>>,
     mut roots: Query<(&PluginRoot, &RootPlace, &mut ElementRoot)>,
 ) {
     if !view.redescribe {
@@ -584,7 +622,8 @@ pub fn redescribe(
         return;
     };
     let project = &workspace.editor.project;
-    let facts = Facts::of(project, &view);
+    let host = network.as_ref().is_none_or(|n| n.0.is_host());
+    let facts = Facts::of(project, workspace.root().ok(), &view, host);
     let selected = view
         .selected
         .as_ref()
@@ -658,7 +697,10 @@ fn change_setting(
 }
 
 /// What plugin elements' buttons and fields do.
+/// Runs on the main thread: an action may open a native file dialog, which
+/// on macOS deadlocks when opened from a worker thread.
 pub fn events(
+    _main_thread: bevy::ecs::system::NonSendMarker,
     mut events: MessageReader<ElementEvent>,
     roots: Query<&PluginRoot>,
     session: Res<Session>,
@@ -684,7 +726,12 @@ pub fn events(
                 let Ok(PluginRoot(plugin)) = roots.get(*root) else {
                     continue;
                 };
-                if let Some(path) = bind.strip_prefix("world.") {
+                let editor = (plugin == "editor")
+                    .then(|| super::editor_ui::change(&session, &mut view, bind, value))
+                    .flatten();
+                if let Some(done) = editor {
+                    done
+                } else if let Some(path) = bind.strip_prefix("world.") {
                     keep_world(&session, &mut view, path, value)
                 } else {
                     match bind.strip_prefix("entity.") {

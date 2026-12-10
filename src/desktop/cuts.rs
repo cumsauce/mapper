@@ -1,30 +1,20 @@
 //! The Inspector's Cuts section: which solids a cut brush carves. Nothing
 //! ticked means every solid it overlaps, as over MCP.
-use super::{dialog, *};
+use super::*;
 use mapper::BrushOperation;
 
-/// Rows for each solid a cut could carve, ticked when the cut names it.
-pub fn section(parent: &mut ChildSpawnerCommands, project: &mapper::Project, cut: &MapEntity) {
+/// For a cut: whether it carves every solid it overlaps (`any`), and each
+/// solid it could carve, `{ id, name, on }`. Null for anything else.
+pub fn model(project: &mapper::Project, cut: &MapEntity) -> serde_json::Value {
     let EntityKind::Brush {
         operation: BrushOperation::Subtract,
         targets,
         ..
     } = &cut.kind
     else {
-        return;
+        return serde_json::Value::Null;
     };
-    text(parent, "CUTS", 11., ds::DIM);
-    text(
-        parent,
-        if targets.is_empty() {
-            "Every solid it overlaps."
-        } else {
-            "Only the ticked solids."
-        },
-        12.,
-        ds::DIM,
-    );
-    let rows = project
+    let solids: Vec<_> = project
         .entities
         .values()
         .filter(|e| {
@@ -37,18 +27,14 @@ pub fn section(parent: &mut ChildSpawnerCommands, project: &mapper::Project, cut
             )
         })
         .map(|solid| {
-            let action = Action::CutTarget(solid.id.clone());
-            dialog::Row {
-                label: solid.name.clone(),
-                meta: String::new(),
-                selected: false,
-                select: action.clone(),
-                icon: None,
-                check: Some((targets.contains(&solid.id), action)),
-            }
+            serde_json::json!({
+                "id": solid.id,
+                "name": solid.name,
+                "on": targets.contains(&solid.id),
+            })
         })
         .collect();
-    dialog::list(parent, rows, "No solids to cut.", None, None);
+    serde_json::json!({ "any": targets.is_empty(), "solids": solids })
 }
 
 /// Adds or drops `solid` from the selected cut's targets.

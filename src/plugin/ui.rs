@@ -29,6 +29,9 @@ pub struct Contributes {
     /// Sections of the World tab.
     #[serde(default)]
     pub world: Vec<Section>,
+    /// Sections of the Assets tab.
+    #[serde(default)]
+    pub assets: Vec<Section>,
     /// Entries in the menus.
     #[serde(default)]
     pub menus: Vec<MenuItem>,
@@ -64,6 +67,7 @@ impl Contributes {
                 .inspector
                 .iter()
                 .chain(&self.world)
+                .chain(&self.assets)
                 .any(|s| s.tools.iter().any(is) || s.fields.iter().any(|f| is(&f.tool)))
             || self.menus.iter().any(|m| is(&m.tool))
             || self.modes.iter().any(|m| m.tools.iter().any(is))
@@ -81,6 +85,7 @@ pub fn placements(tools: &[Tool], contributes: &Contributes) -> Contributes {
             Place::Toolbar => "toolbar",
             Place::Inspector => "inspector",
             Place::World => "world",
+            Place::Assets => "assets",
             Place::Menu => "menu",
         };
         loose.entry(name).or_default().push(tool);
@@ -109,6 +114,8 @@ pub fn placements(tools: &[Tool], contributes: &Contributes) -> Contributes {
                 };
                 if place == "inspector" {
                     all.inspector.push(section);
+                } else if place == "assets" {
+                    all.assets.push(section);
                 } else {
                     all.world.push(section);
                 }
@@ -256,6 +263,8 @@ pub enum Place {
     /// The World tab.
     #[default]
     World,
+    /// The Assets tab.
+    Assets,
     /// The File menu.
     Menu,
 }
@@ -410,7 +419,11 @@ pub fn check(all_tools: &[Tool], c: &Contributes) -> Result<(), String> {
             known("a strip", tool)?;
         }
     }
-    for (place, sections) in [("inspector", &c.inspector), ("world", &c.world)] {
+    for (place, sections) in [
+        ("inspector", &c.inspector),
+        ("world", &c.world),
+        ("assets", &c.assets),
+    ] {
         for section in sections {
             if !plain_id(&section.id) || !ids.insert((place, &section.id)) {
                 return Err(format!(

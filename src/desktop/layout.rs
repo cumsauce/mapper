@@ -322,10 +322,11 @@ fn workbench(
                             });
                         }
                         tool_options(stack, &theme, &view, project.definitions.as_ref());
+                        let facts = plugin_view::Facts::of(project, None, &view, true);
                         plugins::sections(
                             stack,
                             &view,
-                            project,
+                            &facts,
                             mapper::plugin::Place::Toolbar,
                             None,
                         );

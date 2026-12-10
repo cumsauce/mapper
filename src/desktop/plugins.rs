@@ -77,11 +77,11 @@ fn entry(
 pub fn sections(
     parent: &mut ChildSpawnerCommands,
     view: &View,
-    project: &mapper::Project,
+    facts: &plugin_view::Facts,
     place: Place,
     entity: Option<&MapEntity>,
 ) {
-    plugin_view::spawn(parent, view, project, place, entity);
+    plugin_view::spawn(parent, view, facts, place, entity);
 }
 
 /// The `type` of an entity's kind as written in a map (a plugin kind is its

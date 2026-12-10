@@ -137,39 +137,12 @@ pub(super) fn spawn_sidebar(
                     }
                 });
             if view.tab == SidebarTab::World {
-                plugins::sections(outline, &view, project, mapper::plugin::Place::World, None);
+                let facts = plugin_view::Facts::of(project, root, &view, true);
+                plugins::sections(outline, &view, &facts, mapper::plugin::Place::World, None);
             }
             if view.tab == SidebarTab::Assets {
-                text(outline, "Search project assets · Enter", 12., theme.dim);
-                outline.spawn((
-                    AssetSearch,
-                    ds::text_field(),
-                    EditableText::new(&view.asset_search),
-                    TextFont {
-                        font_size: FontSize::Px(13.),
-                        ..default()
-                    },
-                    TextColor(theme.fg),
-                    Node {
-                        min_height: px(theme.row),
-                        width: percent(100),
-                        padding: UiRect::all(px(5)),
-                        ..default()
-                    },
-                    BackgroundColor(theme.field),
-                ));
-                if let Some(root) = root {
-                    for asset in project_assets(root, &view.asset_search) {
-                        button(
-                            outline,
-                            &theme,
-                            asset.to_string_lossy(),
-                            Action::PlaceAsset(asset.clone()),
-                            false,
-                        );
-                    }
-                }
-                button(outline, &theme, "Import linked asset…", Action::Add, false);
+                let facts = plugin_view::Facts::of(project, root, &view, true);
+                plugins::sections(outline, &view, &facts, mapper::plugin::Place::Assets, None);
             }
             if view.tab == SidebarTab::Scene {
                 let mut groups: Vec<&str> = project
@@ -558,7 +531,7 @@ fn outline_row(
         });
 }
 
-fn project_assets(root: &Path, search: &str) -> Vec<PathBuf> {
+pub(super) fn project_assets(root: &Path, search: &str) -> Vec<PathBuf> {
     fn visit(root: &Path, dir: &Path, search: &str, out: &mut Vec<PathBuf>) {
         if out.len() >= 250 {
             return;
@@ -590,20 +563,4 @@ fn project_assets(root: &Path, search: &str) -> Vec<PathBuf> {
     visit(root, root, &search.to_lowercase(), &mut out);
     out.sort();
     out
-}
-
-pub(super) fn asset_search_input(
-    keys: Res<ButtonInput<KeyCode>>,
-    mut focus: ResMut<InputFocus>,
-    inputs: Query<&EditableText, With<AssetSearch>>,
-    mut view: ResMut<View>,
-) {
-    if !keys.just_pressed(KeyCode::Enter) {
-        return;
-    }
-    if let Some(input) = focus.get().and_then(|id| inputs.get(id).ok()) {
-        view.asset_search = input.value().to_string();
-        focus.clear();
-        view.ui_generation = None;
-    }
 }

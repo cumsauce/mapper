@@ -22,17 +22,9 @@ enum Refused {
 /// What a button in the section does.
 #[derive(Clone)]
 pub enum Op {
-    Set(String, serde_json::Value),
     Update(bool),
     Detach,
     Remove(bool),
-}
-
-/// A text control of a run's setting.
-#[derive(Component)]
-pub struct RunField {
-    run: String,
-    param: plugin::Param,
 }
 
 impl State {
@@ -56,26 +48,10 @@ fn manifest(root: Option<&Path>, id: &str) -> Option<plugin::Manifest> {
     plugin::installed(&library).0.remove(id)
 }
 
-fn shown(value: &serde_json::Value) -> String {
-    match value {
-        serde_json::Value::String(v) => v.clone(),
-        serde_json::Value::Array(p) => p
-            .iter()
-            .map(|n| n.to_string())
-            .collect::<Vec<_>>()
-            .join(", "),
-        v => v.to_string(),
-    }
-}
-
-/// The "Run" section, for a selected `plugin_run` entity.
-pub fn section(
-    parent: &mut ChildSpawnerCommands,
-    theme: &Theme,
-    view: &View,
-    root: Option<&Path>,
-    entity: &mapper::Entity,
-) {
+/// The Run group for a `plugin_run` entity: its name, plugin and tool, how
+/// much it made, a control per setting (`run.<param>`) if its plugin is
+/// enabled, and which edit was refused (`update`, `remove`), if one was.
+pub fn model(view: &View, root: Option<&Path>, entity: &mapper::Entity) -> serde_json::Value {
     let EntityKind::PluginRun {
         plugin: plugin_id,
         tool: tool_id,
@@ -84,154 +60,73 @@ pub fn section(
         ..
     } = &entity.kind
     else {
-        return;
+        return serde_json::Value::Null;
     };
     let run = &entity.name;
-    parent.spawn(ds::divider(false));
-    text(parent, "RUN", 11., ds::DIM);
-    text(
-        parent,
-        format!("{run}: {plugin_id} / {tool_id}  ({} made)", made.len()),
-        12.,
-        theme.dim,
-    );
     let tool = manifest(root, plugin_id.as_str())
         .and_then(|m| m.tools.into_iter().find(|t| t.id == *tool_id));
-    match tool {
-        None => text(
-            parent,
-            "This plugin or tool is not enabled in this project.",
-            12.,
-            theme.dim,
-        ),
-        Some(tool) => {
-            let edits = view.runs.edits(run);
-            for param in &tool.params {
+    let controls = tool.map(|tool| {
+        let edits = view.runs.edits(run);
+        tool.params
+            .iter()
+            .map(|param| {
                 let value = edits
                     .and_then(|e| e.get(&param.id))
                     .or_else(|| args.get(&param.id))
-                    .unwrap_or(&param.default)
-                    .clone();
-                control(parent, theme, run, param, &value);
-            }
-            button(
-                parent,
-                theme,
-                "Update",
-                Action::Run(Op::Update(false)),
-                false,
-            );
-        }
-    }
-    if view.runs.refused == Some(Refused::Update) {
-        button(
-            parent,
-            theme,
-            "Overwrite",
-            Action::Run(Op::Update(true)),
-            false,
-        );
-    }
-    button(parent, theme, "Detach", Action::Run(Op::Detach), false);
-    button(
-        parent,
-        theme,
-        "Remove",
-        Action::Run(Op::Remove(false)),
-        false,
-    );
-    if view.runs.refused == Some(Refused::Remove) {
-        button(
-            parent,
-            theme,
-            "Overwrite and remove",
-            Action::Run(Op::Remove(true)),
-            false,
-        );
-    }
+                    .unwrap_or(&param.default);
+                plugin_view::control(
+                    value,
+                    param,
+                    format!("run.{}", param.id),
+                    slopkit::element::Commit::Typing,
+                )
+            })
+            .collect::<Vec<_>>()
+    });
+    serde_json::json!({
+        "name": run,
+        "plugin": plugin_id,
+        "tool": tool_id,
+        "made": made.len(),
+        "controls": controls,
+        "refused": match view.runs.refused {
+            Some(Refused::Update) => Some("update"),
+            Some(Refused::Remove) => Some("remove"),
+            None => None,
+        },
+    })
 }
 
-fn control(
-    parent: &mut ChildSpawnerCommands,
-    theme: &Theme,
-    run: &str,
-    param: &plugin::Param,
+/// A setting of the selected run, kept for its Update. Text is read as the
+/// setting's type, and kept only when it is valid.
+pub fn set_param(
+    workspace: &mapper::workspace::Workspace,
+    view: &mut View,
+    id: &str,
     value: &serde_json::Value,
-) {
-    use plugin::ParamKind::*;
-    text(parent, &param.label, 12., theme.dim);
-    let set = |v| Action::Run(Op::Set(param.id.clone(), v));
-    match param.kind {
-        Boolean => {
-            let on = value.as_bool().unwrap_or(false);
-            button(
-                parent,
-                theme,
-                if on { "On" } else { "Off" },
-                set(serde_json::Value::Bool(!on)),
-                on,
-            );
+) -> Result<(), String> {
+    let project = &workspace.editor.project;
+    let Some(entity) = view.selected.as_deref().and_then(|s| owner(project, s)) else {
+        return Ok(());
+    };
+    let EntityKind::PluginRun { plugin, tool, .. } = &entity.kind else {
+        return Ok(());
+    };
+    let root = workspace.root().ok();
+    let param = manifest(root, plugin)
+        .and_then(|m| m.tools.into_iter().find(|t| t.id == *tool))
+        .and_then(|t| t.params.into_iter().find(|p| p.id == id))
+        .ok_or_else(|| format!("`{id}` is not a setting of this run"))?;
+    let value = match value {
+        serde_json::Value::String(text) => param.parse(text)?,
+        other => {
+            param.check(other)?;
+            other.clone()
         }
-        Choice if !param.options.is_empty() => {
-            let at = param
-                .options
-                .iter()
-                .position(|o| value.as_str() == Some(o))
-                .unwrap_or(0);
-            let next = &param.options[(at + 1) % param.options.len()];
-            let label = format!("{}  ▾", param.options[at]);
-            button(
-                parent,
-                theme,
-                label,
-                set(serde_json::Value::String(next.clone())),
-                false,
-            );
-        }
-        _ => {
-            parent.spawn((
-                RunField {
-                    run: run.to_owned(),
-                    param: param.clone(),
-                },
-                ds::text_field(),
-                EditableText::new(shown(value)),
-                TextFont {
-                    font_size: FontSize::Px(13.),
-                    ..default()
-                },
-                TextColor(theme.fg),
-                Node {
-                    min_height: px(theme.row),
-                    width: percent(100),
-                    padding: UiRect::all(px(5)),
-                    ..default()
-                },
-                BackgroundColor(theme.field),
-            ));
-        }
-    }
-}
-
-/// A setting's field keeps its value as it is typed, whenever it is valid,
-/// so Update never misses a field still being edited.
-pub fn commit_field(
-    inputs: Query<(&RunField, &EditableText), Changed<EditableText>>,
-    mut view: ResMut<View>,
-) {
-    for (field, input) in &inputs {
-        let Ok(value) = field.param.parse(&input.value().to_string()) else {
-            continue;
-        };
-        if view
-            .runs
-            .edits(&field.run)
-            .and_then(|e| e.get(&field.param.id))
-            != Some(&value)
-        {
-            set(&mut view.runs, &field.run, &field.param.id, value);
-        }
-    }
+    };
+    let run = entity.name.clone();
+    set(&mut view.runs, &run, id, value);
+    Ok(())
 }
 
 fn set(state: &mut State, run: &str, param: &str, value: serde_json::Value) {
@@ -271,10 +166,6 @@ pub fn act(
     };
     let run = entity.name.clone();
     let (shape, what, refuse) = match op {
-        Op::Set(param, value) => {
-            set(state, &run, param, value.clone());
-            return Ok(String::new());
-        }
         Op::Update(overwrite) => {
             let args = state.edits(&run).cloned().unwrap_or_default();
             let op = ShapeOp::Plugin {

@@ -40,6 +40,7 @@ Where a plugin puts its tools in the editor. Each entry names tools of the manif
 
 | Field | Type | |
 | --- | --- | --- |
+| `assets`? | `{Section}` | Sections of the Assets tab. |
 | `inspector`? | `{Section}` | Sections of the Inspector, for selections of some kinds. |
 | `menus`? | `{MenuItem}` | Entries in the menus. |
 | `modes`? | `{Mode}` | Edit modes: a choice in the mode menu that swaps the tool column for the mode's own tools. |
@@ -151,7 +152,7 @@ A shaping op written in Luau: `{"op": id, ...args}` runs `script`, which returns
 
 A part of the editor that can hold a plugin tool.
 
-`"toolbar" \| "inspector" \| "world" \| "menu"`
+`"toolbar" \| "inspector" \| "world" \| "assets" \| "menu"`
 
 ## `ReportDecl`
 
