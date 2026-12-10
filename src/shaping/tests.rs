@@ -151,3 +151,42 @@ fn paint_copy_mirror_and_scatter() {
         .collect();
     assert_eq!(heights.len(), 4);
 }
+
+#[test]
+fn delete_takes_ids_groups_kinds_and_their_cuts() {
+    let mut editor = Editor::new(Project::new("d")).unwrap();
+    let brush = |id: &str, op: BrushOperation, group: Option<&str>, targets: Vec<String>| {
+        let mut e = Entity::new(
+            id,
+            id,
+            EntityKind::Brush {
+                operation: op,
+                size: [1.; 3],
+                material: None,
+                targets,
+                mapping: Default::default(),
+                faces: Default::default(),
+                shape: Default::default(),
+            },
+        );
+        e.group = group.map(str::to_owned);
+        Command::Put { entity: e }
+    };
+    editor
+        .apply(vec![
+            brush("a", BrushOperation::Add, Some("town"), vec![]),
+            brush("b", BrushOperation::Add, Some("town"), vec![]),
+            brush("c", BrushOperation::Add, None, vec![]),
+            brush("cut", BrushOperation::Subtract, None, vec!["a".into()]),
+        ])
+        .unwrap();
+    run(
+        &mut editor,
+        serde_json::json!([{"op": "delete", "group": "town"}]),
+    );
+    let left: Vec<&String> = editor.project.entities.keys().collect();
+    assert_eq!(left, ["c"]);
+    let ops: Vec<ShapeOp> =
+        serde_json::from_value(serde_json::json!([{"op": "delete", "group": "nobody"}])).unwrap();
+    assert!(apply(&editor.project, &ops).is_err());
+}

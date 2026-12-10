@@ -147,6 +147,17 @@ pub enum ShapeOp {
         #[serde(default)]
         group: Option<String>,
     },
+    /// Delete entities: those named in `ids`, every member of `group`, and
+    /// every entity of `kind` (such as `road_node`), together. Cuts aimed only
+    /// at a deleted brush go with it. At least one must be given and match.
+    Delete {
+        #[serde(default)]
+        ids: Vec<String>,
+        #[serde(default)]
+        group: Option<String>,
+        #[serde(default)]
+        kind: Option<String>,
+    },
     RenameGroup {
         from: String,
         to: String,

@@ -536,6 +536,45 @@ pub(super) fn run(
             project.entities.insert(id.clone(), copy);
             touched.insert(id.clone());
         }
+        ShapeOp::Delete { ids, group, kind } => {
+            if ids.is_empty() && group.is_none() && kind.is_none() {
+                return Err("delete needs ids, group or kind".into());
+            }
+            if let Some(missing) = ids.iter().find(|id| !project.entities.contains_key(*id)) {
+                return Err(format!("no entity `{missing}`"));
+            }
+            let mut gone: BTreeSet<String> = ids.iter().cloned().collect();
+            gone.extend(
+                project
+                    .entities
+                    .values()
+                    .filter(|e| {
+                        group.as_ref().is_some_and(|g| e.group.as_ref() == Some(g))
+                            || kind
+                                .as_ref()
+                                .is_some_and(|k| crate::generate::tag(&e.kind) == k)
+                    })
+                    .map(|e| e.id.clone()),
+            );
+            if gone.is_empty() {
+                return Err("nothing matches".into());
+            }
+            // Cuts that only served what goes.
+            let cuts: Vec<String> = project
+                .entities
+                .values()
+                .filter(|e| {
+                    matches!(&e.kind, EntityKind::Brush { operation: crate::BrushOperation::Subtract, targets, .. }
+                        if !targets.is_empty() && targets.iter().all(|t| gone.contains(t)))
+                })
+                .map(|e| e.id.clone())
+                .collect();
+            gone.extend(cuts);
+            for id in gone {
+                project.entities.remove(&id);
+                touched.insert(id);
+            }
+        }
         ShapeOp::RenameGroup { from, to } => {
             let mut found = false;
             for entity in project.entities.values_mut() {
