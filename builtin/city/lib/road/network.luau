@@ -436,11 +436,10 @@ function M.road_below(net, own, p, y)
 	return false
 end
 
--- Where ramps join the road at `index`: {slip, wide, gap = {a, b} or nil}.
+-- Where ramps join the road at `index`: {slip, wide, gap = {a, b} or nil};
+-- gap is where the ramp cuts the sidewalk (road/ramp_gap).
 function M.openings(net, index)
 	local host = net.roads[index]
-	local reach = width(host.profile) / 2 + host.profile.sidewalk
-	local half = width(host.profile) / 2
 	local found = {}
 	for _, ramp in net.roads do
 		for _, slip in { ramp.slip or false, ramp.branch or false } do
@@ -448,37 +447,7 @@ function M.openings(net, index)
 				continue
 			end
 			local wide = width(ramp.profile)
-			local gap = nil
-			local all = ax.span(ramp.axis, ramp.setback[1], ramp.axis.length - ramp.setback[2])
-			local anchor = ax.sample(host.axis, slip.s).p
-			for j = 1, #all - 1 do
-				local w0, w1 = all[j], all[j + 1]
-				for k = 0, 3 do
-					local t = k / 4
-					local p = add(w0.p, scale(sub(w1.p, w0.p), t))
-					if length(sub(p, anchor)) > 150 then
-						continue
-					end
-					local s = slip.s
-					for _ = 1, 4 do
-						local x = ax.sample(host.axis, s)
-						s = util.clamp(x.s + dot(sub(p, x.p), x.d), 0, host.axis.length)
-					end
-					local x = ax.sample(host.axis, s)
-					local out = dot(sub(p, x.p), right(x.d)) * slip.side
-					if
-						math.abs(w0.y - x.y) < 3
-						and out - wide / 2 < reach - 0.05
-						and out + wide / 2 > half + 0.05
-					then
-						if gap then
-							gap = { math.min(gap[1], s), math.max(gap[2], s) }
-						else
-							gap = { s, s }
-						end
-					end
-				end
-			end
+			local gap = require("road/ramp_gap").gap(host, ramp, slip)
 			table.insert(found, { slip = slip, wide = wide, gap = gap })
 		end
 	end

@@ -447,19 +447,18 @@ park path ground carries a `path` walk from its corner on the block's edge
 to the middle, where they all meet. A waterfront's promenade carries a
 `promenade` walk down its middle, from one side street to the other.
 
-Beside water grounds, a waterfront's land is the block less the water grown
-by 1.5 m (`geo.offset`, `geo.boolean`), and the quay runs along every side of
-that land which is not the block's edge, with the water on its right: it
-follows any shore, round an inlet, a pool or a river's loop, at 1.5 m from
-the water all along, a `quay` item per straight piece with a `railing`
-0.35 m behind and bollards every 7 m. Pieces of one quay whose ends meet are
-drawn as one closed wall, the coping and railing mitred at the bends. The
+A waterfront's water is every water ground near the block and, with
+`water_level`, wherever a terrain lies below that level (`terrain.contour`).
+The land is the block less the water grown by 1.5 m (`geo.offset`,
+`geo.boolean`): the quay runs along every side of it that is not the block's
+edge, 1.5 m from the water, round inlets, loops and ponds inside the block
+(the grounds then have `holes`, and the pond keeps its own quay and
+promenade all round), a `quay` item per straight piece with a `railing`
+0.35 m behind and bollards every 7 m, closed and mitred at the bends. The
 promenade is the land within its width of the quay, so it keeps its width
-round any bend; each piece of it is its own `Promenade` ground with the
-quay, furniture and its middle walk on the piece they stand on. Under a
-`water_level` only (no water grounds), the land's edge is still sampled
-across the block (the promenade then offset with round outer joins and
-trimmed inner crossings, `shore.offset`).
+round any bend; each piece is its own `Promenade` ground. Water that stays
+off the block (a street between) gets a promenade along the side facing it
+and no quay. Islands in a terrain lake are taken as water.
 
 Filling a suburb again (or `city_grid` again) removes the junctions its
 cul-de-sacs made on the outer road: the outer road's two halves are joined
@@ -515,6 +514,10 @@ building's longest wall, 1.5 m out, where the garage's `door` walk ends).
 Line items (`quay`, `railing`) of one ground that meet end to start join:
 the generator mitres a quay's coping and keeps its wall closed at the bend
 (`models.joints`, `models.coping` in lib/lot/models).
+
+`holes` are rings of local `[x, y, z]` corners inside a ground's outline
+left open: nothing is paved, planted or parked in them (draped grounds
+too); `geo.fill` triangulates the outline less its holes.
 
 ### A whole town at once
 
@@ -643,13 +646,12 @@ The `roads` report adds `walk_count` (the roads' walk segments),
   with a `crossing` segment across the road's end, owned by the node, so a
   dead-end street walks as one piece. A ramp with sidewalks meets its host (`walks.mouths`): its outer sidewalk
   runs to the ramp's end beside the slip lane's pushed kerb; its inner one
-  stops at the first point clear of the host's paving. Each then joins, by
-  one `sidewalk` segment owned by the ramp, the nearest point of the host's
-  sidewalk on that side (within 30 m) reachable without crossing the ramp's,
-  the host's or the slip lane's carriageway (checked at 21 points). The host's own
-  sidewalk walk stops where the ramp's paving reaches it (`walks.edge_gap`,
-  half a meter clear) and goes on along the slip lane's pushed kerb line, so
-  it never steps across the ramp's end; a `crossing` segment spans the cut. Beside a slip lane the host's sidewalk walk
+  stops at the first point clear of the host's paving. Each joins the
+  nearest host sidewalk point it reaches without crossing a carriageway.
+  Where the ramp cuts the host's sidewalk (`road/ramp_gap`, used by
+  `network.openings`), the drawn sidewalk and its walk both stop where the
+  ramp's paving overlaps the sidewalk band, half a meter clear, and beside
+  the slip lane both follow the pushed kerb; a `crossing` walk spans the cut. Beside a slip lane the host's sidewalk walk
   is pushed out with its kerb (the same push as road/cross), sampled every
   3 m along the slip lane.
 - Stops: bus stops from `bus_stop` props are exactly where road/dress stood

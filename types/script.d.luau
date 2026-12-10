@@ -482,6 +482,10 @@ declare generated: {
 	data: (name: string) -> any,
 	--- What the generators warn about for the map as it stands.
 	warnings: () -> {string},
+	--- The triangles the map draws as it stands, generated ones included: those of `entity` (an ID, or an owner's ID before `#`), whose material starts with `material`; `far` adds distant levels, `uvs` the texture coordinates.
+	meshes: (spec: { entity: string?, material: string?, far: boolean?, uvs: boolean? }?) -> { { entity: string, material: string?, detail: string, positions: {Vec3}, indices: {number}, uvs: {{number}}? } },
+	--- The entities the generators make of the map as it stands (IDs `owner#...`), of one kind's `type` if given.
+	entities: (kind: string?) -> {Entity},
 }
 --- A module from the plugin's `lib` folder, loaded once.
 declare require: (name: string) -> any
@@ -530,6 +534,8 @@ declare geo: {
 	boolean: (a: {Ring}, b: {Ring}, op: "union" | "difference" | "intersection") -> {Ring},
 	--- Rings grown by `by` meters (shrunk when negative), corners round unless `join` says: outer rings counter-clockwise, holes clockwise.
 	offset: (rings: {Ring}, by: number, join: ("round" | "miter" | "square")?) -> {Ring},
+	--- Triangles filling a ring less its holes, as one-based indices into the ring's corners followed by each hole's.
+	fill: (ring: Ring, holes: {Ring}?) -> {{number}},
 }
 declare curve: {
 	--- An alignment of straights, clothoids and arcs through plan points.
@@ -564,4 +570,6 @@ declare terrain: {
 	carve: (terrain: string, points: {Vec3}, width: number, depth: number) -> (),
 	--- Sink a terrain under surfaces so none shows through; how many samples moved.
 	under: (terrain: string, surfaces: {{Vec3}}, drop: number?) -> number,
+	--- Where a terrain lies below `level`, as rings (within `area` if given): outer rings counter-clockwise, holes clockwise.
+	contour: (terrain: string, level: number, area: {Ring}?) -> {Ring},
 }

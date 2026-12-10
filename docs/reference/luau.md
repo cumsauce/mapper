@@ -45,6 +45,8 @@ Definitions for editors: [`types/script.d.luau`](../../types/script.d.luau).
 | --- | --- | --- |
 | `generated.data` | `(name: string) -> any` | A named result of the generators for the map as it stands, such as `lanes`. |
 | `generated.warnings` | `() -> {string}` | What the generators warn about for the map as it stands. |
+| `generated.meshes` | `(spec: { entity: string?, material: string?, far: boolean?, uvs: boolean? }?) -> { { entity: string, material: string?, detail: string, positions: {Vec3}, indices: {number}, uvs: {{number}}? } }` | The triangles the map draws as it stands, generated ones included: those of `entity` (an ID, or an owner's ID before `#`), whose material starts with `material`; `far` adds distant levels, `uvs` the texture coordinates. |
+| `generated.entities` | `(kind: string?) -> {Entity}` | The entities the generators make of the map as it stands (IDs `owner#...`), of one kind's `type` if given. |
 
 ### Globals
 
@@ -82,6 +84,7 @@ Definitions for editors: [`types/script.d.luau`](../../types/script.d.luau).
 | `geo.flood_trace` | `(spec: TraceSpec) -> { reached: {boolean}, paths: {TracePath}, rings: {Ring} }` | The walk grid of `grid.flood` traced: a shortest way from a start to each target it reaches, and with `outline` the outlines of the reached area grown by `grow` and simplified within `simplify`. |
 | `geo.boolean` | `(a: {Ring}, b: {Ring}, op: "union" \| "difference" \| "intersection") -> {Ring}` | The union, difference (a less b) or intersection of two sets of rings: outer rings counter-clockwise, holes clockwise. |
 | `geo.offset` | `(rings: {Ring}, by: number, join: ("round" \| "miter" \| "square")?) -> {Ring}` | Rings grown by `by` meters (shrunk when negative), corners round unless `join` says: outer rings counter-clockwise, holes clockwise. |
+| `geo.fill` | `(ring: Ring, holes: {Ring}?) -> {{number}}` | Triangles filling a ring less its holes, as one-based indices into the ring's corners followed by each hole's. |
 
 ### `curve`
 
@@ -111,6 +114,7 @@ Definitions for editors: [`types/script.d.luau`](../../types/script.d.luau).
 | `terrain.level` | `(terrain: string, spec: Level) -> ()` | Level a terrain under capsules, tunnelling under deep corridors. |
 | `terrain.carve` | `(terrain: string, points: {Vec3}, width: number, depth: number) -> ()` | Cut a channel along points whose heights are the surface. |
 | `terrain.under` | `(terrain: string, surfaces: {{Vec3}}, drop: number?) -> number` | Sink a terrain under surfaces so none shows through; how many samples moved. |
+| `terrain.contour` | `(terrain: string, level: number, area: {Ring}?) -> {Ring}` | Where a terrain lies below `level`, as rings (within `area` if given): outer rings counter-clockwise, holes clockwise. |
 
 ### Types
 
@@ -190,6 +194,7 @@ Definitions for editors: [`types/generator.d.luau`](../../types/generator.d.luau
 | `geo.flood_trace` | `(spec: TraceSpec) -> { reached: {boolean}, paths: {TracePath}, rings: {Ring} }` | The walk grid of `grid.flood` traced: a shortest way from a start to each target it reaches, and with `outline` the outlines of the reached area grown by `grow` and simplified within `simplify`. |
 | `geo.boolean` | `(a: {Ring}, b: {Ring}, op: "union" \| "difference" \| "intersection") -> {Ring}` | The union, difference (a less b) or intersection of two sets of rings: outer rings counter-clockwise, holes clockwise. |
 | `geo.offset` | `(rings: {Ring}, by: number, join: ("round" \| "miter" \| "square")?) -> {Ring}` | Rings grown by `by` meters (shrunk when negative), corners round unless `join` says: outer rings counter-clockwise, holes clockwise. |
+| `geo.fill` | `(ring: Ring, holes: {Ring}?) -> {{number}}` | Triangles filling a ring less its holes, as one-based indices into the ring's corners followed by each hole's. |
 
 ### `paint`
 

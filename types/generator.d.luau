@@ -255,6 +255,8 @@ declare geo: {
 	boolean: (a: {Ring}, b: {Ring}, op: "union" | "difference" | "intersection") -> {Ring},
 	--- Rings grown by `by` meters (shrunk when negative), corners round unless `join` says: outer rings counter-clockwise, holes clockwise.
 	offset: (rings: {Ring}, by: number, join: ("round" | "miter" | "square")?) -> {Ring},
+	--- Triangles filling a ring less its holes, as one-based indices into the ring's corners followed by each hole's.
+	fill: (ring: Ring, holes: {Ring}?) -> {{number}},
 }
 declare paint: {
 	--- The name of a generated shader material for a paint sheet.

@@ -929,7 +929,7 @@
       ],
       "kind_docs": {
         "ground": {
-          "about": "Open ground inside an outline of local [x, y, z] corners: surface paving, asphalt, parking (painted bays), grass, dirt, gravel, plaza (stone setts) or water (glossy, rippled, with shallows and foam along the banks). fence is a height, trees the spacing of scattered trees, cars the share of parking bays filled. items stand fountains, monuments, benches, lamps, kiosks, bollards, planters, trees, railings and quay walls on it. A `drape` ground follows the terrain inside its outline, `lift` meters over it, easing over `ease` meters to the outline's heights at its edges; off a terrain it is flat. props gives `tree`, `parked_car` and item models (a key per item kind) as in a road profile; without them built-in stand-ins are used. walks are polylines people walk (local [x, z] points, a width and a kind: plaza, path, promenade or footpath): the generator publishes them as `walks` game data and wears trodden lines along them into the surface, more with `weather` (0 new to 1 worn; it also ages the surface). A parking surface publishes its bays as `parking` game data (kind lot, the heading a parked car faces, and the aisle point it drives in from), and its aisles as `aisle` walks reaching the lot's edge unless `walks` gives them. city_fill writes these.",
+          "about": "Open ground inside an outline of local [x, y, z] corners: surface paving, asphalt, parking (painted bays), grass, dirt, gravel, plaza (stone setts) or water (glossy, rippled, with shallows and foam along the banks). fence is a height, trees the spacing of scattered trees, cars the share of parking bays filled. items stand fountains, monuments, benches, lamps, kiosks, bollards, planters, trees, railings and quay walls on it. A `drape` ground follows the terrain inside its outline, `lift` meters over it, easing over `ease` meters to the outline's heights at its edges; off a terrain it is flat. props gives `tree`, `parked_car` and item models (a key per item kind) as in a road profile; without them built-in stand-ins are used. walks are polylines people walk (local [x, z] points, a width and a kind: plaza, path, promenade or footpath): the generator publishes them as `walks` game data and wears trodden lines along them into the surface, more with `weather` (0 new to 1 worn; it also ages the surface). A parking surface publishes its bays as `parking` game data (kind lot, the heading a parked car faces, and the aisle point it drives in from), and its aisles as `aisle` walks reaching the lot's edge unless `walks` gives them. holes are rings of local [x, y, z] corners inside the outline left open (a pond the ground goes round): nothing is laid, planted or parked in them. city_fill writes these.",
           "schema": {
             "type": "object",
             "properties": {
@@ -1179,6 +1179,24 @@
                 "minimum": 0,
                 "maximum": 1,
                 "description": "How worn the surface is, 0 new to 1 badly worn: ages it and deepens the trodden lines along its walks. Default: lightly aged (0.3)."
+              },
+              "holes": {
+                "type": "array",
+                "maxItems": 50,
+                "description": "Rings inside the outline left open, such as a pond the ground goes round: local `[x, y, z]` corners each.",
+                "items": {
+                  "type": "array",
+                  "minItems": 3,
+                  "maxItems": 2000,
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 3,
+                    "maxItems": 3
+                  }
+                }
               }
             },
             "required": [
@@ -2370,7 +2388,7 @@
     {
       "id": "city_fill",
       "script": "ops/city_fill.luau",
-      "about": "Fill the blocks between roads with lots, buildings and open ground, by district: downtown, midtown, houses, industrial, park, parking (a multi-storey car park on a block of 4000 m² or more), plaza (a paved square round a fountain or monument, with benches, trees, lamps and kiosks; buildings on the short sides of a large block), waterfront (a quay wall following the water's edge where it reaches in, a promenade along the water and low mixed buildings behind) or suburb (cul-de-sac streets with turnarounds branching from the surrounding road of a large block, detached houses facing every street). Running it again with the same `id` replaces what it made, a suburb's streets included: where a cul-de-sac split a road, the road is joined back into one. Every building gets an `address` {street, number} on the street it fronts (the road's name, or its ID without a piece's `-N`; odd numbers on the left, even on the right, rising along the road about 2 per 10 m). Plazas, promenades and park paths get `walks` reaching the block's edge. Unless `level` is false it sinks the terrain under what it made; unless `drape` is false its grounds follow the terrain; each building stands on the lowest ground under it.",
+      "about": "Fill the blocks between roads with lots, buildings and open ground, by district: downtown, midtown, houses, industrial, park, parking (a multi-storey car park on a block of 4000 m² or more), plaza (a paved square round a fountain or monument, with benches, trees, lamps and kiosks; buildings on the short sides of a large block), waterfront (a quay wall following the water's edge wherever it reaches in, round inlets, loops and ponds inside the block too, a promenade of even width along it and low mixed buildings behind) or suburb (cul-de-sac streets with turnarounds branching from the surrounding road of a large block, detached houses facing every street). Running it again with the same `id` replaces what it made, a suburb's streets included: where a cul-de-sac split a road, the road is joined back into one. Every building gets an `address` {street, number} on the street it fronts (the road's name, or its ID without a piece's `-N`; odd numbers on the left, even on the right, rising along the road about 2 per 10 m). Plazas, promenades and park paths get `walks` reaching the block's edge. Unless `level` is false it sinks the terrain under what it made; unless `drape` is false its grounds follow the terrain; each building stands on the lowest ground under it.",
       "params_schema": {
         "type": "object",
         "properties": {
@@ -2457,7 +2475,7 @@
               "number",
               "null"
             ],
-            "description": "For waterfront: terrain under this height counts as water, besides grounds of surface water."
+            "description": "For waterfront: terrain under this height counts as water (its contour, terrain.contour), besides grounds of surface water."
           },
           "margin": {
             "type": [

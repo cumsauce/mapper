@@ -1,10 +1,11 @@
 //! Booleans and offsets of plan regions bounded by rings: union, difference
-//! and intersection of two sets of rings, and growing or shrinking a set by
-//! a distance (Clipper2, through Manifold's cross sections). Each ring given
+//! and intersection of two sets of rings, growing or shrinking a set by a
+//! distance (Clipper2, through Manifold's cross sections), and triangles
+//! filling a ring with holes. Each ring given
 //! fills its inside whichever way it is wound, and overlapping rings merge.
 //! Results come back as outer rings wound counter-clockwise (positive
 //! `geo.area`) and holes wound clockwise.
-use manifold_csg::{CrossSection, FillRule, JoinType, OpType};
+use manifold_csg::{CrossSection, FillRule, JoinType, OpType, triangulate_polygons};
 use mlua::{Lua, Table};
 
 pub(crate) const LUAU: &[crate::api::Luau] = &[
@@ -18,12 +19,17 @@ pub(crate) const LUAU: &[crate::api::Luau] = &[
         "(rings: {Ring}, by: number, join: (\"round\" | \"miter\" | \"square\")?) -> {Ring}",
         "Rings grown by `by` meters (shrunk when negative), corners round unless `join` says: outer rings counter-clockwise, holes clockwise.",
     ),
+    crate::api::luau(
+        "geo.fill",
+        "(ring: Ring, holes: {Ring}?) -> {{number}}",
+        "Triangles filling a ring less its holes, as one-based indices into the ring's corners followed by each hole's.",
+    ),
 ];
 
 /// Corners of a round join per full turn.
 const ROUND: i32 = 64;
 
-fn section(rings: &[Vec<[f32; 2]>]) -> CrossSection {
+pub(crate) fn section(rings: &[Vec<[f32; 2]>]) -> CrossSection {
     let polygons: Vec<Vec<[f64; 2]>> = rings
         .iter()
         .filter(|r| r.len() >= 3)
@@ -35,7 +41,7 @@ fn section(rings: &[Vec<[f32; 2]>]) -> CrossSection {
     CrossSection::from_polygons_with_fill_rule(&polygons, FillRule::NonZero)
 }
 
-fn rings(section: &CrossSection) -> Vec<Vec<[f32; 2]>> {
+pub(crate) fn rings(section: &CrossSection) -> Vec<Vec<[f32; 2]>> {
     section
         .to_polygons()
         .into_iter()
@@ -77,7 +83,66 @@ pub(crate) fn offset(
     Ok(rings(&grown))
 }
 
+fn signed(ring: &[[f32; 2]]) -> f32 {
+    let n = ring.len();
+    (0..n)
+        .map(|i| ring[i][0] * ring[(i + 1) % n][1] - ring[(i + 1) % n][0] * ring[i][1])
+        .sum::<f32>()
+}
+
+/// Triangles filling `ring` less `holes`: indices (from 0) into the ring's
+/// corners followed by each hole's, in the order given.
+pub(crate) fn fill(ring: &[[f32; 2]], holes: &[Vec<[f32; 2]>]) -> Result<Vec<[usize; 3]>, String> {
+    if ring.len() < 3 {
+        return Err("fill needs a ring of at least three corners".into());
+    }
+    // The outline counter-clockwise and the holes clockwise; `given` maps
+    // each corner handed on back to its index as given.
+    let mut polygons = Vec::new();
+    let mut given = Vec::new();
+    let mut offset = 0;
+    for (k, r) in std::iter::once(ring)
+        .chain(holes.iter().map(|h| h.as_slice()))
+        .enumerate()
+    {
+        if r.len() >= 3 {
+            let flip = (signed(r) > 0.) != (k == 0);
+            let order: Vec<usize> = if flip {
+                (0..r.len()).rev().collect()
+            } else {
+                (0..r.len()).collect()
+            };
+            polygons.push(
+                order
+                    .iter()
+                    .map(|&i| [r[i][0] as f64, r[i][1] as f64])
+                    .collect::<Vec<_>>(),
+            );
+            given.extend(order.iter().map(|&i| offset + i));
+        }
+        offset += r.len();
+    }
+    let found = triangulate_polygons(&polygons, 1e-9).unwrap_or_default();
+    Ok(found
+        .into_iter()
+        .map(|t| t.map(|i| given[i as usize]))
+        .collect())
+}
+
 pub(crate) fn add(lua: &Lua, geo: &Table) -> mlua::Result<()> {
+    geo.set(
+        "fill",
+        lua.create_function(
+            |_, (ring, holes): (Vec<[f32; 2]>, Option<Vec<Vec<[f32; 2]>>>)| {
+                let found =
+                    fill(&ring, &holes.unwrap_or_default()).map_err(mlua::Error::runtime)?;
+                Ok(found
+                    .into_iter()
+                    .map(|t| t.map(|i| i + 1).to_vec())
+                    .collect::<Vec<Vec<usize>>>())
+            },
+        )?,
+    )?;
     geo.set(
         "boolean",
         lua.create_function(
@@ -147,6 +212,23 @@ mod tests {
         assert!((area(&u[0]) - 7.).abs() < 1e-3);
         assert!((area(&i[0]) - 1.).abs() < 1e-3);
         assert!(boolean(&a, &b, "xor").is_err());
+    }
+
+    #[test]
+    fn a_fill_leaves_the_hole_empty() {
+        let outer = square(0., 0., 10., 10.);
+        let hole = vec![[4., 4.], [6., 4.], [6., 6.], [4., 6.]];
+        let all: Vec<[f32; 2]> = outer.iter().chain(hole.iter()).copied().collect();
+        let tris = fill(&outer, &[hole]).unwrap();
+        let covered: f32 = tris
+            .iter()
+            .map(|t| signed(&[all[t[0]], all[t[1]], all[t[2]]]).abs() / 2.)
+            .sum();
+        assert!((covered - 96.).abs() < 1e-3, "{covered}");
+        for t in &tris {
+            let c = [0, 1].map(|a| (all[t[0]][a] + all[t[1]][a] + all[t[2]][a]) / 3.);
+            assert!(!(c[0] > 4. && c[0] < 6. && c[1] > 4. && c[1] < 6.), "{t:?}");
+        }
     }
 
     #[test]

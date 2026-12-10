@@ -15,6 +15,7 @@ pub mod plugin;
 pub mod procedural;
 pub mod script;
 pub mod shaping;
+pub mod testing;
 pub mod workspace;
 
 use serde::{Deserialize, Serialize};

@@ -203,6 +203,18 @@ return function(args)
 		for key, x in extra or {} do
 			kind[key] = x
 		end
+		-- Holes come as plan rings and lie at the outline's height there.
+		if kind.holes then
+			local holes = {}
+			for _, hole in kind.holes do
+				local ring3 = {}
+				for i, p in hole do
+					ring3[i] = { p[1], height(p) + lift, p[2] }
+				end
+				holes[#holes + 1] = ring3
+			end
+			kind.holes = net.list(holes)
+		end
 		return kind
 	end
 	-- The lowest ground under a footprint, so it never floats.
@@ -268,13 +280,13 @@ return function(args)
 	-- The block's own ground, which buildings sit on. `opts`: lift over the
 	-- street, drape_lift over the terrain when draped, items, and sink =
 	-- false to leave the terrain alone under it and the rest of the block's
-	-- grounds (when draped), walks (see lib/lot/trodden).
+	-- grounds (when draped), walks (see lib/lot/trodden), holes (plan rings).
 	function F.base(ring, surface, trees, cars, opts)
 		opts = opts or {}
 		local lift = opts.lift or LIFT
 		local extra = nil
-		if opts.items or opts.walks then
-			extra = { items = opts.items, walks = opts.walks }
+		if opts.items or opts.walks or opts.holes then
+			extra = { items = opts.items, walks = opts.walks, holes = opts.holes }
 		end
 		if opts.sink == false then
 			sinking = false

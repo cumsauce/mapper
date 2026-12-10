@@ -51,6 +51,31 @@ local function build(ctx, e)
 		world[i] = geo.transform(p, e.transform)
 		ring[i] = { world[i][1], world[i][3] }
 	end
+	-- Holes, such as a pond the ground goes round: nothing is laid in them.
+	local holes, hole_world = {}, {}
+	for _, hole in k.holes or {} do
+		if #hole >= 3 then
+			local plan_ring = {}
+			for i, p in hole do
+				local w = geo.transform(p, e.transform)
+				hole_world[#hole_world + 1] = w
+				plan_ring[i] = { w[1], w[3] }
+			end
+			holes[#holes + 1] = plan_ring
+		end
+	end
+	-- On the ground: inside the outline and in no hole.
+	local function on(p)
+		if not inside(ring, p) then
+			return false
+		end
+		for _, hole in holes do
+			if inside(hole, p) then
+				return false
+			end
+		end
+		return true
+	end
 	-- The longest side sets the grain: stripes and rows run square to it.
 	local long = geo.longest(ring)
 	local along = vec.unit(vec.sub(ring[long % n + 1], ring[long]))
@@ -144,15 +169,27 @@ local function build(ctx, e)
 			end
 			return { p[1], h, p[2] }
 		end
-		for _, t in ipairs(drape.pieces(ring, CELL)) do
+		for _, t in ipairs(drape.pieces(ring, CELL, holes)) do
 			local a, b, c = at(t[1]), at(t[2]), at(t[3])
 			local uv = { localp(t[1]), localp(t[2]), localp(t[3]) }
 			d:textured(material, { a, b, c, c }, { uv[1], uv[2], uv[3], uv[3] }, { 0, 1, 0 })
 		end
 	else
-		for _, t in ipairs(geo.triangulate(ring)) do
-			local p = { world[t[1]], world[t[2]], world[t[3]] }
-			local uv = { localp(ring[t[1]]), localp(ring[t[2]]), localp(ring[t[3]]) }
+		local corners, flat = world, ring
+		local triangles
+		if #holes > 0 then
+			corners, flat = table.clone(world), table.clone(ring)
+			for _, w in hole_world do
+				corners[#corners + 1] = w
+				flat[#flat + 1] = { w[1], w[3] }
+			end
+			triangles = geo.fill(ring, holes)
+		else
+			triangles = geo.triangulate(ring)
+		end
+		for _, t in ipairs(triangles) do
+			local p = { corners[t[1]], corners[t[2]], corners[t[3]] }
+			local uv = { localp(flat[t[1]]), localp(flat[t[2]]), localp(flat[t[3]]) }
 			-- A repeated corner pads the triangle out to a quad.
 			d:textured(material, { p[1], p[2], p[3], p[3] }, { uv[1], uv[2], uv[3], uv[3] }, { 0, 1, 0 })
 		end
@@ -222,7 +259,7 @@ local function build(ctx, e)
 				local q = { lo[1] + (i + 0.5) * trees, lo[2] + (j + 0.5) * trees }
 				local wander = { chance(m * 3) - 0.5, chance(m * 3 + 1) - 0.5 }
 				local p = world_of(vec.add(q, vec.scale(wander, trees * 0.6)))
-				if inside(ring, p) then
+				if on(p) then
 					local id = e.id .. "#tree" .. m
 					place.stand(ctx, d, e, props, "tree", id, vec.at(p, height(p)), along)
 				end
@@ -250,7 +287,7 @@ local function build(ctx, e)
 					local q = { x, row + half + DEEP / 2 }
 					local fits = true
 					for _, c in { { -1, -1 }, { 1, -1 }, { 1, 1 }, { -1, 1 } } do
-						if not inside(ring, world_of(vec.add(q, { c[1] * BAY / 2, c[2] * DEEP / 2 }))) then
+						if not on(world_of(vec.add(q, { c[1] * BAY / 2, c[2] * DEEP / 2 }))) then
 							fits = false
 							break
 						end

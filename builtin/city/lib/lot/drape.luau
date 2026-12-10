@@ -8,8 +8,9 @@
 --   drape.edge(ring, heights, p) -> h, gap   the outline's height nearest p, and how far
 --   drape.height(ring, heights, lift, ease, p, flat) -> number
 --                                 the draped height at p; `flat` (or the edge) off the terrain
---   drape.pieces(ring, cell) -> {{Vec2}}     triangles filling a ring, cut at a world grid
---                                 of `cell` meters (generators only: geo.triangulate)
+--   drape.pieces(ring, cell, holes) -> {{Vec2}}
+--                                 triangles filling a ring less its holes, cut at a
+--                                 world grid of `cell` meters (generators only)
 local M = {}
 
 function M.edge(ring, heights, p)
@@ -75,7 +76,7 @@ end
 -- Most cells one ring is cut into; a larger ring gets coarser cells.
 local MOST = 6000
 
-function M.pieces(ring, cell)
+function M.pieces(ring, cell, holes)
 	local lo, hi = { math.huge, math.huge }, { -math.huge, -math.huge }
 	for _, p in ring do
 		lo = { math.min(lo[1], p[1]), math.min(lo[2], p[2]) }
@@ -85,8 +86,20 @@ function M.pieces(ring, cell)
 		cell *= 1.5
 	end
 	local out = {}
-	for _, t in geo.triangulate(ring) do
-		local tri = { ring[t[1]], ring[t[2]], ring[t[3]] }
+	local corners, triangles = ring, nil
+	if holes and #holes > 0 then
+		corners = table.clone(ring)
+		for _, hole in holes do
+			for _, p in hole do
+				corners[#corners + 1] = p
+			end
+		end
+		triangles = geo.fill(ring, holes)
+	else
+		triangles = geo.triangulate(ring)
+	end
+	for _, t in triangles do
+		local tri = { corners[t[1]], corners[t[2]], corners[t[3]] }
 		local x0 = math.min(tri[1][1], tri[2][1], tri[3][1])
 		local x1 = math.max(tri[1][1], tri[2][1], tri[3][1])
 		local z0 = math.min(tri[1][2], tri[2][2], tri[3][2])

@@ -199,6 +199,19 @@ it returns belong to the same change. Deletes made while a hook runs run no
 hooks. The city plugin's hook rejoins a road that a deleted group's
 cul-de-sacs had split.
 
+## Tests
+
+A plugin's `tests/` folder holds `.luau` files, each returning a table of
+named test functions. Every test runs on a fresh, empty map in the op
+sandbox (`map.*` including `map.shape`, `generated.*`, `require` of the
+plugin's `lib`) and passes unless it raises an error; a failure names its
+file and line. Shared helpers go in `tests/lib/` and load as
+`require("test/<name>")`. `generated.meshes{entity, material, far, uvs}`
+gives the drawn triangles and `generated.entities(kind)` what the
+generators made, so a test can check what its kinds build. The built-in
+plugins' tests run with `cargo test -p mapper --lib builtin_plugin_tests`
+(`MAPPER_TEST=text` runs those whose `file/name` contains it).
+
 ## Writing a tool
 
 `run` is the name of the run being made. Build the IDs and group of what you

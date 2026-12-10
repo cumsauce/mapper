@@ -15,6 +15,7 @@ use crate::{
 };
 use mlua::{Lua, Table, Value};
 
+pub(crate) mod contour;
 pub(crate) mod curve;
 pub(crate) mod faces;
 pub(crate) mod flood_trace;

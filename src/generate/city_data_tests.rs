@@ -438,3 +438,83 @@ fn a_ramp_sidewalk_keeps_off_the_carriageways_where_it_joins() {
     // And still one piece.
     assert_eq!(pieces(&walks), 1, "{walks:?}");
 }
+
+#[test]
+fn the_drawn_sidewalk_and_its_walk_stop_together_clear_of_the_ramp() {
+    let (editor, host) = ramp_city();
+    let net = network(&editor.project);
+    let ramp: Vec<[f32; 2]> = net
+        .roads
+        .iter()
+        .find(|r| r.id == "ramp")
+        .unwrap()
+        .stations
+        .iter()
+        .map(|x| x.p)
+        .collect();
+    let on_ramp = |q: [f32; 2]| {
+        ramp.windows(2).any(|w| {
+            let (a, b) = (w[0], w[1]);
+            let ab = [b[0] - a[0], b[1] - a[1]];
+            let l2 = (ab[0] * ab[0] + ab[1] * ab[1]).max(1e-9);
+            let t = (((q[0] - a[0]) * ab[0] + (q[1] - a[1]) * ab[1]) / l2).clamp(0., 1.);
+            ((a[0] + ab[0] * t - q[0]).powi(2) + (a[1] + ab[1] * t - q[1]).powi(2)).sqrt() < 1.55
+        })
+    };
+    let on_slip = |q: [f32; 2]| {
+        let slip = if (40.0..90.0).contains(&q[0]) {
+            3.2 * (1. - ((q[0] - 70.) / 20.).clamp(0., 1.))
+        } else {
+            0.
+        };
+        q[1] > 5.45 && q[1] < 5.4 + slip - 0.05
+    };
+    let near = |p: &[f32; 3]| p[1] > 0.1 && p[2] > 5.3 && p[2] < 12. && p[0] > -60. && p[0] < 100.;
+    let scene = crate::geometry::evaluate(&editor.project).unwrap();
+    let prefix = format!("{host}#");
+    let mut xs: Vec<f32> = Vec::new();
+    for mesh in scene
+        .meshes
+        .iter()
+        .filter(|m| m.entity_id == host || m.entity_id.starts_with(&prefix))
+    {
+        for t in mesh.indices.chunks(3) {
+            let v: Vec<[f32; 3]> = t.iter().map(|&i| mesh.positions[i as usize]).collect();
+            if !v.iter().all(|p| near(p)) {
+                continue;
+            }
+            let c = [
+                (v[0][0] + v[1][0] + v[2][0]) / 3.,
+                (v[0][2] + v[1][2] + v[2][2]) / 3.,
+            ];
+            // No raised paving of the host's over the ramp or its slip lane.
+            assert!(
+                !on_ramp(c) && !on_slip(c),
+                "{} over paving at {c:?}",
+                mesh.entity_id
+            );
+            xs.extend(v.iter().map(|p| p[0]));
+        }
+    }
+    // The drawn sidewalk's cut: the widest stretch with none of it.
+    xs.sort_by(|a, b| a.total_cmp(b));
+    let (mut lo, mut hi) = (0f32, 0f32);
+    for w in xs.windows(2) {
+        if w[1] - w[0] > hi - lo {
+            (lo, hi) = (w[0], w[1]);
+        }
+    }
+    assert!(hi - lo > 5., "{lo}..{hi}");
+    // The walk's crossing over the ramp's mouth spans the same cut.
+    let walks = data(&editor.project, "walks");
+    let cut = walks
+        .iter()
+        .find(|w| w["owner"] == host.as_str() && w["kind"] == "crossing" && point(&w["a"])[2] > 0.)
+        .unwrap();
+    let (a, b) = (point(&cut["a"])[0] as f32, point(&cut["b"])[0] as f32);
+    let (a, b) = (a.min(b), a.max(b));
+    assert!(
+        (a - lo).abs() < 0.1 && (b - hi).abs() < 0.1,
+        "walk {a}..{b}, drawn {lo}..{hi}"
+    );
+}

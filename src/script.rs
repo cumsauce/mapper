@@ -94,6 +94,16 @@ pub(crate) const LUAU: &[crate::api::Luau] = &[
         "What the generators warn about for the map as it stands.",
     ),
     crate::api::luau(
+        "generated.meshes",
+        "(spec: { entity: string?, material: string?, far: boolean?, uvs: boolean? }?) -> { { entity: string, material: string?, detail: string, positions: {Vec3}, indices: {number}, uvs: {{number}}? } }",
+        "The triangles the map draws as it stands, generated ones included: those of `entity` (an ID, or an owner's ID before `#`), whose material starts with `material`; `far` adds distant levels, `uvs` the texture coordinates.",
+    ),
+    crate::api::luau(
+        "generated.entities",
+        "(kind: string?) -> {Entity}",
+        "The entities the generators make of the map as it stands (IDs `owner#...`), of one kind's `type` if given.",
+    ),
+    crate::api::luau(
         "require",
         "(name: string) -> any",
         "A module from the plugin's `lib` folder, loaded once.",
@@ -374,6 +384,44 @@ fn execute(
                 give(lua, &crate::generate::lower(state.borrow().0).1)
             })?,
         )?;
+        generated.set(
+            "meshes",
+            scope.create_function(|lua, spec: Option<Value>| {
+                let spec: MeshSpec = match spec {
+                    Some(v) => {
+                        serde_json::from_value(read(lua, v)?).map_err(mlua::Error::external)?
+                    }
+                    None => MeshSpec::default(),
+                };
+                let state = state.borrow();
+                let scene = crate::geometry::evaluate_levels(state.0, spec.far)
+                    .map_err(|e| mlua::Error::runtime(e.to_string()))?;
+                give(lua, &spec.pick(&scene.meshes))
+            })?,
+        )?;
+        generated.set(
+            "entities",
+            scope.create_function(|lua, kind: Option<String>| {
+                let state = state.borrow();
+                let (lowered, _) = crate::generate::lower(state.0);
+                let found: Vec<&Entity> = lowered
+                    .entities
+                    .values()
+                    .filter(|e| e.id.contains('#'))
+                    .filter(|e| {
+                        kind.as_deref().is_none_or(|k| {
+                            serde_json::to_value(&e.kind)
+                                .ok()
+                                .and_then(|v| {
+                                    v.get("type").and_then(|t| t.as_str()).map(|t| t == k)
+                                })
+                                .unwrap_or(false)
+                        })
+                    })
+                    .collect();
+                give(lua, &found)
+            })?,
+        )?;
         lua.globals().set("generated", generated)?;
         let geo = crate::geom::geo(&lua)?;
         lua.globals().set("geo", geo)?;
@@ -446,3 +494,44 @@ fn execute(
 
 #[cfg(test)]
 mod tests;
+
+/// Which drawn meshes `generated.meshes` gives.
+#[derive(serde::Deserialize, Default)]
+#[serde(default, deny_unknown_fields)]
+struct MeshSpec {
+    entity: Option<String>,
+    material: Option<String>,
+    far: bool,
+    uvs: bool,
+}
+
+impl MeshSpec {
+    fn pick(&self, meshes: &[crate::geometry::EvaluatedMesh]) -> Vec<serde_json::Value> {
+        meshes
+            .iter()
+            .filter(|m| {
+                self.entity.as_deref().is_none_or(|id| {
+                    m.entity_id == id || m.entity_id.starts_with(&format!("{id}#"))
+                })
+            })
+            .filter(|m| {
+                self.material
+                    .as_deref()
+                    .is_none_or(|p| m.material.as_deref().is_some_and(|mat| mat.starts_with(p)))
+            })
+            .map(|m| {
+                let mut v = serde_json::json!({
+                    "entity": m.entity_id,
+                    "material": m.material,
+                    "detail": format!("{:?}", m.detail).to_lowercase(),
+                    "positions": m.positions,
+                    "indices": m.indices,
+                });
+                if self.uvs {
+                    v["uvs"] = serde_json::json!(m.uvs);
+                }
+                v
+            })
+            .collect()
+    }
+}

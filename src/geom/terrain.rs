@@ -710,6 +710,7 @@ pub(crate) fn install<'scope, 'env, 'p>(
             },
         )?,
     )?;
+    super::contour::add(scope, state, &terrain)?;
     let _ = give::<()>;
     lua.globals().set("terrain", terrain)
 }

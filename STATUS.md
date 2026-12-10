@@ -37,7 +37,19 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
   drawn sidewalk still cuts where network.openings says, slightly apart from
   the walk; a `water_level`-only shore still uses the sampled edge (no
   contour native); a pond wholly inside a block leaves a hole the paved
-  grounds ignore. Evidence: 216
+  grounds ignore.
+  Round 6 closed those: one ramp cut for drawing and walks
+  (`road/ramp_gap`); all waterfront water goes one way, terrain shores via
+  new generic `terrain.contour`, ponds via ground `holes` and new generic
+  `geo.fill`. Open: islands in a terrain lake count as water; a closed walk
+  round a pond leaves a small gap; `terrain.under` sinks under a ground's
+  holes too.
+- Plugin tests (Dec 10, 2026): new generic runner `src/testing.rs` runs each
+  built-in plugin's `tests/*.luau` (named functions, each on a fresh map in
+  the op sandbox; helpers in `tests/lib/` as `require("test/x")`;
+  `MAPPER_TEST=text` filters). New generic natives for tests and scripts:
+  `generated.meshes(spec)` and `generated.entities(kind)`. The city's Rust
+  tests are being moved into `builtin/city/tests/`. Evidence: 216
   lib tests, workspace, Luau suite, export of a 3x3 town (walks one graph with
   garages and stair cores; dead-end avenue one piece), GPU plaza render, smoke
   on the release and installed app.

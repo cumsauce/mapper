@@ -631,3 +631,123 @@ fn a_quay_follows_an_inlet_round_a_pool() {
     let high = widths.iter().cloned().fold(f64::MIN, f64::max);
     assert!(low >= 7.5 && high <= low * 1.1, "{widths:?}");
 }
+
+#[test]
+fn a_pond_inside_a_block_is_left_open_with_a_quay_round_it() {
+    let mut editor = block(50);
+    let pond: Vec<Value> = (0..32)
+        .map(|k| {
+            let a = k as f64 / 32. * std::f64::consts::TAU;
+            json!([10. * a.sin(), -1, 10. * a.cos()])
+        })
+        .collect();
+    put(
+        &mut editor,
+        json!({"id": "pond", "name": "pond", "revision": 0,
+            "transform": {"translation": [0, 0, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1]},
+            "kind": {"type": "ground", "surface": "water", "outline": pond}}),
+    );
+    fill(&mut editor, "waterfront");
+    let found = luau(
+        &editor.project,
+        r#"
+        local quays, holed, round = 0, 0, {}
+        for _, e in map.list("ground") do
+            if e.group == "d" then
+                if e.kind.holes then holed += 1 end
+                for _, item in e.kind.items or {} do
+                    if item.kind == "quay" then
+                        quays += 1
+                        for _, p in { item.at, item.to } do
+                            table.insert(round, math.sqrt(p[1] * p[1] + p[2] * p[2]))
+                        end
+                    end
+                end
+            end
+        end
+        return { quays = quays, holed = holed, round = round }
+        "#,
+    );
+    assert!(found["quays"].as_u64().unwrap() >= 8, "{found}");
+    assert!(found["holed"].as_u64().unwrap() >= 1, "{found}");
+    for r in found["round"].as_array().unwrap() {
+        // 1.5 m out from the pond's 10 m edge (its sides cut the circle a
+        // little), within half a meter.
+        assert!((f(r) - 11.5).abs() < 0.5, "{found}");
+    }
+    // Nothing of the block's is drawn over the pond's middle.
+    let scene = evaluate(&editor.project).unwrap();
+    for mesh in scene
+        .meshes
+        .iter()
+        .filter(|m| m.entity_id.starts_with("d-"))
+    {
+        for t in mesh.indices.chunks_exact(3) {
+            let c = [0, 2].map(|a| {
+                t.iter()
+                    .map(|&i| mesh.positions[i as usize][a])
+                    .sum::<f32>()
+                    / 3.
+            });
+            assert!(
+                (c[0] * c[0] + c[1] * c[1]).sqrt() > 9.,
+                "{} covers the pond at {c:?}",
+                mesh.entity_id
+            );
+        }
+    }
+}
+
+#[test]
+fn a_terrain_under_the_water_level_gets_a_quay_along_its_contour() {
+    let mut editor = roads(json!([
+        {"op": "terrain_create", "id": "land", "center": [0, 0, 0], "size": [240, 240], "spacing": 2},
+        {"op": "terrain_sculpt", "id": "land", "mode": "lower", "at": [0, 40], "radius": 40, "amount": 8},
+        road("x-50", json!([[-80, 0, -50], [80, 0, -50]])),
+        road("x50", json!([[-80, 0, 50], [80, 0, 50]])),
+        road("z-50", json!([[-50, 0, -80], [-50, 0, 80]])),
+        road("z50", json!([[50, 0, -80], [50, 0, 80]])),
+    ]));
+    shape(
+        &mut editor,
+        json!([{"op": "city_fill", "id": "d", "district": "waterfront", "seed": 3,
+            "water_level": -2, "level": false, "drape": false}]),
+    );
+    let found = luau(
+        &editor.project,
+        r#"
+        local v = require("vec")
+        local shore = terrain.contour("land", -2)
+        local function to_shore(p)
+            local best = math.huge
+            for _, r in shore do
+                for i = 1, #r do
+                    local a, b = r[i], r[i % #r + 1]
+                    local ab = v.sub(b, a)
+                    local t = math.clamp(v.dot(v.sub(p, a), ab) / math.max(v.dot(ab, ab), 1e-9), 0, 1)
+                    best = math.min(best, v.length(v.sub(p, v.add(a, v.scale(ab, t)))))
+                end
+            end
+            return best
+        end
+        local quays, low, high = 0, math.huge, 0
+        for _, e in map.list("ground") do
+            if e.group == "d" then
+                for _, item in e.kind.items or {} do
+                    if item.kind == "quay" then
+                        quays += 1
+                        for k = 0, 4 do
+                            local d = to_shore(v.add(item.at, v.scale(v.sub(item.to, item.at), k / 4)))
+                            low, high = math.min(low, d), math.max(high, d)
+                        end
+                    end
+                end
+            end
+        end
+        return { quays = quays, low = low, high = high, rings = #shore }
+        "#,
+    );
+    assert!(found["quays"].as_u64().unwrap() >= 4, "{found}");
+    // 1.5 m back from the level line all along, within half a meter.
+    assert!(f(&found["low"]) > 1.0 && f(&found["high"]) < 2.0, "{found}");
+}

@@ -117,6 +117,7 @@ pub fn script() -> Sandbox {
     items.extend_from_slice(crate::geom::curve::LUAU);
     items.extend_from_slice(crate::geom::grid::LUAU);
     items.extend_from_slice(crate::geom::terrain::LUAU);
+    items.extend_from_slice(crate::geom::contour::LUAU);
     let mut shapes = COMMON.to_vec();
     shapes.extend_from_slice(crate::geom::SHAPES);
     shapes.extend_from_slice(crate::geom::skeleton::SHAPES);
