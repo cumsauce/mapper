@@ -2,22 +2,22 @@
 //! tab and the File menu. A tool runs with its default settings as one
 //! undoable edit; the map remembers the run so it can be updated later.
 pub use super::plugin_ui::*;
+pub(super) use super::plugin_view;
 use super::*;
 use mapper::plugin::{self, Place};
 use mapper::shaping::{self, ShapeOp};
 
 /// The plugins this map's project uses.
 pub fn enabled(workspace: &mapper::workspace::Workspace) -> Vec<Entry> {
-    let entry = |manifest: &plugin::Manifest| Entry {
-        plugin: manifest.id.clone(),
-        tools: manifest.tools.clone(),
-        at: manifest.placements(),
-    };
     // The built-in plugins are in every project, and place their tools the
     // same way as any other plugin.
     let mut all: Vec<Entry> = mapper::generate::builtin_plugins()
         .iter()
-        .map(|b| entry(&b.manifest))
+        .map(|b| {
+            entry(&b.manifest, None, |file| {
+                b.files.get(file).cloned().map(plugin_icon::Source::Svg)
+            })
+        })
         .collect();
     let Ok(folder) = workspace.root() else {
         return all;
@@ -31,74 +31,56 @@ pub fn enabled(workspace: &mapper::workspace::Workspace) -> Vec<Entry> {
             .plugins
             .iter()
             .filter_map(|id| installed.get(id))
-            .map(entry),
+            .map(|m| {
+                entry(m, Some(&library), |file| {
+                    Some(plugin_icon::Source::File(library.join(&m.id).join(file)))
+                })
+            }),
     );
     all
 }
 
-/// Sections of the Inspector (for an entity of `kind`) or the World tab: a
-/// label and one button per tool.
-pub fn buttons(
+/// A plugin as the editor draws it. With a `ui` script, the script places
+/// everything and names its modes; `contributes` is not used.
+fn entry(
+    manifest: &plugin::Manifest,
+    library: Option<&Path>,
+    image: impl Fn(&str) -> Option<plugin_icon::Source>,
+) -> Entry {
+    let ui = plugin::ui_script(library, &manifest.id)
+        .ok()
+        .flatten()
+        .map(|(source, modules)| UiScript { source, modules });
+    let at = match &ui {
+        Some(script) => plugin::Contributes {
+            modes: script.modes().unwrap_or_default(),
+            ..Default::default()
+        },
+        None => manifest.placements(),
+    };
+    let icons = manifest
+        .tools
+        .iter()
+        .filter_map(|t| t.icon.as_deref().filter(|i| is_image(i)))
+        .filter_map(|file| Some((format!("{}/{file}", manifest.id), image(file)?)))
+        .collect();
+    Entry {
+        plugin: manifest.id.clone(),
+        tools: manifest.tools.clone(),
+        at,
+        ui,
+        icons,
+    }
+}
+
+/// Sections of the Inspector (for the selected entity) or the World tab.
+pub fn sections(
     parent: &mut ChildSpawnerCommands,
-    theme: &Theme,
     view: &View,
     place: Place,
     entity: Option<&MapEntity>,
 ) {
-    let kind = entity.and_then(kind_name);
-    for entry in &view.plugin_tools {
-        let sections = match place {
-            Place::Inspector => &entry.at.inspector,
-            _ => &entry.at.world,
-        };
-        for section in sections.iter().filter(|s| {
-            place != Place::Inspector
-                || s.applies_to.is_empty()
-                || kind
-                    .as_ref()
-                    .is_some_and(|k| s.applies_to.iter().any(|a| a == k))
-        }) {
-            let tools: Vec<_> = section
-                .tools
-                .iter()
-                .filter_map(|id| entry.tool(id))
-                .collect();
-            let bound = entity
-                .filter(|_| place == Place::Inspector)
-                .map(|_| &section.bound[..])
-                .unwrap_or(&[]);
-            if tools.is_empty() && section.fields.is_empty() && bound.is_empty() {
-                continue;
-            }
-            text(parent, section.title.to_uppercase(), 11., ds::DIM);
-            for field in bound {
-                if let Some(entity) = entity {
-                    bound_control(parent, theme, entity, field);
-                }
-            }
-            for field in &section.fields {
-                let Some(tool) = entry.tool(&field.tool) else {
-                    continue;
-                };
-                for param in tool
-                    .params
-                    .iter()
-                    .filter(|p| field.param.as_ref().is_none_or(|n| n == &p.id))
-                {
-                    control(parent, theme, view, entry, tool, param);
-                }
-            }
-            for tool in tools {
-                button(
-                    parent,
-                    theme,
-                    tool.name.clone(),
-                    action(entry, &tool.id),
-                    false,
-                );
-            }
-        }
-    }
+    plugin_view::spawn(parent, view, place, entity);
 }
 
 /// The `type` of an entity's kind as written in a map (a plugin kind is its
@@ -113,7 +95,7 @@ pub fn kind_name(entity: &MapEntity) -> Option<String> {
 }
 
 /// The value at `path` (dotted) in the entity's kind.
-fn at_path(entity: &MapEntity, path: &str) -> serde_json::Value {
+pub fn at_path(entity: &MapEntity, path: &str) -> serde_json::Value {
     let Ok(whole) = serde_json::to_value(entity) else {
         return serde_json::Value::Null;
     };
@@ -124,123 +106,6 @@ fn at_path(entity: &MapEntity, path: &str) -> serde_json::Value {
         )
         .cloned()
         .unwrap_or(serde_json::Value::Null)
-}
-
-/// A control that edits one value of the selected entity.
-fn bound_control(
-    parent: &mut ChildSpawnerCommands,
-    theme: &Theme,
-    entity: &MapEntity,
-    field: &plugin::Bound,
-) {
-    use plugin::ParamKind::*;
-    let value = at_path(entity, &field.path);
-    let param = field.param();
-    text(parent, &param.label, 12., theme.dim);
-    let set = |value| Action::PluginBind(entity.id.clone(), field.path.clone(), value);
-    match param.kind {
-        Boolean => {
-            let on = value.as_bool().unwrap_or(false);
-            button(
-                parent,
-                theme,
-                if on { "On" } else { "Off" },
-                set(serde_json::Value::Bool(!on)),
-                on,
-            );
-        }
-        Choice => {
-            let at = param
-                .options
-                .iter()
-                .position(|o| value.as_str() == Some(o))
-                .unwrap_or(0);
-            let next = &param.options[(at + 1) % param.options.len()];
-            button(
-                parent,
-                theme,
-                format!("{}  ▾", param.options[at]),
-                set(serde_json::Value::String(next.clone())),
-                false,
-            );
-        }
-        _ => {
-            parent.spawn((
-                BoundField {
-                    entity: entity.id.clone(),
-                    param: param.clone(),
-                },
-                ds::text_field(),
-                EditableText::new(shown(&value)),
-                TextFont {
-                    font_size: FontSize::Px(13.),
-                    ..default()
-                },
-                TextColor(theme.fg),
-                Node {
-                    min_height: px(theme.row),
-                    width: percent(100),
-                    padding: UiRect::all(px(5)),
-                    ..default()
-                },
-                BackgroundColor(theme.field),
-            ));
-        }
-    }
-}
-
-/// A text control for a value of an entity.
-#[derive(Component)]
-pub struct BoundField {
-    entity: String,
-    param: plugin::Param,
-}
-
-/// An entity field keeps its value on Enter, and when focus leaves it (each
-/// is one edit, so not on every keystroke).
-pub fn commit_bound(
-    keys: Res<ButtonInput<KeyCode>>,
-    focus: Res<InputFocus>,
-    inputs: Query<(&BoundField, &EditableText)>,
-    session: Res<Session>,
-    mut view: ResMut<View>,
-    mut before: Local<Option<Entity>>,
-) {
-    let now = focus.get();
-    let left = before.filter(|b| Some(*b) != now);
-    *before = now.filter(|f| inputs.contains(*f));
-    let enter = keys.any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter]);
-    let Some(target) = left.or(now.filter(|_| enter)) else {
-        return;
-    };
-    let Ok((field, input)) = inputs.get(target) else {
-        return;
-    };
-    // Unchanged text is not an edit.
-    let same = session.0.lock().is_ok_and(|w| {
-        w.editor
-            .project
-            .entities
-            .get(&field.entity)
-            .is_some_and(|e| {
-                field.param.parse(&input.value().to_string()).ok().as_ref()
-                    == Some(&at_path(e, &field.param.id))
-            })
-    });
-    if same {
-        return;
-    }
-    let result = field
-        .param
-        .parse(&input.value().to_string())
-        .and_then(|value| {
-            let mut workspace = session.0.lock().map_err(|e| e.to_string())?;
-            bind(&mut workspace, &field.entity, &field.param.id, value)
-        });
-    if let Err(error) = result {
-        view.status = error;
-    }
-    view.ui_generation = None;
 }
 
 /// Set one value in an entity's kind as one undoable edit. The kind is read

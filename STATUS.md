@@ -24,12 +24,23 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
 Plugin and editor UI are moving to one vocabulary, slopkit's `element`: a UI
 is an `Element` tree of plain data (popover, section, row, strip, button,
 tool, number, text, toggle, choice, note, hint), drawn by slopkit and redrawn
-only where it changes; buttons and fields report `ElementEvent`s. The toolbar
-flyout is the first user (`plugin_ui::flyout_element`, `flyout_events`):
-checked by hand on hilly-city's Town flyout in the installed app (title,
-label-left 96 px fields, Run). Still the old controls: plugin Inspector and
-World sections, and every plugin tool shows the part icon. Next: Luau `ui.*`
-functions with the same names, then the World tab ported to them.
+only where it changes; buttons and fields report `ElementEvent`s.
+
+Step 2 is done: Luau describes the same trees with `ui.<kind>{...}` (slopkit
+`lua` feature), and a plugin's optional `ui` script returns a function per
+place (toolbar, inspector, world, menus, modes; see the plugins guide). A
+plugin without one has its `contributes` turned into the same elements
+(`desktop/plugin_view.rs`), so the toolbar, flyouts, strips, modes and the
+Inspector and World sections all draw through one path, with actions
+`run:`/`open:`/`pick:`/`mode:` and binds `<tool>.<param>`/`entity.<path>`.
+Tools have icons (`icon`: an editor icon name or a plugin image). The houses
+example is ported to `ui.luau`. Checked by unit tests (each place of the
+houses script, script errors and the time limit in place, contributes and an
+equivalent script giving the same tree) and, in the installed app on a
+scratch courtyard project, the toolbar strips with tool icons and the
+built-in Town flyout. Not yet checked by hand: the houses flyout, Inspector
+section and mode in the window. A choice still steps on click (no
+dropdown). Next: step 3, the World tab in Luau.
 
 ## Cities and buildings (December 8, 2026)
 

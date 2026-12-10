@@ -65,7 +65,7 @@ pub fn load(
     }
 }
 
-fn decode(source: &Source, size: u32) -> Option<Image> {
+pub fn decode(source: &Source, size: u32) -> Option<Image> {
     let (bytes, svg) = match source {
         Source::File(path) => (
             std::fs::read(path).ok()?,

@@ -64,9 +64,8 @@ pub(super) fn refresh_selection(
                 if let Some(run) = runs::owner(project, &entity.id) {
                     runs::section(content, &theme, &view, workspace.root().ok(), run);
                 }
-                plugins::buttons(
+                plugins::sections(
                     content,
-                    &theme,
                     &view,
                     mapper::plugin::Place::Inspector,
                     Some(entity),

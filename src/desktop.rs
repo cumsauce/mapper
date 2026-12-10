@@ -98,7 +98,9 @@ mod layout;
 mod materials;
 mod outline;
 mod plugin_icon;
+mod plugin_script;
 mod plugin_ui;
+mod plugin_view;
 mod plugins;
 mod runs;
 mod scene;
@@ -361,8 +363,6 @@ enum Action {
     PluginPick(String, String),
     /// A button of the Inspector's Run section.
     Run(runs::Op),
-    /// Set a plugin tool's setting: plugin, tool, setting, value.
-    PluginSet(String, String, String, serde_json::Value),
     Settings(settings::Do),
     New,
     Open,
@@ -491,10 +491,10 @@ pub fn run(workspace: SharedWorkspace, network: Option<crate::network::Collabora
             settings::name_input,
             settings::escape,
             plugin_icon::load,
-            plugins::commit_field,
-            plugins::flyout_events,
+            plugin_view::events,
+            plugin_view::tips,
+            plugin_view::icons,
             runs::commit_field,
-            plugins::commit_bound,
         ),
     )
     .add_systems(

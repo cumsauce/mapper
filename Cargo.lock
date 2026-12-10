@@ -6856,6 +6856,7 @@ name = "slopkit"
 version = "0.1.0"
 dependencies = [
  "bevy",
+ "mlua",
  "schemars",
  "serde",
  "serde_json",

@@ -227,6 +227,10 @@ pub struct Tool {
     /// the World tab if left out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub place: Option<Place>,
+    /// Its button's icon: the name of an editor icon (`house`, `route`) or a
+    /// PNG or SVG file in the plugin.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
 }
 
 /// A part of the editor that can hold a plugin tool.

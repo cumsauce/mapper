@@ -11,6 +11,7 @@ change.
 houses/
   plugin.json     what it is and what its tools ask for
   terrace.luau    one script per tool
+  ui.luau         optional: where the tools appear, as described UI
   lib/            optional modules, loaded with require("name")
   roads.json      optional data file (any top-level *.json but plugin.json): an
                   object a plugin's natives read; the city plugin's road presets
@@ -34,10 +35,11 @@ many tools, which is how to ship a pack.
 | --- | --- |
 | `id` | Lowercase letters, digits, `-`, `_`, `.`. Projects record this. |
 | `name`, `version`, `about` | Shown to people and agents. |
-| `icon` | Optional PNG or SVG file in the plugin folder (up to 256 KB), shown in Settings → Plugins in the list and the detail header. A missing or unreadable file shows a generic glyph. It is not shown in the toolbar. SVG text is not drawn. |
+| `icon` | Optional PNG or SVG file in the plugin folder (up to 256 KB), shown in Settings → Plugins in the list and the detail header. A missing or unreadable file shows a generic glyph. SVG text is not drawn. |
 | `api` | The registration format, `1`. Leave it out for the current one. |
-| `tools[]` | The plugin's actions: `id`, `name`, `about`, `script` (a `.luau` file), `params` and `place`. |
-| `contributes` | Where the editor offers the tools; see below. |
+| `tools[]` | The plugin's actions: `id`, `name`, `about`, `script` (a `.luau` file), `params`, `place` and `icon`: an editor icon's name (`house`, `route`, `block`, `pin`, …) or a PNG or SVG file in the plugin, shown on the tool's button. `entity` is not a tool id. |
+| `ui` | Optional `.luau` file that places the tools in the editor; see [ui scripts](#ui-scripts). It replaces `contributes` and `place`. |
+| `contributes` | Where the editor offers the tools, as data; see below. |
 | `place` | Shorthand for a tool that `contributes` does not name: `toolbar`, `inspector`, `world` (default) or `menu` (File). A button runs the tool with its parameters' defaults as one undoable edit; use `shape_map` to choose settings. |
 | `params[]` | `id`, `type`, `label`, `default`, and `min`/`max` or `options`. |
 | `generators[]` | Entity kinds built by Luau, with `kind_docs`, `validate` and `exports`; see [generators](generators.md). |
@@ -74,10 +76,62 @@ the plugin. Nothing in it runs Luau until someone uses a button.
 
 A tool whose settings no section or flyout shows runs with its defaults.
 
+## ui scripts
+
+`contributes` covers the usual layouts. A `ui` script describes them in
+Luau instead, with the functions of the editor's own UI kit, so a plugin can
+show what depends on its settings or the selection. It returns a function
+per place; each returns described UI, an element or a list of them (or
+`nil`):
+
+```lua
+return {
+  toolbar = function(ctx)
+    local open = ctx.open == "terrace"
+    return ui.strip{
+      ui.tool{ icon = ctx.icons.terrace, label = "Terrace", action = "open:terrace",
+        on = open, menu = true,
+        open and ui.popover{ title = "Terrace",
+          ctx.setting("terrace.count"),
+          ui.button{ label = "Run", action = "run:terrace" } } } }
+  end,
+  inspector = function(entity, ctx) ... end,  -- the selection, as a map holds it
+  world = function(ctx) ... end,
+  menus = { file = function(ctx) return { ui.button{ label = "Add…", action = "run:terrace" } } end },
+  modes = { { id = "build", name = "Build houses" } },
+}
+```
+
+`ui.<kind>{ ... }` makes an element: named fields are its properties and the
+list part its children (`nil` and `false` are skipped, and a list counts as
+its items). The kinds are `popover`, `section`, `row`, `strip`, `tool`,
+`button`, `number`, `text`, `toggle`, `choice`, `note` and `hint`; their
+properties are slopkit's element props (`label`, `bind`, `value`, `min`,
+`max`, `options`, `action`, `variant`, `icon`, `on`, `menu`, `commit`).
+
+| Strings | Meaning |
+| --- | --- |
+| `run:<tool>` | An action that runs the tool with its settings. |
+| `open:<tool>` | Opens or closes the tool's flyout (`ctx.open`); a `tool`'s children are its flyout. |
+| `pick:<tool>` | Picks a mode's tool (`ctx.active`); a click on the ground then runs it, as for `contributes` modes. |
+| `mode:<id>`, `mode:` | Chooses one of the plugin's modes, or none. |
+| `<tool>.<param>` | A bind to a tool setting, kept for the tool's next run. `ctx.setting("<tool>.<param>")` is that setting's usual control. |
+| `entity.<path>` | A bind to a value in the selected entity's `kind`, set as one undoable edit. Give number and text fields `commit = "enter"` so each is one edit. |
+
+`ctx` holds `plugin`, `params` (every setting's value, by tool),
+`icons` (each tool's icon, by tool), `open`, `active`, `mode` (this plugin's
+only) and `selected`. In a mode, `toolbar` draws the column alone.
+
+The editor calls these functions when it redraws, never per frame, each in
+a fresh sandbox with `require` (the plugin's `lib`) and a limit of 250 ms;
+they cannot change the map. A function that fails or returns something that
+is not an element shows its error in place. See
+[examples/plugins/houses/ui.luau](../examples/plugins/houses/ui.luau).
+
 ## Built-in plugins
 
 Plugins that ship inside Mapper (`builtin/`, such as `city`) are in every
-project. They use the same manifest: `tools`, `contributes` and `icon` (an
+project. They use the same manifest: `tools`, `contributes`, `ui` and `icon` (an
 `.svg`, which is embedded) work as above, they are listed in Settings →
 Plugins as "built in" without a checkbox, and they cannot be removed. Their
 tool scripts live in the plugin (`builtin/city/tools/`).

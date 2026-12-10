@@ -135,7 +135,7 @@ pub(super) fn spawn_sidebar(
             if view.tab == SidebarTab::World {
                 let sunlit = has_sun(project);
                 world_panel(outline, &theme, &view, &project.world, sunlit);
-                plugins::buttons(outline, &theme, &view, mapper::plugin::Place::World, None);
+                plugins::sections(outline, &view, mapper::plugin::Place::World, None);
             }
             if view.tab == SidebarTab::Assets {
                 text(outline, "Search project assets · Enter", 12., theme.dim);

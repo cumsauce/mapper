@@ -37,6 +37,12 @@ pub struct Manifest {
     /// Where the editor offers the tools: buttons, strips, sections, menus.
     #[serde(default, skip_serializing_if = "Contributes::is_empty")]
     pub contributes: Contributes,
+    /// A `.luau` file returning the plugin's UI instead: a function per
+    /// place (toolbar, inspector, world, menus, modes) that returns
+    /// described UI (see the plugins guide). It runs only in the editor
+    /// window, when the editor redraws.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ui: Option<String>,
     /// Scripts that build the entity kinds this plugin defines.
     #[serde(default)]
     pub generators: Vec<GeneratorDecl>,
@@ -197,6 +203,9 @@ pub fn read(folder: &Path) -> Result<Manifest, String> {
     if let Some(icon) = &manifest.icon {
         check_icon(folder, icon)?;
     }
+    if let Some(script) = manifest.ui.as_ref().filter(|s| !script_in(folder, s)) {
+        return Err(format!("ui: no script `{script}`"));
+    }
     let mut ops = BTreeSet::new();
     for op in &manifest.ops {
         if !plain_id(&op.id) || op.id.contains(['-', '.']) || !ops.insert(&op.id) {
@@ -252,8 +261,16 @@ pub fn read(folder: &Path) -> Result<Manifest, String> {
         if !plain_id(&tool.id) || !tools.insert(&tool.id) {
             return Err(format!("tool id `{}` is invalid or repeated", tool.id));
         }
+        // Described UI binds `entity.<path>` to the selection.
+        if tool.id == "entity" {
+            return Err("`entity` is not a tool id: it names the selection".into());
+        }
         if !script_in(folder, &tool.script) {
             return Err(format!("tool `{}`: no script `{}`", tool.id, tool.script));
+        }
+        // An icon is a kit icon's name, or an image in the plugin.
+        if let Some(icon) = tool.icon.as_ref().filter(|i| image_ext(Path::new(i))) {
+            check_icon(folder, icon).map_err(|e| format!("tool `{}`: {e}", tool.id))?;
         }
         let mut params = BTreeSet::new();
         for param in &tool.params {
@@ -657,6 +674,45 @@ pub fn call(
         modules: modules(&home)?,
         args: filled,
     })
+}
+
+/// A plugin's `ui` script and the modules it may `require`, if it has one.
+/// Built-in plugins are found without a library.
+pub fn ui_script(
+    library: Option<&Path>,
+    plugin: &str,
+) -> Result<Option<(String, BTreeMap<String, String>)>, String> {
+    if let Some(shipped) = crate::generate::builtin_plugins()
+        .iter()
+        .find(|b| b.manifest.id == plugin)
+    {
+        let Some(script) = &shipped.manifest.ui else {
+            return Ok(None);
+        };
+        let source = shipped
+            .files
+            .get(script)
+            .cloned()
+            .ok_or_else(|| format!("built-in plugin `{plugin}` has no `{script}`"))?;
+        let modules = shipped
+            .files
+            .iter()
+            .filter_map(|(name, text)| {
+                let module = name.strip_prefix("lib/")?.strip_suffix(".luau")?;
+                (!module.contains('/')).then(|| (module.to_owned(), text.clone()))
+            })
+            .collect();
+        return Ok(Some((source, modules)));
+    }
+    if !plain_id(plugin) {
+        return Err(format!("`{plugin}` is not a plugin id"));
+    }
+    let home = library.ok_or("no plugin library")?.join(plugin);
+    let manifest = read(&home)?;
+    let Some(script) = manifest.ui else {
+        return Ok(None);
+    };
+    Ok(Some((load(&home.join(script))?, modules(&home)?)))
 }
 
 /// The tool and its checked settings, with defaults for those not given.

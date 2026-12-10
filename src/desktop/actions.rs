@@ -137,7 +137,7 @@ pub(super) fn run_action(
     if !matches!(action, Action::Menu(_)) {
         view.menu = None;
     }
-    if !matches!(action, Action::PluginFlyout(..) | Action::PluginSet(..)) {
+    if !matches!(action, Action::PluginFlyout(..)) {
         view.plugin_flyout = None;
     }
     match action {
@@ -174,9 +174,6 @@ pub(super) fn run_action(
             view.brush = None;
             view.pending_entity = None;
             view.drag = None;
-        }
-        Action::PluginSet(plugin, tool, param, value) => {
-            plugins::set(view, plugin, tool, param, value.clone());
         }
         Action::Run(op) => {
             let selected = view.selected.clone();

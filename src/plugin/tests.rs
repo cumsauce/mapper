@@ -325,6 +325,7 @@ fn a_zip_installs_like_a_folder() {
         ("plugin.json", "plugin.json"),
         ("terrace.luau", "terrace.luau"),
         ("detached.luau", "detached.luau"),
+        ("ui.luau", "ui.luau"),
         ("icon.svg", "icon.svg"),
         ("lib/palette.luau", "lib/palette.luau"),
     ] {
