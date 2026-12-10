@@ -282,6 +282,12 @@ pub fn audit_map<'a>(
         }
     }
 
+    if project_error.is_none()
+        && let Ok(scene) = crate::geometry::evaluate(project)
+    {
+        coincident_issues(&mut report, project, &scene.meshes);
+    }
+
     match (root, checked_output.as_deref()) {
         (Some(root), Some(output)) => {
             if let Err(error) = crate::export::validate_project_export(project, root, output) {
@@ -340,6 +346,72 @@ fn check_viewport_asset(root: &Path, asset: &Path) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// How many coincident pairs audit names one by one.
+const COINCIDENT_LISTED: usize = 20;
+
+/// Faces that coincide and z-fight, worst first.
+fn coincident_issues<'a>(
+    report: &mut AuditReport<'a>,
+    project: &'a crate::Project,
+    meshes: &[crate::geometry::EvaluatedMesh],
+) {
+    let found = super::coincident::coincident(meshes);
+    let owner = |id: &str| {
+        project
+            .entities
+            .get_key_value(id)
+            .or_else(|| project.entities.get_key_value(crate::instance::owner(id)))
+            .map(|(k, _)| k.as_str())
+    };
+    let named = |id: &str, material: &Option<String>| match material {
+        Some(m) => format!("`{id}` ({m})"),
+        None => format!("`{id}`"),
+    };
+    for c in found.iter().take(COINCIDENT_LISTED) {
+        let a = named(&c.entity_a, &c.material_a);
+        let b = named(&c.entity_b, &c.material_b);
+        let with = if c.entity_a == c.entity_b && c.material_a == c.material_b {
+            format!("{a} overlaps itself")
+        } else {
+            format!("{a} and {b} share")
+        };
+        report.issue(
+            Severity::Warning,
+            &[AuditScope::Viewport, AuditScope::BsnExport],
+            owner(&c.entity_a),
+            "coincident_faces",
+            format!(
+                "{with} {:.2} m² of faces within {} mm of one plane ({} triangle pairs, near [{:.2}, {:.2}, {:.2}], facing [{:.2}, {:.2}, {:.2}]): they z-fight; move one off the other or leave the hidden one out",
+                c.area_m2,
+                super::coincident::GAP_M * 1000.,
+                c.triangles,
+                c.at[0],
+                c.at[1],
+                c.at[2],
+                c.facing[0],
+                c.facing[1],
+                c.facing[2],
+            ),
+        );
+    }
+    if found.len() > COINCIDENT_LISTED {
+        report.issue(
+            Severity::Warning,
+            &[AuditScope::Viewport, AuditScope::BsnExport],
+            None,
+            "coincident_faces",
+            format!(
+                "{} more pairs of coincident faces ({:.1} m² in all)",
+                found.len() - COINCIDENT_LISTED,
+                found[COINCIDENT_LISTED..]
+                    .iter()
+                    .map(|c| c.area_m2)
+                    .sum::<f64>()
+            ),
+        );
+    }
 }
 
 #[cfg(test)]

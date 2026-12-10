@@ -72,7 +72,8 @@ function M.stand(ctx, d, owner, props, kind, id, base, facing)
 		species.place(ctx, built, owner, species.resolve({ { style = props.tree.plant } })[1], id, base, yaw, 1)
 	elseif kind == "tree" then
 		M.block(d, "#5b4632", base, facing, { 0.25, 2.4, 0.25 })
-		M.block(d, "#4d6b38", up(2.2), facing, { 2.2, 2, 2.2 })
+		-- Its top clear of a lamp's (4.2 m), should one stand in it.
+		M.block(d, "#4d6b38", up(2.2), facing, { 2.2, 2.1, 2.2 })
 	elseif kind == "parked_car" then
 		local shades = { "#8f2f2a", "#2c4f7c", "#c9c9c4", "#2b2e31" }
 		local shade = shades[math.floor(math.abs(base[1] * 7.3 + base[3] * 3.1)) % 4 + 1]

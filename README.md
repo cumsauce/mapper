@@ -1,6 +1,6 @@
 # Mapper
 
-Mapper is a standalone desktop level editor with a shared Automerge document, native Bevy viewport, and stdio MCP tools. Maps use meters and a Y-up coordinate system. Bevy BSN export works independently of Rampup.
+Mapper is a standalone desktop level editor with a shared Automerge document, native Bevy viewport, and stdio MCP tools. Maps use meters and a Y-up coordinate system.
 
 ## Building
 
@@ -90,4 +90,4 @@ python3 tests/multiplayer_smoke.py target/release/mapper
 python3 tests/window_smoke.py target/release/mapper
 ```
 
-The multiplayer smoke test requires local UDP sockets. It starts a temporary host, a human connection, and two MCP agents. The Rampup adapter check is documented in [integration/rampup](integration/rampup/README.md).
+The multiplayer smoke test requires local UDP sockets. It starts a temporary host, a human connection, and two MCP agents.

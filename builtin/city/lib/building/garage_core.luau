@@ -37,7 +37,14 @@ local DOOR, HEAD, BEFORE = 1.2, 2.2, 2.5
 -- The walls of a core over the plan rectangle `r` from `base` to `top`,
 -- with door openings: `doors.front`/`back` (at u) and `doors.left`/`right`
 -- (at v) list {at, {y, ...}}: a door centred at `at` opening at each y.
+-- How far a core stands inside its place: further than the decks stand
+-- inside the outline (lib/building/garage), so their edges miss too.
+local TUCK = 0.04
+
 local function walls(d, G, r, base, top, doors)
+	-- A core stands a little inside its place, so its walls never lie on
+	-- the outline's walls or a deck's edge or opening lined up with it.
+	r = { r[1] + TUCK, r[2] - TUCK, r[3] + TUCK, r[4] - TUCK }
 	local u0, u1, v0, v1 = r[1], r[2], r[3], r[4]
 	local faces = {
 		front = { along = "u", from = u0, to = u1, rect = function(a, b)
@@ -70,8 +77,10 @@ local function walls(d, G, r, base, top, doors)
 			table.sort(ys)
 			local low = base
 			for _, y in ipairs(ys) do
-				if y > low + 0.01 then
-					S.block(d, G.frame, G.concrete, face.rect(a, b), low, y)
+				-- Under the doorway up to just inside the deck, so its top
+				-- never lies on the deck's.
+				if y > low + 0.02 then
+					S.block(d, G.frame, G.concrete, face.rect(a, b), low, y - 0.01)
 				end
 				low = math.max(low, y + HEAD)
 			end

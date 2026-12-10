@@ -275,6 +275,8 @@ declare terrain: {
 export type Ctx = {
 	--- Entities of a kind (or all). For the generator's own kinds, one entity at a time when it builds per entity.
 	entities: (kind: string?) -> {Entity},
+	--- Every entity of a kind, the generator's own kinds too, whose points come within the plan area `{min x, min z, max x, max z}`: the neighbours of what it builds. The result can hold an entity more than meets the area, never one less. A cached build is redone when one of them changes.
+	near: (kind: string, area: {number}) -> {Entity},
 	--- One entity, or nil.
 	get: (id: string) -> Entity?,
 	--- A repeatable seed from a name.

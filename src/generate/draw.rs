@@ -102,8 +102,26 @@ impl Drawing {
         self.triangle(material, [a, c, d], toward);
     }
 
-    /// A flat polygon at height `y`, facing up.
+    /// A flat polygon at height `y`, facing up. A ring that crosses itself
+    /// is filled once wherever it winds round, never twice over a fold.
     pub fn floor(&mut self, material: &str, ring: &[V2], y: f32) {
+        if crosses(ring) {
+            let clean = crate::geom::rings::rings(&crate::geom::rings::section(&[ring.to_vec()]));
+            let corners: Vec<V2> = clean.iter().flatten().copied().collect();
+            let polygons: Vec<Vec<[f64; 2]>> = clean
+                .iter()
+                .map(|r| {
+                    r.iter()
+                        .map(|p| [f64::from(p[0]), f64::from(p[1])])
+                        .collect()
+                })
+                .collect();
+            for t in manifold_csg::triangulate_polygons(&polygons, 1e-9).unwrap_or_default() {
+                let t = t.map(|i| at(corners[i as usize], y));
+                self.triangle(material, t, [0., 1., 0.]);
+            }
+            return;
+        }
         for t in triangulate(ring) {
             self.triangle(material, t.map(|i| at(ring[i], y)), [0., 1., 0.]);
         }
@@ -198,6 +216,50 @@ pub fn area(ring: &[V2]) -> f32 {
 }
 
 /// Ear clipping for a simple polygon of either winding.
+/// The most corners a ring is checked for crossing itself.
+const MOST_CHECKED: usize = 4096;
+
+/// Whether two edges of `ring` that do not share a corner cross.
+fn crosses(ring: &[V2]) -> bool {
+    let n = ring.len();
+    if !(4..=MOST_CHECKED).contains(&n) {
+        return false;
+    }
+    let side = |a: V2, b: V2, p: V2| (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
+    let edge = |i: usize| (ring[i], ring[(i + 1) % n]);
+    let (mut lo, mut hi) = (Vec::with_capacity(n), Vec::with_capacity(n));
+    for i in 0..n {
+        let (a, b) = edge(i);
+        lo.push([a[0].min(b[0]), a[1].min(b[1])]);
+        hi.push([a[0].max(b[0]), a[1].max(b[1])]);
+    }
+    for i in 0..n {
+        let (a, b) = edge(i);
+        for j in i + 2..n {
+            if i == 0 && j == n - 1 {
+                continue;
+            }
+            if lo[i][0] > hi[j][0]
+                || lo[j][0] > hi[i][0]
+                || lo[i][1] > hi[j][1]
+                || lo[j][1] > hi[i][1]
+            {
+                continue;
+            }
+            let (c, d) = edge(j);
+            const E: f32 = 1e-6;
+            let (s1, s2) = (side(a, b, c), side(a, b, d));
+            let (s3, s4) = (side(c, d, a), side(c, d, b));
+            if ((s1 > E && s2 < -E) || (s1 < -E && s2 > E))
+                && ((s3 > E && s4 < -E) || (s3 < -E && s4 > E))
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 pub fn triangulate(ring: &[V2]) -> Vec<[usize; 3]> {
     let mut left: Vec<usize> = (0..ring.len()).collect();
     // Drop repeated points, which have no ear.

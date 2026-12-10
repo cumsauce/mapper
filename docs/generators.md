@@ -56,7 +56,7 @@ they call for heavy loops is generic and lives in `src/geom/`.
   declared `"per_entity": true` (its entities do not depend on each other, as
   with buildings, grounds and stunts) runs and is cached once per entity, and
   `ctx.entities` of its own kinds then yields only that entity. Other reads
-  (`ctx.get`, `ctx.entities` of other kinds) are recorded and checked before a
+  (`ctx.get`, `ctx.entities` of other kinds, `ctx.near`) are recorded and checked before a
   cached result is reused, so a repeat lowering costs a hash of the inputs.
   Stale entities of one generator share one Luau state, so modules load once.
 
@@ -64,7 +64,10 @@ they call for heavy loops is generic and lives in `src/geom/`.
 
 Everything is plain data in and out. Vectors are `[x, y, z]` / `[x, z]`
 arrays; the host copies, never aliases. A generator's function gets `ctx`:
-it reads the map with `ctx.entities(kind)` and `ctx.get(id)`, and adds what
+it reads the map with `ctx.entities(kind)`, `ctx.get(id)` and
+`ctx.near(kind, {min x, min z, max x, max z})` (the entities of a kind, its
+own too, whose points come within a plan area: a per-entity generator's
+neighbours, as buildings use to find the walls they share), and adds what
 it makes through `ctx.out` (`entity`, `place`, `piece`, `warn`, `stand_in`,
 `data`) and `draw.new()` meshes (`d:quad`, `d:wall`, `d:floor`, … then
 `d:emit`).

@@ -6,6 +6,23 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
 
 ## Current checkpoint
 
+- No z-fighting (Dec 10, 2026): `audit_map` warns `coincident_faces` (faces
+  facing the same way within 2 mm of one plane that overlap;
+  `src/diagnostics/coincident.rs`, also `generated.coincident()` for plugin
+  tests). Fixed what it found: placed pieces under uneven scale were
+  composed with the X scale on every axis (`src/instance.rs`: jetty decks
+  2.4 times too thick, piles 1 m long, in senses and export alike);
+  `Draw:floor` fills a self-crossing ring once (sidewalk corners); new
+  generic `ctx.near` (`src/generate/bounds.rs`, cached by area) lets a
+  building see its neighbours: parapets are 0.2 m thick with a coping,
+  cornices stop square at a neighbour and none run along a shared wall,
+  doors have a 3 cm threshold; lamp arms sit under the pole top; crossing
+  park paths are cut back; the fountain rim is mitred; car park decks are
+  one solid inset from the outline, open over ramps and their walls, cores
+  inset, and the surface lot has a hole for the car park. Evidence:
+  `tests/coincident.luau` (every district, two building pairs, a beach
+  marina), the test town audits with no `coincident_faces`. The Rampup
+  integration was removed: it read an export format that no longer exists.
 - Smaller export, vegetation, shores (Dec 10, 2026): the glb is
   `EXT_meshopt_compression` by default (`src/export/compact.rs`; `export_map`
   `compact: false` for plain buffers), read in Bevy through a `.mapper.glb`
@@ -484,10 +501,6 @@ climbing, lamp brightness and large-map frame rate in play.
 - Linked-model senses evaluate supported static geometry. Route checks use
   sampled authored collision. Ownerless mesh colliders lack a geometry
   source, and open meshes provide surface measurements without solid volume.
-- [Rampup](integration/rampup/README.md) is an opt-in renderer acceptance
-  target. Its documented integration covers scene geometry and lights.
-  Runtime physics and game component binding need work in the consuming game
-  when requested.
 
 Re-check the current workspace, active map, and registered MCP tools before
 resuming. Record the next verified outcome and any specific blockers here.

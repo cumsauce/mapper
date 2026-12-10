@@ -53,6 +53,8 @@ pub(crate) struct Reads {
     kinds: BTreeSet<Option<String>>,
     /// `ctx.get(id)` calls.
     ids: BTreeSet<String>,
+    /// `ctx.near(kind, area)` calls, the area as `f64` bits.
+    near: BTreeSet<(String, [u64; 4])>,
 }
 
 impl Reads {
@@ -60,6 +62,10 @@ impl Reads {
         if !self.kinds.contains(&kind.map(str::to_owned)) {
             self.kinds.insert(kind.map(str::to_owned));
         }
+    }
+
+    pub(super) fn near(&mut self, kind: &str, area: [f64; 4]) {
+        self.near.insert((kind.to_owned(), area.map(f64::to_bits)));
     }
 
     pub(super) fn id(&mut self, id: &str) {
@@ -100,6 +106,8 @@ pub(super) struct Inputs<'a> {
     project: &'a Project,
     tagged: Vec<(&'a str, &'a Entity)>,
     terrain: u64,
+    /// Each tagged entity's plan bounds, worked out when first asked for.
+    bounds: std::cell::OnceCell<Vec<Option<[f64; 4]>>>,
 }
 
 impl<'a> Inputs<'a> {
@@ -117,6 +125,7 @@ impl<'a> Inputs<'a> {
             project,
             tagged,
             terrain: h.finish(),
+            bounds: std::cell::OnceCell::new(),
         }
     }
 
@@ -131,6 +140,23 @@ impl<'a> Inputs<'a> {
                 .filter(|(t, _)| kind.as_deref().is_none_or(|k| k == *t))
             {
                 entity(&mut h, e);
+            }
+        }
+        if !reads.near.is_empty() {
+            let bounds = self.bounds.get_or_init(|| {
+                self.tagged
+                    .iter()
+                    .map(|(_, e)| super::bounds::plan_bounds(e))
+                    .collect()
+            });
+            for (kind, bits) in &reads.near {
+                (kind, bits).hash(&mut h);
+                let area = bits.map(f64::from_bits);
+                for ((t, e), b) in self.tagged.iter().zip(bounds) {
+                    if *t == kind && b.is_some_and(|b| super::bounds::meet(b, area)) {
+                        entity(&mut h, e);
+                    }
+                }
             }
         }
         for id in &reads.ids {

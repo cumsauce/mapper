@@ -137,19 +137,72 @@ local function bays(G, lay, d, stalls)
 end
 M.bays = bays
 
+-- A deck: `ring` less the rectangles `holes` ({u0, u1, v0, v1}) from `low`
+-- to `high`, its sides only round its outline and its openings, so no face
+-- lies inside it where a wall or core could meet it.
+local function deck(d, frame, material, ring, holes, low, high)
+	local cut = {}
+	for _, h in ipairs(holes) do
+		cut[#cut + 1] = { { h[1], h[3] }, { h[2], h[3] }, { h[2], h[4] }, { h[1], h[4] } }
+	end
+	local rings = if #cut > 0 then geo.boolean({ ring }, cut, "difference") else geo.boolean({ ring }, {}, "union")
+	local outers, inners = {}, {}
+	for _, r in rings do
+		if geo.area(r) > 0 then
+			outers[#outers + 1] = r
+		else
+			inners[#inners + 1] = r
+		end
+	end
+	for _, r in rings do
+		local n = #r
+		for i = 1, n do
+			local a, b = r[i], r[i % n + 1]
+			if v.length(v.sub(b, a)) > 1e-4 then
+				local out = v.scale(v.right(v.unit(v.sub(b, a))), -1)
+				d:quad(material, {
+					frame.at(a[1], a[2], low),
+					frame.at(b[1], b[2], low),
+					frame.at(b[1], b[2], high),
+					frame.at(a[1], a[2], high),
+				}, frame.toward(out[1], out[2], 0))
+			end
+		end
+	end
+	for _, outer in outers do
+		local mine, corners = {}, table.clone(outer)
+		for _, h in inners do
+			if geo.inside(h[1], outer) then
+				mine[#mine + 1] = h
+				for _, p in h do
+					corners[#corners + 1] = p
+				end
+			end
+		end
+		for _, t in geo.fill(outer, mine) do
+			local a, b, c = corners[t[1]], corners[t[2]], corners[t[3]]
+			for _, side in { { high, 1 }, { low, -1 } } do
+				local y = side[1]
+				d:triangle(material, { frame.at(a[1], a[2], y), frame.at(b[1], b[2], y), frame.at(c[1], c[2], y) }, { 0, side[2], 0 })
+			end
+		end
+	end
+end
+
+-- How far decks stand inside the outline.
+local TUCK = 0.02
+
 local function render(G, lay, facade, stalls)
 	local d = draw.new()
 	local frame, plan, b, n, concrete = G.frame, G.plan, G.b, G.n, G.concrete
 	local top = G.deck(lay.levels)
 
-	-- Decks: the ground whole, the others as the layout says.
-	for _, q in ipairs(shape.pieces(plan, {})) do
-		S.prism(d, frame, concrete, q, G.base - 0.2, G.deck(0))
-	end
+	-- Decks: the ground whole, the others as the layout says, a little
+	-- inside the outline, so their edges never lie on the outer walls.
+	local decks = geo.inset(plan, TUCK) or plan
+	deck(d, frame, concrete, decks, {}, G.base - 0.2, G.deck(0))
 	for _, slab in ipairs(lay.slabs) do
-		for _, q in ipairs(shape.pieces(plan, slab.holes)) do
-			S.prism(d, frame, concrete, q, slab.y - SLAB, slab.y)
-		end
+		deck(d, frame, concrete, decks, slab.holes, slab.y - SLAB, slab.y)
 	end
 
 	if lay.draw then

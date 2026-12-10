@@ -18,6 +18,8 @@
 --            their walls, the helix tower)
 --   tower    the helix tower's plan rectangle when it stands outside the plan
 -- `G` is what garage.build knows of the building (see there).
+-- How far a ramp stands inside the walls beside it.
+local TUCK = 0.02
 local S = require("interior/solids")
 local shape = require("interior/shape")
 local M = {}
@@ -109,6 +111,9 @@ end
 -- A sloped slab over the rectangle r0..r1 by s0..s1 on `axis`, at `y0` at
 -- r0 and `y1` at r1, `run` long.
 local function slope(d, G, axis, r0, r1, s0, s1, y0, y1, run)
+	-- A little inside the walls beside it, so its sides never lie on their
+	-- faces.
+	s0, s1 = s0 + TUCK, s1 - TUCK
 	local frame = G.frame
 	local function p(r, s, y)
 		local r_, s_ = r, s
@@ -188,7 +193,9 @@ function M.straight(G)
 	end
 	local axis = ramp.axis
 	local r0, r1, s0, s1 = ramp.r0, ramp.r0 + run, ramp.s0, ramp.s1
-	local strip = rs(axis, r0, r1, s0, s1)
+	-- The decks are open over the ramp and its walls, so a deck's edge never
+	-- lies on a wall's face.
+	local strip = rs(axis, r0, r1, s0 - WALL, s1 + WALL)
 	local lay = uniform(G, levels, function()
 		return { strip }
 	end)
@@ -233,15 +240,17 @@ function M.switchback(G)
 	local function strip(st)
 		return rs(axis, r0, r1, st[1], st[2])
 	end
+	-- The decks are open over the ramps and their walls (the middle one
+	-- too), so a deck's edge never lies on a wall's face.
 	local lay = uniform(G, levels, function(k)
 		if k < levels then
-			return { strip(a), strip(bb) }
+			return { strip({ s0 - WALL, s1 + WALL }) }
 		end
 		-- The roof covers the strip no ramp reaches it by.
 		if (levels - 1) % 2 == 0 then
-			return { strip(a) }
+			return { strip({ s0 - WALL, bb[1] }) }
 		end
-		return { strip(bb) }
+		return { strip({ a[2], s1 + WALL }) }
 	end)
 	lay.clear = { rs(axis, r0 - ramp.approach, r1 + ramp.approach, s0 - 1, s1 + 1) }
 	lay.blocks = { rs(axis, r0, r1, s0 - WALL, s1 + WALL) }
@@ -433,7 +442,10 @@ function M.split(G)
 			{ right[1] - WALL, right[1] },
 			{ right[2], right[2] + WALL },
 		}) do
-			S.block(d, frame, concrete, { side[1], side[2], g0, g1 }, G.base, top + PARAPET)
+			-- The outline's own wall (lay.full) stands where a side meets it.
+			if side[1] > b[1] + 1e-3 and side[2] < b[2] - 1e-3 then
+				S.block(d, frame, concrete, { side[1], side[2], g0, g1 }, G.base, top + PARAPET)
+			end
 		end
 		-- A low wall along each half's edge over the gap, between the ramps,
 		-- open where a stair core in the gap has its doors (`lay.gap.doors`,

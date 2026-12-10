@@ -48,6 +48,7 @@ Definitions for editors: [`types/script.d.luau`](../../types/script.d.luau).
 | `generated.data` | `(name: string) -> any` | A named result of the generators for the map as it stands, such as `lanes`. |
 | `generated.warnings` | `() -> {string}` | What the generators warn about for the map as it stands. |
 | `generated.meshes` | `(spec: { entity: string?, material: string?, far: boolean?, uvs: boolean? }?) -> { { entity: string, material: string?, detail: string, positions: {Vec3}, indices: {number}, uvs: {{number}}? } }` | The triangles the map draws as it stands, generated ones included: those of `entity` (an ID, or an owner's ID before `#`), whose material starts with `material`; `far` adds distant levels, `uvs` the texture coordinates. |
+| `generated.coincident` | `() -> { { entity_a: string, material_a: string?, entity_b: string, material_b: string?, area_m2: number, triangles: number, at: Vec3, facing: Vec3 } }` | Faces the map draws that face the same way within 2 mm of one plane and overlap, so they z-fight (what `audit_map` reports as `coincident_faces`), the pairs of meshes with the most overlap first. |
 | `generated.entities` | `(kind: string?) -> {Entity}` | The entities the generators make of the map as it stands (IDs `owner#...`), of one kind's `type` if given. |
 | `generated.surfaces` | `(spec: { entity: string?, material: string? }?, uv: {number}?) -> { { entity: string, material: string?, layers: { { name: string, tile: number, texels: number } }, sample: { color: Vec3, normal: Vec3, roughness: number, metallic: number } } }` | The procedural surfaces of the meshes `generated.meshes` would give: each layer's material and texel bytes, and the surface sampled at `uv` meters (default `{0, 0}`). Meshes with plain materials are left out. |
 | `generated.export_error` | `() -> string?` | Why the map as it stands would not export, or nil when it would. Nothing is exported; a saved map is checked in its own folder. |
@@ -232,6 +233,7 @@ Definitions for editors: [`types/generator.d.luau`](../../types/generator.d.luau
 | Name | Type | |
 | --- | --- | --- |
 | `Ctx.entities` | `(kind: string?) -> {Entity}` | Entities of a kind (or all). For the generator's own kinds, one entity at a time when it builds per entity. |
+| `Ctx.near` | `(kind: string, area: {number}) -> {Entity}` | Every entity of a kind, the generator's own kinds too, whose points come within the plan area `{min x, min z, max x, max z}`: the neighbours of what it builds. The result can hold an entity more than meets the area, never one less. A cached build is redone when one of them changes. |
 | `Ctx.get` | `(id: string) -> Entity?` | One entity, or nil. |
 | `Ctx.seed` | `(name: string) -> number` | A repeatable seed from a name. |
 | `Ctx.out` | `Out` | Where the generator puts what it makes. |

@@ -19,6 +19,7 @@
 //! - `ctx.out`: `entity(table)`, `place(table)`, `warn(text)`, `stand_in(kind)`
 //!   and `data(name, value)`.
 pub(crate) mod api;
+mod bounds;
 mod cache;
 mod check;
 pub(crate) mod draw;

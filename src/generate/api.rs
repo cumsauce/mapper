@@ -212,6 +212,11 @@ pub(crate) const LUAU: &[crate::api::Luau] = &[
         "(kind: string?) -> {Entity}",
         "Entities of a kind (or all). For the generator's own kinds, one entity at a time when it builds per entity.",
     ),
+    crate::api::luau(
+        "Ctx.near",
+        "(kind: string, area: {number}) -> {Entity}",
+        "Every entity of a kind, the generator's own kinds too, whose points come within the plan area `{min x, min z, max x, max z}`: the neighbours of what it builds. The result can hold an entity more than meets the area, never one less. A cached build is redone when one of them changes.",
+    ),
     crate::api::luau("Ctx.get", "(id: string) -> Entity?", "One entity, or nil."),
     crate::api::luau(
         "Ctx.seed",
@@ -430,6 +435,22 @@ pub(super) fn install<'scope, 'env>(
                     .filter(|e| kind.is_none_or(|k| tag(&e.kind) == k))
                     .collect(),
             };
+            give(lua, &found)
+        })?,
+    )?;
+    let noted = reads.clone();
+    ctx.set(
+        "near",
+        scope.create_function(move |lua, (kind, area): (String, [f64; 4])| {
+            noted.borrow_mut().near(&kind, area);
+            let found: Vec<&Entity> = project
+                .entities
+                .values()
+                .filter(|e| tag(&e.kind) == kind)
+                .filter(|e| {
+                    super::bounds::plan_bounds(e).is_some_and(|b| super::bounds::meet(b, area))
+                })
+                .collect();
             give(lua, &found)
         })?,
     )?;

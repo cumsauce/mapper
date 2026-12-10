@@ -100,6 +100,11 @@ pub(crate) const LUAU: &[crate::api::Luau] = &[
         "The triangles the map draws as it stands, generated ones included: those of `entity` (an ID, or an owner's ID before `#`), whose material starts with `material`; `far` adds distant levels, `uvs` the texture coordinates.",
     ),
     crate::api::luau(
+        "generated.coincident",
+        "() -> { { entity_a: string, material_a: string?, entity_b: string, material_b: string?, area_m2: number, triangles: number, at: Vec3, facing: Vec3 } }",
+        "Faces the map draws that face the same way within 2 mm of one plane and overlap, so they z-fight (what `audit_map` reports as `coincident_faces`), the pairs of meshes with the most overlap first.",
+    ),
+    crate::api::luau(
         "generated.entities",
         "(kind: string?) -> {Entity}",
         "The entities the generators make of the map as it stands (IDs `owner#...`), of one kind's `type` if given.",
@@ -459,6 +464,18 @@ fn execute(
                 let scene = crate::geometry::evaluate_levels(state.0, spec.far)
                     .map_err(|e| mlua::Error::runtime(e.to_string()))?;
                 give(lua, &spec.pick(&scene.meshes))
+            })?,
+        )?;
+        generated.set(
+            "coincident",
+            scope.create_function(|lua, ()| {
+                let state = state.borrow();
+                let scene = crate::geometry::evaluate(state.0)
+                    .map_err(|e| mlua::Error::runtime(e.to_string()))?;
+                give(
+                    lua,
+                    &crate::diagnostics::coincident::coincident(&scene.meshes),
+                )
             })?,
         )?;
         generated.set(

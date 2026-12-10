@@ -144,7 +144,7 @@ Use the input schema presented by the MCP client for exact arguments.
 | `check_spawns` | Floor support, vertical clearance, and enclosing colliders at visible spawn markers |
 | `check_route` | Approximate reachability for an agent's radius, height, step, and slope limits |
 | `view_map` | Offscreen diagnostic PNG with geometry colors and a legend |
-| `audit_map` | Readiness and issue evidence for authoring, viewport assets, diagnostics, and BSN export |
+| `audit_map` | Readiness and issue evidence for authoring, viewport assets, diagnostics, and BSN export. `coincident_faces` warns of faces that face the same way within 2 mm of one plane and overlap, which z-fight: the 20 pairs of meshes with the most overlap, where and which way they face |
 | `select_objects` | Publish an active selection to the native/shared viewport |
 | `save_map` | Persist the active project atomically. Save under a project directory before working with linked assets. |
 | `export_map` | Write a BSN package and its generated assets. Audit the destination first. |

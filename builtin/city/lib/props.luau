@@ -304,7 +304,8 @@ function Placer:shape(kind, base, facing, text, shade)
 	end
 	if kind == "lamp" then
 		self:block(POLE, base, facing, { 0.16, 6, 0.16 })
-		self:block(POLE, ahead(0.6, 5.9), facing, { 0.1, 0.1, 1.2 })
+		-- The arm a little under the pole's top, so their tops never coincide.
+		self:block(POLE, ahead(0.6, 5.85), facing, { 0.1, 0.1, 1.2 })
 		self:block("#e8e2b8", ahead(1.2, 5.75), facing, { 0.3, 0.15, 0.5 })
 	elseif kind == "tree" then
 		self:block("#5b4632", base, facing, { 0.25, 2.4, 0.25 })

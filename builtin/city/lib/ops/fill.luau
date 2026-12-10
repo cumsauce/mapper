@@ -405,8 +405,11 @@ return function(args)
 		end
 		if district == "park" then
 			-- Paths from the corners of the longest sides through the middle.
+			-- Where they meet in the middle, each path is cut back to
+			-- the ones before it, so no two lie one on the other.
 			local n = #ring
 			local middle = plan.middle(ring)
+			local laid = {}
 			for _, i in { 0, n // 4, n // 2, n * 3 // 4 } do
 				local stop = ring[i + 1]
 				local side = v.scale(v.right(v.unit(v.sub(stop, middle))), 1.2)
@@ -414,7 +417,14 @@ return function(args)
 				-- Walked from the block's edge (its sidewalk) to the middle,
 				-- where the paths meet.
 				local walks = { { points = { stop, middle }, width = 2.4, kind = "path" } }
-				add(ground(strip, 0.12, "gravel", 0, 0, 0, false, { walks = walks }), "Path", 0)
+				local pieces = if #laid > 0 then geo.boolean({ strip }, laid, "difference") else { strip }
+				for _, piece in pieces do
+					if math.abs(geo.area(piece)) > 0.5 then
+						add(ground(piece, 0.12, "gravel", 0, 0, 0, false, { walks = walks }), "Path", 0)
+						walks = nil
+					end
+				end
+				laid[#laid + 1] = strip
 			end
 		elseif district == "parking" and math.abs(geo.area(ring)) >= GARAGE_AREA then
 			-- A multi-storey car park; the rest stays surface parking.
@@ -434,6 +444,14 @@ return function(args)
 				local door = v.add(middle, v.scale(out, 1.5))
 				local front = { v.add(a, v.scale(out, 1.5)), v.add(b, v.scale(out, 1.5)) }
 				block.kind.walks = aisles.walks(ring, { corners }, { door }, { front })
+				-- The surface lot stops at the car park: no bays, stripes or
+				-- parked cars under or in its walls.
+				local hole = {}
+				for _, c in corners do
+					hole[#hole + 1] = { c[1], block.kind.outline[1][2], c[2] }
+				end
+				block.kind.holes = block.kind.holes or {}
+				table.insert(block.kind.holes, hole)
 			end
 		end
 		for _, lot in lots(ring, district) do

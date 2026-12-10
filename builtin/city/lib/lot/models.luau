@@ -49,11 +49,30 @@ local function fountain(d, base, facing, size)
 		local a = k / sides * 2 * math.pi
 		ring[k + 1] = { base[1] + math.sin(a) * r, base[3] + math.cos(a) * r }
 	end
+	-- The rim: 0.4 m of stone round the ring, mitred at each corner so its
+	-- top is one surface, never overlapping blocks.
+	local function round(by)
+		local out = {}
+		for k = 0, sides - 1 do
+			local t = k / sides * 2 * math.pi
+			out[k + 1] = { base[1] + math.sin(t) * by, base[3] + math.cos(t) * by }
+		end
+		return out
+	end
+	local outer, inner = round(r + 0.2), round(r - 0.2)
+	local high = base[2] + 0.55
 	for k = 1, sides do
-		local a, b = ring[k], ring[k % sides + 1]
-		local mid = vec.scale(vec.add(a, b), 0.5)
-		local out = vec.unit(vec.sub(mid, { base[1], base[3] }))
-		place.block(d, STONE, vec.at(mid, base[2]), out, { vec.length(vec.sub(b, a)) + 0.12, 0.55, 0.4 })
+		local j = k % sides + 1
+		local mid = vec.scale(vec.add(outer[k], outer[j]), 0.5)
+		local away = vec.unit(vec.sub(mid, { base[1], base[3] }))
+		d:wall(STONE, outer[k], outer[j], base[2], high, away)
+		d:wall(STONE, inner[k], inner[j], base[2], high, vec.scale(away, -1))
+		d:quad(STONE, {
+			vec.at(outer[k], high),
+			vec.at(outer[j], high),
+			vec.at(inner[j], high),
+			vec.at(inner[k], high),
+		}, { 0, 1, 0 })
 	end
 	local pool = {}
 	for k = 0, sides - 1 do
@@ -84,7 +103,8 @@ end
 
 local function lamp(d, base, facing)
 	place.block(d, METAL, base, facing, { 0.14, 4.2, 0.14 })
-	place.block(d, METAL, shift(base, facing, 0.35, 0, 4.1), facing, { 0.1, 0.1, 0.8 })
+	-- The arm a little under the pole's top, so their tops never coincide.
+	place.block(d, METAL, shift(base, facing, 0.35, 0, 4.05), facing, { 0.1, 0.1, 0.8 })
 	place.block(d, GLOW, shift(base, facing, 0.7, 0, 3.95), facing, { 0.35, 0.12, 0.35 })
 end
 

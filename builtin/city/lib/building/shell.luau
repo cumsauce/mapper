@@ -13,12 +13,76 @@ local service_lib = require("building/service")
 
 local TRIM = 0.25
 local OUT = 0.12
+-- How high a door's threshold stands.
+local THRESHOLD = 0.03
+-- How thick a parapet is.
+local PARAPET = 0.2
+-- How near another building's outline a corner is to touch it.
+local TOUCH = 0.02
 -- A window with a light on.
 local LIT = "glow:#ffd48a"
 -- Glass that is looked through from inside.
 local CLEAR = "#9fc3d860"
 
 local M = {}
+
+-- Every visible building's footprint in the world with its bounds, for
+-- finding where buildings touch.
+function M.footprints(buildings)
+	local out = {}
+	for _, e in ipairs(buildings) do
+		if e.hidden or type(e.kind.footprint) ~= "table" then
+			continue
+		end
+		local ring = {}
+		local lo, hi = { math.huge, math.huge }, { -math.huge, -math.huge }
+		for i, p in ipairs(e.kind.footprint) do
+			local q = geo.transform({ p[1], 0, p[2] }, e.transform)
+			ring[i] = { q[1], q[3] }
+			lo = { math.min(lo[1], q[1]), math.min(lo[2], q[3]) }
+			hi = { math.max(hi[1], q[1]), math.max(hi[2], q[3]) }
+		end
+		out[#out + 1] = { id = e.id, ring = ring, lo = lo, hi = hi }
+	end
+	return out
+end
+
+-- The footprints of the buildings round `e` (its own among them).
+function M.neighbours(ctx, e)
+	local mine = M.footprints({ e })[1]
+	if not mine then
+		return {}
+	end
+	local pad = 1
+	return M.footprints(
+		ctx.near("building", { mine.lo[1] - pad, mine.lo[2] - pad, mine.hi[1] + pad, mine.hi[2] + pad })
+	)
+end
+
+-- Whether `p` lies on the outline of a footprint in `others` but `id`'s:
+-- a corner where a neighbour's wall carries on.
+local function touches(others, id, p)
+	for _, o in ipairs(others or {}) do
+		if o.id == id
+			or p[1] < o.lo[1] - TOUCH
+			or p[1] > o.hi[1] + TOUCH
+			or p[2] < o.lo[2] - TOUCH
+			or p[2] > o.hi[2] + TOUCH
+		then
+			continue
+		end
+		local r = o.ring
+		for i = 1, #r do
+			local a, b = r[i], r[i % #r + 1]
+			local ab = v.sub(b, a)
+			local t = math.clamp(v.dot(v.sub(p, a), ab) / math.max(v.dot(ab, ab), 1e-12), 0, 1)
+			if v.length(v.sub(p, v.add(a, v.scale(ab, t)))) < TOUCH then
+				return true
+			end
+		end
+	end
+	return false
+end
 
 -- A request for a copy of a group, facing `outward`.
 local function copy(e, prefab, id, place, outward)
@@ -36,7 +100,7 @@ local function copy(e, prefab, id, place, outward)
 end
 
 -- `col` collects the game data (building/data).
-function M.build(ctx, e, col)
+function M.build(ctx, e, col, others)
 	local kind = e.kind
 	local facade = facade_lib.resolve(kind.facade)
 	local inside = kind.interior
@@ -131,6 +195,16 @@ function M.build(ctx, e, col)
 		local from, to, tring = tier.from, tier.to, tier.ring
 		local top = level(to)
 		local top_tier = t + 1 == #tiers
+		-- The parapet's inner line, mitred at the corners.
+		local inner = outline.inset(tring, PARAPET)
+		if inner and #inner ~= #tring then
+			inner = nil
+		end
+		-- Corners where a neighbour's wall carries on: trims stop square there.
+		local touching = {}
+		for i, p in ipairs(tring) do
+			touching[i] = touches(others, e.id, p)
+		end
 		for edge = 0, #tring - 1 do
 			local a, b = tring[edge + 1], tring[(edge + 1) % #tring + 1]
 			local width = geo.length(a, b)
@@ -178,7 +252,9 @@ function M.build(ctx, e, col)
 					local door = main or back_door
 					local w, sill, h
 					if door then
-						w, sill, h = math.min(hollow and 1.4 or 1.2, bay - 0.3), 0, 2.4
+						-- A threshold a little over the ground, so the doorway's
+						-- floor never lies on the ground the building stands on.
+						w, sill, h = math.min(hollow and 1.4 or 1.2, bay - 0.3), THRESHOLD, 2.4
 					elseif floor == 0 and facade.shopfront then
 						w, sill, h = bay - 0.5, 0.4, height - 1.2
 					else
@@ -317,17 +393,34 @@ function M.build(ctx, e, col)
 					end
 				end
 			end
-			-- A cornice over the ground floor and one under each parapet.
+			-- A cornice over the ground floor and one under each parapet;
+			-- none along a wall a neighbour stands against, where it would
+			-- run into the neighbour or lie on its roof.
+			local party = touches(others, e.id, point(width / 2, 0))
 			local ys = {}
-			if from == 0 and to > 1 then
+			if from == 0 and to > 1 and not party then
 				ys[#ys + 1] = level(1)
 			end
-			ys[#ys + 1] = top
+			if not party then
+				ys[#ys + 1] = top
+			end
 			for c = 0, #ys - 1 do
 				local y = ys[c + 1]
 				local low, high = y - TRIM, y
-				local outer_a, outer_b = point(-OUT, -OUT), point(width + OUT, -OUT)
+				-- Past a free corner the trim runs on to meet the next wall's
+				-- (mitred); at a corner a neighbour's wall carries on from, it
+				-- stops square, so neighbours' trims meet and never overlap.
+				local free_a = not touching[edge + 1]
+				local free_b = not touching[(edge + 1) % #tring + 1]
+				local outer_a = point(if free_a then -OUT else 0, -OUT)
+				local outer_b = point(if free_b then width + OUT else width, -OUT)
 				d:wall(facade.trim, outer_a, outer_b, low, high, outward)
+				if not free_a then
+					d:wall(facade.trim, outer_a, a, low, high, v.scale(along, -1))
+				end
+				if not free_b then
+					d:wall(facade.trim, b, outer_b, low, high, along)
+				end
 				for _, s in ipairs({ { high, 1 }, { low, -1 } }) do
 					local hgt = s[1]
 					d:quad(facade.trim, {
@@ -345,8 +438,14 @@ function M.build(ctx, e, col)
 			end
 			local pitched_top = top_tier and facade.roof_shape ~= "flat"
 			if facade.parapet > 0 and not pitched_top then
-				d:wall(facade.wall, a, b, top, top + facade.parapet, outward)
-				d:wall(facade.wall, a, b, top, top + facade.parapet, v.scale(outward, -1))
+				-- A wall PARAPET thick with a coping, so its inside never lies
+				-- on a taller neighbour's wall.
+				local hgt = top + facade.parapet
+				local ia = if inner then inner[edge + 1] else point(0, PARAPET)
+				local ib = if inner then inner[(edge + 1) % #tring + 1] else point(width, PARAPET)
+				d:wall(facade.wall, a, b, top, hgt, outward)
+				d:wall(facade.wall, ia, ib, top, hgt, v.scale(outward, -1))
+				d:quad(facade.trim, { v.at(a, hgt), v.at(b, hgt), v.at(ib, hgt), v.at(ia, hgt) }, { 0, 1, 0 })
 			end
 		end
 		if not top_tier then

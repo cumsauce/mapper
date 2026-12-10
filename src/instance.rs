@@ -70,11 +70,13 @@ fn rotate(m: &Matrix, v: [f32; 3]) -> [f32; 3] {
     std::array::from_fn(|i| m[0][i] * v[0] + m[1][i] * v[1] + m[2][i] * v[2])
 }
 
-/// `child` turned and moved by `outer`, which scales evenly.
+/// `child` turned and moved by `outer`. Exact when `outer` scales evenly or
+/// `child` is not turned (a turned child under uneven scale would shear: see
+/// [`unturned`]); otherwise the child takes `outer`'s X scale on every axis.
 fn compose(outer: &Transform, pivot: [f32; 3], child: &Transform) -> Transform {
     let m = matrix(outer.rotation);
-    let s = outer.scale[0];
-    let from_pivot = std::array::from_fn(|i| (child.translation[i] - pivot[i]) * s);
+    let s = outer.scale;
+    let from_pivot = std::array::from_fn(|i| (child.translation[i] - pivot[i]) * s[i]);
     let moved = rotate(&m, from_pivot);
     let both = matrix(child.rotation).map(|column| rotate(&m, column));
     // R = Rx Ry Rz, with `both[column][row]`.
@@ -91,7 +93,32 @@ fn compose(outer: &Transform, pivot: [f32; 3], child: &Transform) -> Transform {
     Transform {
         translation: std::array::from_fn(|i| outer.translation[i] + moved[i]),
         rotation,
-        scale: child.scale.map(|v| v * s),
+        scale: if child.rotation == [0.; 3] {
+            std::array::from_fn(|i| child.scale[i] * s[i])
+        } else {
+            child.scale.map(|v| v * s[0])
+        },
+    }
+}
+
+/// Whether `t` scales unevenly.
+fn uneven(t: &Transform) -> bool {
+    t.scale[1] != t.scale[0] || t.scale[2] != t.scale[0]
+}
+
+/// A mesh patch's own turn and scale moved into its vertices, so an uneven
+/// placement scales it along the placement's axes as a whole would be.
+fn unturned(member: &mut Entity) {
+    if let EntityKind::MeshPatch { vertices, .. } = &mut member.kind {
+        let own = Transform {
+            translation: [0.; 3],
+            ..member.transform.clone()
+        };
+        for v in vertices.iter_mut() {
+            *v = transformed(*v, &own);
+        }
+        member.transform.rotation = [0.; 3];
+        member.transform.scale = [1.; 3];
     }
 }
 
@@ -178,8 +205,11 @@ pub(crate) fn place(
             return;
         }
         let id = format!("{}/{}", placement.id, member.id);
-        let transform = compose(&placement.transform, pivot, &member.transform);
         let mut copy = member.clone();
+        if uneven(&placement.transform) && copy.transform.rotation != [0.; 3] {
+            unturned(&mut copy);
+        }
+        let transform = compose(&placement.transform, pivot, &copy.transform);
         copy.id = id.clone();
         copy.name = format!("{} {id}", member.name);
         copy.hidden |= placement.hidden;

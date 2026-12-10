@@ -1,5 +1,6 @@
 //! Read-only, headless map checks over a project snapshot.
 pub mod audit;
+pub mod coincident;
 mod linked;
 pub mod pairs;
 pub mod routes;
