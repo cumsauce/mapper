@@ -1,10 +1,13 @@
 -- Generator for the `ground` kind: open ground between buildings, with its
 -- fence, trees, parked cars and items. A `drape`d ground follows the terrain
--- (lib/lot/drape); water is drawn by lib/lot/water, items by lib/lot/models.
+-- (lib/lot/drape); water is drawn by lib/lot/water, sand by lib/lot/sand,
+-- items by lib/lot/models. A walk's `deck` lifts its points off the ground
+-- (over water, out along a jetty) to that height.
 local vec = require("vec")
 local place = require("lot/place")
 local drape = require("lot/drape")
 local water = require("lot/water")
+local sand = require("lot/sand")
 local models = require("lot/models")
 local trodden = require("lot/trodden")
 local aisles = require("lot/aisles")
@@ -20,6 +23,7 @@ local COLORS = {
 	dirt = "#7c6248",
 	gravel = "#8d8a83",
 	water = "#2d566bd0",
+	sand = "#cdb88f",
 	plaza = "#a39d92",
 }
 
@@ -96,6 +100,8 @@ local function build(ctx, e)
 	local material
 	if surface == "water" then
 		material = nil
+	elseif surface == "sand" then
+		material = sand.material(geo.seed(e.id) % 9973)
 	else
 		local recipe = {
 			age = if k.weather ~= nil then k.weather else 0.3,
@@ -340,7 +346,15 @@ local function build(ctx, e)
 	if #bays > 0 then
 		ctx.out.data("parking", bays)
 	end
-	local walks = trodden.segments(k.walks, plan, height, e.id) or {}
+	-- A walk's points off the ground (a jetty's, over the water) lie at its
+	-- `deck` height when it has one.
+	local function walk_height(p, w, q)
+		if w and w.deck ~= nil and q and not on(p) then
+			return geo.transform({ q[1], w.deck, q[2] }, e.transform)[2]
+		end
+		return height(p)
+	end
+	local walks = trodden.segments(k.walks, plan, walk_height, e.id) or {}
 	-- A car park's aisles, unless the ground gives its own.
 	if parking then
 		local own = false

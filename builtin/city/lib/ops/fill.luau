@@ -8,7 +8,9 @@
 -- (lib/lot/drape). Plaza, waterfront and suburb lay out a block in their own
 -- modules (lib/lot/<district>), through the helpers `F` below. Every building
 -- gets an `address` on the street it fronts (lib/lot/address); plazas,
--- promenades and park paths carry `walks` for the walk graph.
+-- promenades and park paths carry `walks` for the walk graph. Unless
+-- `plants` is false, parks and house yards get `planting` entities (trees,
+-- bushes, hedges; see planting.luau) instead of a ground's scattered trees.
 --   {"op": "city_fill", "id": "old-town", "district": "midtown"}
 local v = require("vec")
 local net = require("ops/net")
@@ -153,6 +155,7 @@ return function(args)
 		net.fail("no block there: blocks are ground fully enclosed by roads")
 	end
 	local draping = args.drape ~= false
+	local planting = args.plants ~= false
 	local land = terrain_of(args)
 	local streets = net.paths()
 	local function height(p)
@@ -248,11 +251,63 @@ return function(args)
 		end
 		return point, rect
 	end
+	local function lifted(points)
+		local out = {}
+		for i, p in points do
+			out[i] = { p[1], height(p) + 0.1, p[2] }
+		end
+		return out
+	end
+	-- A planting over a plan ring (`fields.outline`) or along plan points
+	-- (`fields.points`), and `fields.parts` of either; the other fields are
+	-- the planting's own.
+	local function plant(fields, name)
+		local kind = { type = "planting" }
+		for key, x in fields do
+			kind[key] = x
+		end
+		kind.outline = fields.outline and lifted(fields.outline)
+		kind.points = fields.points and lifted(fields.points)
+		if fields.parts then
+			local parts = {}
+			for i, part in fields.parts do
+				parts[i] = {
+					outline = part.outline and lifted(part.outline),
+					points = part.points and lifted(part.points),
+				}
+			end
+			kind.parts = net.list(parts)
+		end
+		return add(kind, name or "Planting", 0)
+	end
+	-- House yards' plantings, gathered per block and written as two: one over
+	-- every yard (front yards and back gardens), one along every hedge.
+	local yards, hedges = {}, {}
+	local function flush()
+		for _, set in { { yards, "outline", "yard", "Yard planting" }, { hedges, "points", "hedge", "Hedges" } } do
+			local list = set[1]
+			if #list > 0 then
+				local parts = {}
+				for i = 2, #list do
+					parts[#parts + 1] = { [set[2]] = list[i] }
+				end
+				local fields = { mix = set[3], parts = if #parts > 0 then parts else nil }
+				fields[set[2]] = list[1]
+				if set[3] == "hedge" then
+					fields.jitter, fields.keep_clear = 0, 0
+				else
+					fields.keep_clear, fields.density = 0.5, 0.85
+				end
+				plant(fields, set[4])
+			end
+		end
+		yards, hedges = {}, {}
+	end
 	-- A house on a lot facing its street: yard, driveway, back garden.
 	local function yard(lot)
 		local p = plan.PLAN.houses
 		local setback, gap = p[3], p[4]
-		local _, rect = frame(lot)
+		local point, rect = frame(lot)
 		local wide = math.min(lot.width - gap - 3.4, range(7.5, 10.5))
 		local deep = math.min(lot.depth - setback - 6, range(7, 10))
 		local left = gap / 2
@@ -262,7 +317,16 @@ return function(args)
 		add(ground(drive, 0.13, "paving", 0, 0, 0), "Driveway", 0)
 		local garden = rect(0.2, lot.width - 4, setback + deep + 0.5, lot.depth - 0.2)
 		if lot.depth - setback - deep > 3 then
-			add(ground(garden, 0.12, "grass", 1.2, 7, 0), "Garden", 0)
+			add(ground(garden, 0.12, "grass", 1.2, if planting then 0 else 7, 0), "Garden", 0)
+			if planting then
+				table.insert(yards, rect(0.8, lot.width - 4.6, setback + deep + 1.5, lot.depth - 0.8))
+			end
+		end
+		-- A tree or two and bushes in the front yard, a hedge along the
+		-- street up to the driveway.
+		if planting and setback >= 3 and lot.width > 9 then
+			table.insert(yards, rect(0.5, lot.width - 4.2, 0.6, setback - 0.5))
+			table.insert(hedges, { point(0.3, 0.6), point(lot.width - 4.2, 0.6) })
 		end
 		return rect(left, left + wide, setback, setback + deep)
 	end
@@ -276,6 +340,8 @@ return function(args)
 		building = building,
 		frame = frame,
 		height = height,
+		plant = plant,
+		planting = planting,
 	}
 	-- The block's own ground, which buildings sit on. `opts`: lift over the
 	-- street, drape_lift over the terrain when draped, items, and sink =
@@ -323,11 +389,20 @@ return function(args)
 		sinking = true
 		if LAYOUT[district] then
 			require(LAYOUT[district]).layout(F, ring)
+			flush()
 			continue
 		end
 		local base, trees = SURFACE[district][1], SURFACE[district][2]
 		local cars = if base == "parking" then 0.55 else 0
+		if district == "park" and planting then
+			trees = 0
+		end
 		local block = F.base(ring, base, trees, cars)
+		if district == "park" and planting then
+			-- Trees and bushes in clumps, thinning toward the street; the
+			-- paths' walks keep them off the paths.
+			plant({ outline = ring, mix = "park", edge = 6, clumps = 0.5 }, "Park planting")
+		end
 		if district == "park" then
 			-- Paths from the corners of the longest sides through the middle.
 			local n = #ring
@@ -388,6 +463,7 @@ return function(args)
 				building(footprint, facade(district, lit), point(lot.width / 2, 0))
 			end
 		end
+		flush()
 	end
 	for _, entity in made do
 		if map.has(entity.id) then

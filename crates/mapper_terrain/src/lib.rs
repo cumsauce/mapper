@@ -12,6 +12,7 @@
 //! App::new()
 //!     .add_plugins((DefaultPlugins, mapper_terrain::MapperTerrainPlugin));
 //! ```
+pub mod compact;
 pub mod surface;
 
 #[cfg(feature = "render")]

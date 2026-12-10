@@ -195,7 +195,10 @@ impl Server {
                 session.root().map_err(problem)?.to_owned(),
             )
         };
-        mapper::export::export_project(&project, &root, &args.path)
+        let options = mapper::export::Options {
+            compact: args.compact.unwrap_or(true),
+        };
+        mapper::export::export_project_with(&project, &root, &args.path, options)
             .map_err(|error| problem(error.to_string()))?;
         Ok(CallToolResult::structured(json!({"path": args.path})))
     }

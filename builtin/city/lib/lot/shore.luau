@@ -10,11 +10,23 @@
 --   shore.within(points, ring) -> points?
 --       the longest part of a polyline, its ends carried on 20 m, inside
 --       the ring: its ends lie on the ring's outline
+--   shore.SHORT                   meters a quay keeps back from the water
+--   shore.length(points) -> number
+--   shore.along(points, s) -> point, direction   `s` meters along a polyline
+--   shore.nearest(points, p) -> point, distance  the polyline's nearest point
+--   shore.to_ring(ring, p) -> number             meters to a ring's nearest side
+--   shore.reversed(points) -> points
+--   shore.opened(run) -> {points}   a closed run (round a pond) in two halves
+--   shore.in_water(water, p) -> boolean
+--       inside more of the water rings than of the islands (clockwise rings)
+--   shore.surface_near(waters, level, p) -> number?
+--       the water's height near p: `level`, else the nearest water ground's
 local v = require("vec")
 
 local M = {}
 
--- Meters kept between the quay and the water, and the most stations.
+-- Meters kept between the quay and the water.
+M.SHORT = 1.5
 
 local function douglas(points, first, last, tolerance, keep)
 	local a, b = points[first], points[last]
@@ -207,6 +219,100 @@ function M.offset(points, by)
 		end
 	end
 	return out
+end
+
+-- The water's surface height nearest a point.
+function M.surface_near(waters, level, p)
+	if level then
+		return level
+	end
+	local best, y = nil, nil
+	for _, w in waters do
+		local d, _, q = geo.nearest(w.points, p)
+		if best == nil or d < best then
+			best, y = d, q[2]
+		end
+	end
+	return y
+end
+
+function M.length(points)
+	local total = 0
+	for i = 1, #points - 1 do
+		total += v.length(v.sub(points[i + 1], points[i]))
+	end
+	return total
+end
+
+-- The point and direction `s` meters along a polyline.
+function M.along(points, s)
+	for i = 1, #points - 1 do
+		local a, b = points[i], points[i + 1]
+		local side = v.length(v.sub(b, a))
+		if s <= side or i == #points - 1 then
+			local d = v.unit(v.sub(b, a))
+			return v.add(a, v.scale(d, math.clamp(s, 0, side))), d
+		end
+		s -= side
+	end
+	return points[1], { 1, 0 }
+end
+
+-- Meters from a plan point to the nearest side of a ring.
+function M.to_ring(ring, p)
+	local best = math.huge
+	for i = 1, #ring do
+		local a, b = ring[i], ring[i % #ring + 1]
+		local ab = v.sub(b, a)
+		local t = math.clamp(v.dot(v.sub(p, a), ab) / math.max(v.dot(ab, ab), 1e-12), 0, 1)
+		best = math.min(best, v.length(v.sub(p, v.add(a, v.scale(ab, t)))))
+	end
+	return best
+end
+
+function M.reversed(ring)
+	local out = {}
+	for k = #ring, 1, -1 do
+		out[#out + 1] = ring[k]
+	end
+	return out
+end
+
+-- Whether a plan point is in the water: inside more water rings than
+-- islands (clockwise rings).
+function M.in_water(water, p)
+	local count = 0
+	for _, w in water do
+		if geo.inside(p, w) then
+			count += if geo.area(w) > 0 then 1 else -1
+		end
+	end
+	return count > 0
+end
+
+-- The nearest point of a polyline to `p`, and how far it is.
+function M.nearest(points, p)
+	local best, at = math.huge, points[1]
+	for i = 1, #points - 1 do
+		local a, b = points[i], points[i + 1]
+		local ab = v.sub(b, a)
+		local t = math.clamp(v.dot(v.sub(p, a), ab) / math.max(v.dot(ab, ab), 1e-12), 0, 1)
+		local q = v.add(a, v.scale(ab, t))
+		local d = v.length(v.sub(p, q))
+		if d < best then
+			best, at = d, q
+		end
+	end
+	return at, best
+end
+
+-- A shore run as open polylines: a closed one (round a pond) in two halves.
+function M.opened(run)
+	if v.length(v.sub(run[1], run[#run])) > 0.01 or #run < 4 then
+		return { run }
+	end
+	local half = #run // 2 + 1
+	return { table.move(run, 1, half, 1, {}), table.move(run, half, #run, 1, {}) }
 end
 
 return M

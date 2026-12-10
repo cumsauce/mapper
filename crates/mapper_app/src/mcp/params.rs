@@ -440,6 +440,11 @@ pub(super) struct Export {
     pub(super) doc: u64,
     /// Output .bsn path inside the consuming game's assets tree.
     pub(super) path: PathBuf,
+    /// Compress the glb's geometry (EXT_meshopt_compression), which
+    /// `mapper_terrain::MapperTerrainPlugin` decodes; default true. False
+    /// writes plain glTF for tools that cannot read the extension.
+    #[serde(default)]
+    pub(super) compact: Option<bool>,
 }
 
 #[derive(Deserialize, JsonSchema)]

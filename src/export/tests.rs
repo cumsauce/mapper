@@ -20,7 +20,7 @@ fn mcl1_curved_colliders_use_the_shared_world_geometry() -> Result<(), String> {
     entity.transform.scale = [1., 2., -1.];
     let geometry = collider_geometry(&entity, &capsule)?;
     project.entities.insert(entity.id.clone(), entity);
-    let data = encode_collision(&project, &[])?.ok_or("missing collision data")?;
+    let data = encode_collision(&project, &[], false)?.ok_or("missing collision data")?;
     let mut expected = Vec::new();
     expected.extend_from_slice(b"MCL1");
     expected.extend_from_slice(&(geometry.vertices.len() as u32).to_le_bytes());
@@ -179,7 +179,8 @@ fn rotated_brush_exports_deterministically_as_bsn_and_glb() {
     let n = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
     let json: Value = serde_json::from_slice(&glb[20..20 + n]).unwrap();
     let max = json["accessors"][0]["max"][0].as_f64().unwrap();
-    assert!((max - (4. + 2f64.sqrt())).abs() < 1e-5);
+    // Positions are kept to half a millimeter (export/compact.rs).
+    assert!((max - (4. + 2f64.sqrt())).abs() < 5e-4);
     export_project(&project, &tmp, &path).unwrap();
     assert_eq!(glb, std::fs::read(tmp.join("rotated.mapper.glb")).unwrap());
     assert_eq!(bsn, std::fs::read_to_string(path).unwrap());
@@ -258,9 +259,11 @@ fn geometry_heights_and_collision_are_packaged() {
         [4., 6., 2., 5., 8.]
     );
     let collision = std::fs::read(tmp.join("maps/world.collision")).unwrap();
-    assert_eq!(&collision[..4], b"MCL1");
-    assert_eq!(u32::from_le_bytes(collision[4..8].try_into().unwrap()), 8);
-    assert!((f32::from_le_bytes(collision[12..16].try_into().unwrap()) - 8.).abs() < 1e-5);
+    assert_eq!(&collision[..4], b"MCL2");
+    let (vertices, indices) = mapper_terrain::compact::collision(&collision).unwrap();
+    assert_eq!(vertices.len(), 8);
+    assert_eq!(indices.len(), 36);
+    assert!((vertices[0][0] - 8.).abs() < 5e-4);
     let glb = std::fs::read(tmp.join("maps/world.mapper.glb")).unwrap();
     assert_eq!(&glb[..4], b"glTF");
     let json_len = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
@@ -271,7 +274,7 @@ fn geometry_heights_and_collision_are_packaged() {
             .as_array()
             .unwrap()
             .iter()
-            .any(|a| a["min"][0] == 10.)
+            .any(|a| a["min"][0].as_f64().is_some_and(|x| (x - 10.).abs() < 5e-4))
     );
     assert!(
         doc["materials"]
@@ -364,7 +367,7 @@ fn cross_project_packages_glb_and_rejects_conflicts() {
         natural_tile: false,
         detail: crate::Detail::All,
     };
-    let bytes = encode_glb(&crate::Project::new("t"), &[mesh], &[], &source)
+    let bytes = encode_glb(&crate::Project::new("t"), &[mesh], &[], &source, false)
         .unwrap()
         .0;
     std::fs::write(source.join("models/prop.glb"), &bytes).unwrap();

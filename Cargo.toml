@@ -11,6 +11,7 @@ members = ["crates/*"]
 default-members = [".", "crates/*"]
 
 [dependencies]
+meshopt = "0.7"
 base64 = "0.22"
 gltf = { version = "1.4.1", default-features = false, features = ["utils"] }
 modeler_material = { path = "../modeler/crates/modeler_material" }

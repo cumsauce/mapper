@@ -10,6 +10,20 @@
 -- bollards, benches, lamps and trees run along the promenade, a walk down
 -- its middle ends on the block's edge, and low mixed buildings stand behind.
 -- A block with no water near gets the buildings only.
+--
+-- Each shore meets the water in a style: `quay` (the wall, railing and
+-- bollards), `beach` (a sand ground shelving from the promenade's edge to
+-- a meter and a half under the water, so the waterline is soft) or
+-- `natural` (a grass bank shelving to just under it, no wall). The fill's
+-- `shore` sets it (default quay); a water ground's own `shore` wins along
+-- it. A shelf is a ground of its own, its outline's heights sloping; over a
+-- terrain the terrain is graded to it (terrain.level) and then sunk under
+-- it with the rest. With `jetties` (meters apart) wooden jetties reach out
+-- from the shore on piles (the `jetty` kind), `jetty_length` long; with
+-- `marina` longer, with finger piers both sides. Their walks go in the
+-- promenade's `walks`: a footpath from the promenade's middle to the
+-- jetty's root, the deck and the fingers, their points over the water at
+-- the deck's height (the walk's `deck`).
 --   require("lot/waterfront").layout(F, ring)    F: the helpers lib/ops/fill passes
 --   require("lot/waterfront").side(ring, waters, level)
 --       -> { dir, line, inside } or nil: the way to the water, the offset
@@ -18,6 +32,7 @@ local v = require("vec")
 local plan = require("lot/plan")
 local shore = require("lot/shore")
 local net = require("ops/net")
+local landing = require("lot/landing")
 
 local M = {}
 
@@ -26,8 +41,7 @@ local LOOK, LEAST = 40, 25
 -- Meters the quay may stray from the water's edge as it is simplified.
 local TOLERANCE = 0.1
 -- Meters the quay keeps back from the water.
-local SHORT = 1.5
-
+local SHORT = shore.SHORT
 local function wet(p, waters, level)
 	for _, w in waters do
 		if geo.inside(p, w.ring) then
@@ -120,21 +134,6 @@ local function buildings(F, ring, holes)
 	end
 end
 
--- The water's surface height nearest a point.
-local function surface_near(waters, level, p)
-	if level then
-		return level
-	end
-	local best, y = nil, nil
-	for _, w in waters do
-		local d, _, q = geo.nearest(w.points, p)
-		if best == nil or d < best then
-			best, y = d, q[2]
-		end
-	end
-	return y
-end
-
 -- A polyline moved `back` meters to its left (away from the water on its
 -- right), mitred at the bends, a point for each of its points: for the
 -- railing just behind the quay. The promenade uses shore.offset.
@@ -148,40 +147,6 @@ local function offset(points, back)
 		out[i] = v.sub(p, v.scale(n, back / c))
 	end
 	return out
-end
-
-local function length(points)
-	local total = 0
-	for i = 1, #points - 1 do
-		total += v.length(v.sub(points[i + 1], points[i]))
-	end
-	return total
-end
-
--- The point and direction `s` meters along a polyline.
-local function along(points, s)
-	for i = 1, #points - 1 do
-		local a, b = points[i], points[i + 1]
-		local side = v.length(v.sub(b, a))
-		if s <= side or i == #points - 1 then
-			local d = v.unit(v.sub(b, a))
-			return v.add(a, v.scale(d, math.clamp(s, 0, side))), d
-		end
-		s -= side
-	end
-	return points[1], { 1, 0 }
-end
-
--- Meters from a plan point to the nearest side of a ring.
-local function to_ring(ring, p)
-	local best = math.huge
-	for i = 1, #ring do
-		local a, b = ring[i], ring[i % #ring + 1]
-		local ab = v.sub(b, a)
-		local t = math.clamp(v.dot(v.sub(p, a), ab) / math.max(v.dot(ab, ab), 1e-12), 0, 1)
-		best = math.min(best, v.length(v.sub(p, v.add(a, v.scale(ab, t)))))
-	end
-	return best
 end
 
 -- A boolean's result as pieces {outer, holes}, largest first: each clockwise
@@ -224,7 +189,7 @@ local function shores(piece, ring)
 		local any = false
 		for i = 1, n do
 			local mid = v.scale(v.add(land[i], land[i % n + 1]), 0.5)
-			street[i] = to_ring(ring, mid) < 0.05
+			street[i] = shore.to_ring(ring, mid) < 0.05
 			any = any or street[i]
 		end
 		-- Start just after a street side, so a run is never cut in two.
@@ -268,7 +233,7 @@ local function shores(piece, ring)
 			else
 				back = shore.simplify(back, TOLERANCE)
 			end
-			if #back >= 2 and length(back) > 2 then
+			if #back >= 2 and shore.length(back) > 2 then
 				out[#out + 1] = back
 			end
 		end
@@ -278,13 +243,6 @@ end
 
 -- The water near the block as plan rings: water grounds, and where a
 -- terrain lies under the water level.
-local function reversed(ring)
-	local out = {}
-	for k = #ring, 1, -1 do
-		out[#out + 1] = ring[k]
-	end
-	return out
-end
 
 local function water_rings(ring, waters, level)
 	local lo, hi = { math.huge, math.huge }, { -math.huge, -math.huge }
@@ -297,7 +255,7 @@ local function water_rings(ring, waters, level)
 	local out = {}
 	for _, w in waters do
 		-- Counter-clockwise, so an island (clockwise) cuts it.
-		out[#out + 1] = if geo.area(w.ring) < 0 then reversed(w.ring) else w.ring
+		out[#out + 1] = if geo.area(w.ring) < 0 then shore.reversed(w.ring) else w.ring
 	end
 	if level then
 		for _, t in map.list("terrain") do
@@ -325,13 +283,13 @@ local function gap(ring, water)
 			if geo.inside(p, w) then
 				return 0
 			end
-			best = math.min(best, to_ring(w, p))
+			best = math.min(best, shore.to_ring(w, p))
 		end
 		for _, p in w do
 			if geo.inside(p, ring) then
 				return 0
 			end
-			best = math.min(best, to_ring(ring, p))
+			best = math.min(best, shore.to_ring(ring, p))
 		end
 	end
 	return best
@@ -352,6 +310,9 @@ local function round_water(F, ring, water, waters, level, promenade)
 	if not land then
 		return false
 	end
+	local styled = landing.styled()
+	local default = F.args.shore or "quay"
+	local grades = {}
 	local runs = {}
 	for _, piece in lands do
 		for _, run in shores(piece, ring) do
@@ -400,9 +361,9 @@ local function round_water(F, ring, water, waters, level, promenade)
 		end
 		local best, near = grounds[1], math.huge
 		for _, g in grounds do
-			local d = to_ring(g.piece.outer, p)
+			local d = shore.to_ring(g.piece.outer, p)
 			for _, h in g.piece.holes do
-				d = math.min(d, to_ring(h, p))
+				d = math.min(d, shore.to_ring(h, p))
 			end
 			if d < near then
 				best, near = g, d
@@ -419,8 +380,11 @@ local function round_water(F, ring, water, waters, level, promenade)
 		end
 	end
 	for _, run in runs do
-		local total = length(run)
-		if reaches then
+		local total = shore.length(run)
+		local style = if reaches then landing.style_of(run, styled, default) else "quay"
+		if reaches and landing.SHELF[style] then
+			landing.shelf(F, ring, run, style, waters, level, grades, water, quayside)
+		elseif reaches then
 			-- The quay, its railing and bollards, on the ground beside each piece.
 			local rail = offset(run, 0.35)
 			for i = 1, #run - 1 do
@@ -429,7 +393,7 @@ local function round_water(F, ring, water, waters, level, promenade)
 					local middle = v.scale(v.add(a, b), 0.5)
 					local g = ground_of(v.sub(middle, v.scale(v.right(v.unit(v.sub(b, a))), 0.5)))
 					local top = F.height(middle) + 0.1
-					local water_y = surface_near(waters, level, middle) or (top - 2)
+					local water_y = shore.surface_near(waters, level, middle) or (top - 2)
 					local drop = math.clamp(top - water_y + 1, 1, 15)
 					g.items[#g.items + 1] = { kind = "quay", at = a, to = b, size = drop }
 					g.items[#g.items + 1] = { kind = "railing", at = rail[i], to = rail[i + 1] }
@@ -437,14 +401,14 @@ local function round_water(F, ring, water, waters, level, promenade)
 			end
 			local s = 3.5
 			while s < total - 1 do
-				local p, d = along(run, s)
+				local p, d = shore.along(run, s)
 				put("bollard", v.sub(p, v.scale(v.right(d), 0.9)), v.right(d))
 				s += 7
 			end
 		end
 		-- Benches, lamps and trees in rows square to the quay.
 		local function at(s, by)
-			return along(shore.offset(run, by), s)
+			return shore.along(shore.offset(run, by), s)
 		end
 		local s = 6
 		while s < total - 2 do
@@ -486,10 +450,20 @@ local function round_water(F, ring, water, waters, level, promenade)
 		else
 			middle = shore.within(shore.offset(run, promenade / 2), ring)
 		end
+		local g = nil
 		if middle and #middle >= 2 then
-			local g = ground_of(middle[math.max(1, #middle // 2)])
+			g = ground_of(middle[math.max(1, #middle // 2)])
 			g.walks[#g.walks + 1] = { points = middle, width = math.max(promenade - 5, 3), kind = "promenade" }
+		else
+			middle = nil
 		end
+		if reaches and (F.args.jetties or 0) > 0 then
+			local p, d = shore.along(run, total / 2)
+			landing.jetties(F, ring, run, water, waters, level, g or ground_of(v.sub(p, v.scale(v.right(d), 1))), middle)
+		end
+	end
+	if #grades > 0 and F.land and map.has(F.land) then
+		terrain.level(F.land, { margin = 2, pieces = grades, clear = 60, tunnel = 60 })
 	end
 	F.base(inner.outer, "paving", 0, 0, { holes = net.list(inner.holes) })
 	for _, g in grounds do

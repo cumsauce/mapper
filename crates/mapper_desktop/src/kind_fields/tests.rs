@@ -89,18 +89,11 @@ fn editing_a_plugin_kind_field_writes_it_even_when_left_out() {
     assert!(matches!(refused, Some(Err(_))), "{refused:?}");
     assert_eq!(facade(&shared).unwrap()["floors"], 5);
     // A field the entity left out is added.
-    shared
-        .lock()
-        .unwrap()
-        .editor
-        .project
-        .entities
-        .get_mut("b1")
-        .map(|e| {
-            if let EntityKind::Custom { data, .. } = &mut e.kind {
-                data.remove("facade");
-            }
-        });
+    if let Some(e) = shared.lock().unwrap().editor.project.entities.get_mut("b1")
+        && let EntityKind::Custom { data, .. } = &mut e.kind
+    {
+        data.remove("facade");
+    }
     assert_eq!(
         set(&mut view, "selected.kind.facade.lit", json!(0.5)),
         Some(Ok(()))

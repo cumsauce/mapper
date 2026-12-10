@@ -36,9 +36,13 @@ pub(super) fn built_solids<'a>(
         .collect()
 }
 
+/// The collision file: `MCL1`, or with `compact` `MCL2`, its vertices and
+/// indices compressed as the glb's are (`mapper_terrain::compact::collision`
+/// reads both).
 pub(super) fn encode_collision(
     project: &crate::Project,
     solids: &[&crate::geometry::EvaluatedMesh],
+    compact: bool,
 ) -> Result<Option<Vec<u8>>, String> {
     let mut vertices = Vec::<[f32; 3]>::new();
     let mut indices = Vec::<u32>::new();
@@ -66,6 +70,9 @@ pub(super) fn encode_collision(
     }
     if indices.is_empty() {
         return Ok(None);
+    }
+    if compact {
+        return Ok(Some(super::compact::collision(&vertices, &indices)));
     }
     let mut bytes = Vec::new();
     bytes.extend_from_slice(b"MCL1");

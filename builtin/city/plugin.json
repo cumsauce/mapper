@@ -320,6 +320,139 @@
       "validate": "validate.luau"
     },
     {
+      "script": "jetty.luau",
+      "per_entity": true,
+      "kinds": [
+        "jetty"
+      ],
+      "kind_docs": {
+        "jetty": {
+          "about": "A wooden jetty (pier) on piles: a deck `width` meters wide along `points` (local [x, z], from the shore out over the water), its top at the local height `deck`, with finger piers off its sides (`fingers`, a marina's berths). Piles stand in pairs every `spacing` meters, down to the terrain under them, or `depth` meters under the deck where there is none. The deck is laid in one-meter bays of planks on stringers; a bay and a pile are each drawn once as a piece (`city/jetty/bay`, `city/jetty/pile`) and placed scaled to fit, so export stores them once. Solid in a game. Its walks are a ground's: city_fill's waterfront `jetties` writes these and puts their walks (kind jetty, with a `deck`) in the promenade's `walks`, joined to the promenade's walk.",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "points": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 50,
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 2,
+                  "maxItems": 2
+                },
+                "description": "Local `[x, z]` points along the deck's middle, from the shore end out."
+              },
+              "width": {
+                "type": "number",
+                "minimum": 0.8,
+                "maximum": 20,
+                "default": 2.4,
+                "description": "Meters wide."
+              },
+              "deck": {
+                "type": "number",
+                "minimum": -1000,
+                "maximum": 1000,
+                "default": 0.6,
+                "description": "The local height of the deck's top: level with the promenade it leaves from."
+              },
+              "spacing": {
+                "type": "number",
+                "minimum": 1,
+                "maximum": 20,
+                "default": 3,
+                "description": "Meters between rows of piles."
+              },
+              "depth": {
+                "type": "number",
+                "minimum": 0.5,
+                "maximum": 100,
+                "default": 4,
+                "description": "Meters the piles reach under the deck where no terrain is under them; over a terrain they go 0.6 m into it."
+              },
+              "fingers": {
+                "type": "array",
+                "maxItems": 200,
+                "default": [],
+                "description": "Finger piers square to the jetty, for berths.",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "at": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1000,
+                      "description": "Meters along the jetty from its first point."
+                    },
+                    "length": {
+                      "type": "number",
+                      "minimum": 1,
+                      "maximum": 100,
+                      "default": 8,
+                      "description": "Meters out from the jetty's side."
+                    },
+                    "side": {
+                      "enum": [
+                        "left",
+                        "right",
+                        "both"
+                      ],
+                      "default": "both",
+                      "description": "Which side, looking out along the jetty."
+                    },
+                    "width": {
+                      "type": "number",
+                      "minimum": 0.6,
+                      "maximum": 10,
+                      "default": 1.2,
+                      "description": "Meters wide."
+                    }
+                  },
+                  "required": [
+                    "at"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "points"
+            ]
+          },
+          "solid": true,
+          "example": {
+            "points": [
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                20
+              ]
+            ],
+            "width": 2.4,
+            "deck": 0.6,
+            "fingers": [
+              {
+                "at": 8,
+                "length": 6,
+                "side": "both"
+              },
+              {
+                "at": 14,
+                "length": 6,
+                "side": "both"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
       "script": "building.luau",
       "per_entity": true,
       "kinds": [
@@ -929,7 +1062,7 @@
       ],
       "kind_docs": {
         "ground": {
-          "about": "Open ground inside an outline of local [x, y, z] corners: surface paving, asphalt, parking (painted bays), grass, dirt, gravel, plaza (stone setts) or water (glossy, rippled, with shallows and foam along the banks). fence is a height, trees the spacing of scattered trees, cars the share of parking bays filled. items stand fountains, monuments, benches, lamps, kiosks, bollards, planters, trees, railings and quay walls on it. A `drape` ground follows the terrain inside its outline, `lift` meters over it, easing over `ease` meters to the outline's heights at its edges; off a terrain it is flat. props gives `tree`, `parked_car` and item models (a key per item kind) as in a road profile; without them built-in stand-ins are used. walks are polylines people walk (local [x, z] points, a width and a kind: plaza, path, promenade or footpath): the generator publishes them as `walks` game data and wears trodden lines along them into the surface, more with `weather` (0 new to 1 worn; it also ages the surface). A parking surface publishes its bays as `parking` game data (kind lot, the heading a parked car faces, and the aisle point it drives in from), and its aisles as `aisle` walks reaching the lot's edge unless `walks` gives them. holes are rings of local [x, y, z] corners inside the outline left open (a pond the ground goes round): nothing is laid, planted or parked in them. city_fill writes these.",
+          "about": "Open ground inside an outline of local [x, y, z] corners: surface paving, asphalt, parking (painted bays), grass, dirt, gravel, plaza (stone setts), sand (wind-rippled, for a beach) or water (glossy, rippled, with shallows and foam along the banks). A water ground's `shore` says how a waterfront meets it (quay, beach or natural). fence is a height, trees the spacing of scattered trees, cars the share of parking bays filled. items stand fountains, monuments, benches, lamps, kiosks, bollards, planters, trees, railings and quay walls on it. A `drape` ground follows the terrain inside its outline, `lift` meters over it, easing over `ease` meters to the outline's heights at its edges; off a terrain it is flat. props gives `tree`, `parked_car` and item models (a key per item kind) as in a road profile; without them built-in stand-ins are used. walks are polylines people walk (local [x, z] points, a width and a kind: plaza, path, promenade, footpath or jetty; with `deck`, its points off the ground lie at that local height, as out along a jetty): the generator publishes them as `walks` game data and wears trodden lines along them into the surface, more with `weather` (0 new to 1 worn; it also ages the surface). A parking surface publishes its bays as `parking` game data (kind lot, the heading a parked car faces, and the aisle point it drives in from), and its aisles as `aisle` walks reaching the lot's edge unless `walks` gives them. holes are rings of local [x, y, z] corners inside the outline left open (a pond the ground goes round): nothing is laid, planted or parked in them. city_fill writes these.",
           "schema": {
             "type": "object",
             "properties": {
@@ -956,9 +1089,10 @@
                   "dirt",
                   "gravel",
                   "water",
-                  "plaza"
+                  "plaza",
+                  "sand"
                 ],
-                "description": "Parking paints bays; plaza lays square setts; water is a rippled, glossy sheet with lighter shallows along its edge.",
+                "description": "Parking paints bays; plaza lays square setts; sand is a matt beach with low wind ripples; water is a rippled, glossy sheet with lighter shallows along its edge.",
                 "default": "paving"
               },
               "fence": {
@@ -1031,6 +1165,17 @@
                       "type": "boolean",
                       "default": false,
                       "description": "Leave this kind out."
+                    },
+                    "plant": {
+                      "enum": [
+                        "round",
+                        "conifer",
+                        "palm",
+                        "bush",
+                        "hedge",
+                        "grass"
+                      ],
+                      "description": "For `tree`: draw this placeholder from the plant catalogue (as a `planting` species style) instead of the plain tree."
                     }
                   },
                   "additionalProperties": false,
@@ -1156,16 +1301,27 @@
                       "default": 2,
                       "description": "Meters wide."
                     },
+                    "deck": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "minimum": -1000,
+                      "maximum": 1000,
+                      "default": null,
+                      "description": "A local height for the points that lie off the ground (outside the outline or in a hole), such as along a jetty's deck over the water; points on the ground lie on its surface. Default: every point on the surface."
+                    },
                     "kind": {
                       "enum": [
                         "plaza",
                         "path",
                         "promenade",
                         "footpath",
-                        "aisle"
+                        "aisle",
+                        "jetty"
                       ],
                       "default": "footpath",
-                      "description": "What the walk graph calls it: across a square, a park path, along a waterfront, any other footpath, or a car park's aisle (not worn into the surface). A parking ground without aisle walks publishes its own, down each aisle and across the middle."
+                      "description": "What the walk graph calls it: across a square, a park path, along a waterfront, any other footpath, a car park's aisle or a jetty's deck (neither worn into the surface). A parking ground without aisle walks publishes its own, down each aisle and across the middle."
                     }
                   },
                   "required": [
@@ -1197,6 +1353,16 @@
                     "maxItems": 3
                   }
                 }
+              },
+              "shore": {
+                "enum": [
+                  "quay",
+                  "beach",
+                  "natural",
+                  null
+                ],
+                "default": null,
+                "description": "For a water ground: how a city_fill waterfront meets it along its banks: quay (a stone wall, railing and bollards), beach (sand shelving into the water) or natural (a grass bank, no wall). Default: the fill's `shore`."
               }
             },
             "required": [
@@ -1233,6 +1399,372 @@
         }
       },
       "validate": "validate.luau"
+    },
+    {
+      "script": "planting.luau",
+      "per_entity": true,
+      "kinds": [
+        "planting"
+      ],
+      "kind_docs": {
+        "planting": {
+          "about": "Plants placed by rule over an area (`outline`, less `holes`) or along a line (`points`, `closed` for a loop), and over any further `parts` (each an area or a line) by the same rules: trees, bushes, hedges and grass. Each of `species` (or the named `mix`) has a style, weight, spacing, size range and optional `prefab` or `asset` that replaces its low-poly placeholder (each placeholder is one piece `city/plant/<style>/<colour>`, stored once on export). An area is scattered as seeded blue noise (no two plants closer than half the sum of their spacings), thinned by `density`, toward its edge by `edge` and into clusters by `clumps`; a line gets a slot per spacing, nudged by `jitter`. Each plant turns at random (a hedge along its line), is scaled within its size range and stands on the ground under it (a draped ground as drawn, else the terrain, else the planting's own heights). Plants keep `keep_clear` meters plus a quarter of their spacing from what `avoid` names. The generator publishes `plants` game data ({at, heading, scale, species, style, model, owner}), exported as `<map>.plants.json`. city_fill writes these for parks and yards.",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "outline": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 3,
+                  "maxItems": 3
+                },
+                "minItems": 3,
+                "maxItems": 2000,
+                "description": "The area planted: local `[x, y, z]` corners. Give this or `points`."
+              },
+              "holes": {
+                "type": "array",
+                "maxItems": 50,
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 3,
+                    "maxItems": 3
+                  },
+                  "minItems": 3,
+                  "maxItems": 2000
+                },
+                "description": "Rings inside the outline left bare (local `[x, y, z]` corners)."
+              },
+              "points": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 3,
+                  "maxItems": 3
+                },
+                "minItems": 2,
+                "maxItems": 2000,
+                "description": "Or the line planted, local `[x, y, z]` points: a hedge row, an avenue."
+              },
+              "closed": {
+                "type": "boolean",
+                "default": false,
+                "description": "The line runs back to its first point (a hedge round a garden)."
+              },
+              "parts": {
+                "type": "array",
+                "maxItems": 2000,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "outline": {
+                      "type": "array",
+                      "items": {
+                        "type": "array",
+                        "items": {
+                          "type": "number"
+                        },
+                        "minItems": 3,
+                        "maxItems": 3
+                      },
+                      "minItems": 3,
+                      "maxItems": 2000,
+                      "description": "An area: local `[x, y, z]` corners."
+                    },
+                    "holes": {
+                      "type": "array",
+                      "maxItems": 50,
+                      "items": {
+                        "type": "array",
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "number"
+                          },
+                          "minItems": 3,
+                          "maxItems": 3
+                        },
+                        "minItems": 3,
+                        "maxItems": 2000
+                      },
+                      "description": "Rings inside the outline left bare (local `[x, y, z]` corners)."
+                    },
+                    "points": {
+                      "type": "array",
+                      "items": {
+                        "type": "array",
+                        "items": {
+                          "type": "number"
+                        },
+                        "minItems": 3,
+                        "maxItems": 3
+                      },
+                      "minItems": 2,
+                      "maxItems": 2000,
+                      "description": "Or a line: local `[x, y, z]` points."
+                    },
+                    "closed": {
+                      "type": "boolean",
+                      "default": false,
+                      "description": "The line runs back to its first point (a hedge round a garden)."
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "description": "More areas or lines planted by the same rules, such as every front yard of a block: each an `outline` (and `holes`) or `points` (and `closed`)."
+              },
+              "species": {
+                "type": "array",
+                "maxItems": 32,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "style": {
+                      "enum": [
+                        "round",
+                        "conifer",
+                        "palm",
+                        "bush",
+                        "hedge",
+                        "grass"
+                      ],
+                      "default": "round",
+                      "description": "The built-in placeholder: round (a broadleaf tree, 7 m), conifer (9 m), palm (8 m), bush (1.2 m), hedge (a 1 m section, 1.3 m high, stretched to its spacing along a line) or grass (a 0.5 m tuft). It sets the spacing, colour and turn when they are left out."
+                    },
+                    "name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "default": null,
+                      "description": "What the `plants` game data calls it. Default: the style."
+                    },
+                    "weight": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1000,
+                      "default": 1,
+                      "description": "Share of tries that pick this species."
+                    },
+                    "spacing": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "minimum": 0.2,
+                      "maximum": 100,
+                      "default": null,
+                      "description": "Meters to the next plant: in an area two plants stand at least half the sum of their spacings apart; along a line, the step to the next slot. Default: the style's (round 8, conifer 6, palm 7, bush 2.2, hedge 1, grass 0.8)."
+                    },
+                    "size": {
+                      "type": "array",
+                      "items": {
+                        "type": "number",
+                        "minimum": 0.05,
+                        "maximum": 20
+                      },
+                      "minItems": 2,
+                      "maxItems": 2,
+                      "default": [
+                        0.8,
+                        1.2
+                      ],
+                      "description": "Smallest and largest scale, picked per plant (the placeholder's own height times this, or the model's)."
+                    },
+                    "color": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "default": null,
+                      "description": "Foliage colour of the placeholder, `#rrggbb`. Default: the style's."
+                    },
+                    "yaw": {
+                      "enum": [
+                        "random",
+                        "along"
+                      ],
+                      "description": "random turns each plant any way; along faces it along its line (a hedge's default). Default: the style's."
+                    },
+                    "prefab": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "default": null,
+                      "description": "A group in the map to copy instead of the placeholder: its origin on the ground, +Y up."
+                    },
+                    "asset": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "default": null,
+                      "description": "Or a linked glTF, placed the same way."
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "description": "What grows. Empty: the `mix`'s."
+              },
+              "mix": {
+                "enum": [
+                  "park",
+                  "woods",
+                  "yard",
+                  "garden",
+                  "hedge",
+                  "avenue",
+                  "meadow",
+                  "palms"
+                ],
+                "default": "park",
+                "description": "A named list of species used when `species` is empty: park (round trees, some conifers, bushes), woods (dense, more conifers), yard (a small tree or two, bushes), garden (yard with grass tufts), hedge, avenue (round trees 12 m apart), meadow (grass, a few bushes) or palms."
+              },
+              "density": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1,
+                "default": 1,
+                "description": "How full it is planted, 1 as close as the spacings allow; thinner ground spaces plants out (spacing over the square root of the density) and along a line leaves slots empty."
+              },
+              "edge": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 200,
+                "default": 0,
+                "description": "Meters over which an area thins out toward its outline and holes, 0 for none."
+              },
+              "clumps": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1,
+                "default": 0,
+                "description": "How much plants gather in clusters with clearings between, 0 even to 1 strongly clumped."
+              },
+              "clump_size": {
+                "type": "number",
+                "minimum": 2,
+                "maximum": 500,
+                "default": 25,
+                "description": "Meters between clusters."
+              },
+              "jitter": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 20,
+                "default": 0.3,
+                "description": "Along a line: meters each plant is nudged along and across it."
+              },
+              "keep_clear": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 50,
+                "default": 1,
+                "description": "Meters every plant keeps from what it avoids, plus a quarter of its spacing."
+              },
+              "avoid": {
+                "type": "array",
+                "items": {
+                  "enum": [
+                    "roads",
+                    "buildings",
+                    "walks",
+                    "water",
+                    "parking",
+                    "paved"
+                  ]
+                },
+                "maxItems": 6,
+                "default": [
+                  "roads",
+                  "buildings",
+                  "walks",
+                  "water",
+                  "parking"
+                ],
+                "description": "What the map already has that plants keep off: roads (carriageway and sidewalks, turnaround bulbs), buildings (footprints), walks (grounds' walks), water, parking (parking grounds and aisles) and paved (paving, asphalt, plaza, gravel and parking grounds)."
+              },
+              "seed": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0,
+                "default": null,
+                "description": "Varies the layout. Default: from the planting's ID."
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 20000,
+                "default": 2000,
+                "description": "Most plants it places."
+              }
+            }
+          },
+          "solid": false,
+          "example": {
+            "outline": [
+              [
+                -20,
+                0,
+                -15
+              ],
+              [
+                20,
+                0,
+                -15
+              ],
+              [
+                20,
+                0,
+                15
+              ],
+              [
+                -20,
+                0,
+                15
+              ]
+            ],
+            "species": [
+              {
+                "style": "round",
+                "weight": 2,
+                "spacing": 9
+              },
+              {
+                "style": "bush",
+                "weight": 3,
+                "spacing": 2.5
+              }
+            ],
+            "edge": 4,
+            "clumps": 0.4
+          }
+        }
+      },
+      "validate": "validate.luau",
+      "exports": [
+        {
+          "file": "plants.json",
+          "data": [
+            "plants"
+          ]
+        }
+      ]
     },
     {
       "script": "roads.luau",
@@ -1424,6 +1956,17 @@
                           "type": "boolean",
                           "default": false,
                           "description": "Leave this kind out."
+                        },
+                        "plant": {
+                          "enum": [
+                            "round",
+                            "conifer",
+                            "palm",
+                            "bush",
+                            "hedge",
+                            "grass"
+                          ],
+                          "description": "For `tree`: draw this placeholder from the plant catalogue (as a `planting` species style) instead of the plain tree."
                         }
                       },
                       "additionalProperties": false,
@@ -2388,7 +2931,7 @@
     {
       "id": "city_fill",
       "script": "ops/city_fill.luau",
-      "about": "Fill the blocks between roads with lots, buildings and open ground, by district: downtown, midtown, houses, industrial, park, parking (a multi-storey car park on a block of 4000 m² or more), plaza (a paved square round a fountain or monument, with benches, trees, lamps and kiosks; buildings on the short sides of a large block), waterfront (a quay wall following the water's edge wherever it reaches in, round inlets, loops and ponds inside the block too, a promenade of even width along it and low mixed buildings behind) or suburb (cul-de-sac streets with turnarounds branching from the surrounding road of a large block, detached houses facing every street). Running it again with the same `id` replaces what it made, a suburb's streets included: where a cul-de-sac split a road, the road is joined back into one. Every building gets an `address` {street, number} on the street it fronts (the road's name, or its ID without a piece's `-N`; odd numbers on the left, even on the right, rising along the road about 2 per 10 m). Plazas, promenades and park paths get `walks` reaching the block's edge. Unless `level` is false it sinks the terrain under what it made; unless `drape` is false its grounds follow the terrain; each building stands on the lowest ground under it.",
+      "about": "Fill the blocks between roads with lots, buildings and open ground, by district: downtown, midtown, houses, industrial, park, parking (a multi-storey car park on a block of 4000 m² or more), plaza (a paved square round a fountain or monument, with benches, trees, lamps and kiosks; buildings on the short sides of a large block), waterfront (a quay wall following the water's edge wherever it reaches in, round inlets, loops and ponds inside the block too, a promenade of even width along it and low mixed buildings behind; `shore` beach or natural lays sand or a grass bank shelving into the water instead, and `jetties` adds wooden jetties on piles, with finger piers for a `marina`) or suburb (cul-de-sac streets with turnarounds branching from the surrounding road of a large block, detached houses facing every street). Running it again with the same `id` replaces what it made, a suburb's streets included: where a cul-de-sac split a road, the road is joined back into one. Every building gets an `address` {street, number} on the street it fronts (the road's name, or its ID without a piece's `-N`; odd numbers on the left, even on the right, rising along the road about 2 per 10 m). Plazas, promenades and park paths get `walks` reaching the block's edge. Unless `level` is false it sinks the terrain under what it made; unless `drape` is false its grounds follow the terrain; each building stands on the lowest ground under it.",
       "params_schema": {
         "type": "object",
         "properties": {
@@ -2477,12 +3020,53 @@
             ],
             "description": "For waterfront: terrain under this height counts as water (its contour, terrain.contour), besides grounds of surface water."
           },
+          "shore": {
+            "enum": [
+              "quay",
+              "beach",
+              "natural",
+              null
+            ],
+            "description": "For waterfront: how the land meets the water. quay (the default): a stone wall with a railing and bollards. beach: a sand ground shelving from the promenade's edge to 1.5 m under the water 9.5 m out, so the waterline is soft. natural: a grass bank shelving to 0.6 m under it 4.5 m out, no wall. Over a terrain the terrain is graded to a beach or bank. A water ground's own `shore` wins along it."
+          },
+          "jetties": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 15,
+            "maximum": 500,
+            "description": "For waterfront: meters between wooden jetties (`jetty` entities) reaching out square to the shore on piles, from a quay, beach or bank. Each is cut short where the water ends or comes within 2 m of the block's edge, and left out under 6 m. Their walks join the promenade's walk. Default none."
+          },
+          "jetty_length": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 6,
+            "maximum": 200,
+            "description": "For waterfront with `jetties`: meters each reaches out from the shore at most. Default 15, or 30 for a marina."
+          },
+          "marina": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "For waterfront with `jetties`: a marina, finger piers 1.2 m wide off both sides of each jetty every 6 m, up to 8 m long and short enough to keep clear of the next jetty (default false)."
+          },
           "margin": {
             "type": [
               "number",
               "null"
             ],
             "description": "For suburb: how far the terrain levelling under new streets eases back. Default 6."
+          },
+          "plants": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Parks and house yards get `planting` entities (default true): clumped trees and bushes in a park, a tree or two and bushes in front and back yards and a hedge along the street; false leaves them out (a park's ground scatters plain trees as before)."
           }
         },
         "required": [
@@ -2547,6 +3131,273 @@
         "required": [
           "id"
         ]
+      }
+    },
+    {
+      "id": "plant",
+      "script": "ops/plant.luau",
+      "about": "Write one `planting` in one call: over an `outline` (less `holes`), over an existing ground's outline (`on`), or along a line of `points` (`closed` for a loop). Species come from `species` or the named `mix` (park, woods, yard, garden, hedge, avenue, meadow, palms); the other fields are the planting's own (see `describe_op` of the kind). Points are world `[x, z]` (on the terrain) or `[x, y, z]`. Running it again with the same `id` replaces it.",
+      "params_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The planting's ID; writing again replaces it."
+          },
+          "outline": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 2,
+              "maxItems": 3
+            },
+            "minItems": 3,
+            "maxItems": 2000,
+            "description": "The area to plant: world `[x, z]` (on the terrain, else at 0) or `[x, y, z]` corners."
+          },
+          "holes": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "maxItems": 50,
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 2,
+                "maxItems": 3
+              },
+              "minItems": 3,
+              "maxItems": 2000
+            },
+            "description": "Rings inside the outline left bare."
+          },
+          "points": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 2,
+              "maxItems": 3
+            },
+            "minItems": 2,
+            "maxItems": 2000,
+            "description": "Or a line to plant along: a hedge, an avenue."
+          },
+          "on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Or plant over this ground's outline, less its holes."
+          },
+          "species": {
+            "type": "array",
+            "maxItems": 32,
+            "items": {
+              "type": "object",
+              "properties": {
+                "style": {
+                  "enum": [
+                    "round",
+                    "conifer",
+                    "palm",
+                    "bush",
+                    "hedge",
+                    "grass"
+                  ],
+                  "default": "round",
+                  "description": "The built-in placeholder: round (a broadleaf tree, 7 m), conifer (9 m), palm (8 m), bush (1.2 m), hedge (a 1 m section, 1.3 m high, stretched to its spacing along a line) or grass (a 0.5 m tuft). It sets the spacing, colour and turn when they are left out."
+                },
+                "name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "default": null,
+                  "description": "What the `plants` game data calls it. Default: the style."
+                },
+                "weight": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1000,
+                  "default": 1,
+                  "description": "Share of tries that pick this species."
+                },
+                "spacing": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0.2,
+                  "maximum": 100,
+                  "default": null,
+                  "description": "Meters to the next plant: in an area two plants stand at least half the sum of their spacings apart; along a line, the step to the next slot. Default: the style's (round 8, conifer 6, palm 7, bush 2.2, hedge 1, grass 0.8)."
+                },
+                "size": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "minimum": 0.05,
+                    "maximum": 20
+                  },
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "default": [
+                    0.8,
+                    1.2
+                  ],
+                  "description": "Smallest and largest scale, picked per plant (the placeholder's own height times this, or the model's)."
+                },
+                "color": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "default": null,
+                  "description": "Foliage colour of the placeholder, `#rrggbb`. Default: the style's."
+                },
+                "yaw": {
+                  "enum": [
+                    "random",
+                    "along"
+                  ],
+                  "description": "random turns each plant any way; along faces it along its line (a hedge's default). Default: the style's."
+                },
+                "prefab": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "default": null,
+                  "description": "A group in the map to copy instead of the placeholder: its origin on the ground, +Y up."
+                },
+                "asset": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "default": null,
+                  "description": "Or a linked glTF, placed the same way."
+                }
+              },
+              "additionalProperties": false
+            },
+            "description": "What grows. Empty: the `mix`'s."
+          },
+          "closed": {
+            "type": "boolean",
+            "description": "The line runs back to its first point (a hedge round a garden)."
+          },
+          "mix": {
+            "enum": [
+              "park",
+              "woods",
+              "yard",
+              "garden",
+              "hedge",
+              "avenue",
+              "meadow",
+              "palms"
+            ],
+            "description": "A named list of species used when `species` is empty: park (round trees, some conifers, bushes), woods (dense, more conifers), yard (a small tree or two, bushes), garden (yard with grass tufts), hedge, avenue (round trees 12 m apart), meadow (grass, a few bushes) or palms."
+          },
+          "density": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "How full it is planted, 1 as close as the spacings allow; thinner ground spaces plants out (spacing over the square root of the density) and along a line leaves slots empty."
+          },
+          "edge": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 200,
+            "description": "Meters over which an area thins out toward its outline and holes, 0 for none."
+          },
+          "clumps": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "How much plants gather in clusters with clearings between, 0 even to 1 strongly clumped."
+          },
+          "clump_size": {
+            "type": "number",
+            "minimum": 2,
+            "maximum": 500,
+            "description": "Meters between clusters."
+          },
+          "jitter": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 20,
+            "description": "Along a line: meters each plant is nudged along and across it."
+          },
+          "keep_clear": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 50,
+            "description": "Meters every plant keeps from what it avoids, plus a quarter of its spacing."
+          },
+          "avoid": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "roads",
+                "buildings",
+                "walks",
+                "water",
+                "parking",
+                "paved"
+              ]
+            },
+            "maxItems": 6,
+            "description": "What the map already has that plants keep off: roads (carriageway and sidewalks, turnaround bulbs), buildings (footprints), walks (grounds' walks), water, parking (parking grounds and aisles) and paved (paving, asphalt, plaza, gravel and parking grounds)."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20000,
+            "description": "Most plants it places."
+          },
+          "seed": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Varies the layout. Default: from the ID."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its name. Default `Planting`."
+          },
+          "group": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A group to put it in."
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
       }
     },
     {
@@ -3029,6 +3880,13 @@
               "null"
             ],
             "description": "Grounds follow the terrain (default true)."
+          },
+          "plants": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Parks and house yards get plantings, as in `city_fill` (default true)."
           },
           "garages": {
             "type": [

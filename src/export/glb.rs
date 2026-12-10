@@ -56,6 +56,15 @@ struct Writer {
     files: HashMap<Vec<u8>, usize>,
     /// Materials already written, by identity.
     known: BTreeMap<Option<String>, usize>,
+    /// Geometry compressed ([`super::compact`]).
+    compact: bool,
+    /// Bytes the compressed views decode to, laid out in the fallback
+    /// buffer (buffer 1, which holds nothing).
+    fallback: usize,
+    /// The compressed streams being filled, and each accessor waiting for
+    /// its stream's view.
+    streams: super::compact::Streams,
+    waiting: Vec<(usize, usize)>,
 }
 
 impl Writer {
@@ -71,6 +80,48 @@ impl Writer {
         }
         self.views.push(view);
         self.views.len() - 1
+    }
+
+    /// A view of `stream` compressed in the binary chunk, decoding into its
+    /// place in the fallback buffer.
+    fn compressed(&mut self, stream: &super::compact::Stream, target: u32) -> usize {
+        while self.bin.len() % 4 != 0 {
+            self.bin.push(0);
+        }
+        let offset = self.bin.len();
+        self.bin.extend_from_slice(&stream.bytes);
+        while self.fallback % 4 != 0 {
+            self.fallback += 1;
+        }
+        let mut ext = json!({
+            "buffer": 0, "byteOffset": offset, "byteLength": stream.bytes.len(),
+            "byteStride": stream.stride, "count": stream.count, "mode": stream.mode,
+        });
+        if let Some(filter) = stream.filter {
+            ext["filter"] = json!(filter);
+        }
+        let mut view = json!({
+            "buffer": 1, "byteOffset": self.fallback, "byteLength": stream.raw_len(),
+            "target": target, "extensions": {"EXT_meshopt_compression": ext},
+        });
+        if stream.mode == "ATTRIBUTES" {
+            view["byteStride"] = json!(stream.stride);
+        }
+        self.fallback += stream.raw_len();
+        self.views.push(view);
+        self.views.len() - 1
+    }
+
+    /// Compresses the streams and points their accessors at them.
+    fn finish_streams(&mut self) {
+        let streams = std::mem::take(&mut self.streams).finish();
+        let views: Vec<usize> = streams
+            .iter()
+            .map(|(kind, stream)| self.compressed(stream, kind.target()))
+            .collect();
+        for (accessor, stream) in std::mem::take(&mut self.waiting) {
+            self.accessors[accessor]["bufferView"] = json!(views[stream]);
+        }
     }
 
     /// A texture of `bytes`, stored once however often it is used.
@@ -108,12 +159,42 @@ impl Writer {
             {
                 return Err("evaluated geometry has non-finite values".into());
             }
-            let welded = weld(mesh, &baked_uvs(project, mesh, project_root));
+            let mut welded = weld(mesh, &baked_uvs(project, mesh, project_root));
+            // Two bytes an index where they fit.
+            let short = welded.positions.len() <= 1 << 16;
+            if self.compact {
+                use super::compact::{Kind, reorder};
+                let Welded {
+                    positions,
+                    normals,
+                    uvs,
+                    indices,
+                } = &mut welded;
+                reorder(positions, normals, uvs, indices);
+                let a = self.accessors.len();
+                let (p, p_at, decoded) = self.streams.floats(positions, Kind::Position);
+                let (min, max) = bounds(&decoded);
+                let (n, n_at, _) = self.streams.floats(normals, Kind::Normal);
+                let (u, u_at, _) = self.streams.floats(uvs, Kind::Uv);
+                let (i, i_at) = self.streams.triangles(indices, short);
+                let count = positions.len();
+                self.accessors.push(json!({"byteOffset":p_at,"componentType":5126,"count":count,"type":"VEC3","min":min,"max":max}));
+                self.accessors.push(
+                    json!({"byteOffset":n_at,"componentType":5126,"count":count,"type":"VEC3"}),
+                );
+                self.accessors.push(
+                    json!({"byteOffset":u_at,"componentType":5126,"count":count,"type":"VEC2"}),
+                );
+                self.accessors.push(json!({"byteOffset":i_at,"componentType":if short { 5123 } else { 5125 },"count":indices.len(),"type":"SCALAR"}));
+                self.waiting
+                    .extend([(a, p), (a + 1, n), (a + 2, u), (a + 3, i)]);
+                let material = self.material(project, mesh, project_root)?;
+                primitives.push(json!({"attributes":{"POSITION":a,"NORMAL":a+1,"TEXCOORD_0":a+2},"indices":a+3,"material":material,"mode":4}));
+                continue;
+            }
             let pos = self.view(&floats(welded.positions.as_flattened()), Some(34962));
             let norm = self.view(&floats(welded.normals.as_flattened()), Some(34962));
             let uv = self.view(&floats(welded.uvs.as_flattened()), Some(34962));
-            // Two bytes an index where they fit.
-            let short = welded.positions.len() <= 1 << 16;
             let idx = self.view(
                 &welded
                     .indices
@@ -318,8 +399,12 @@ pub(super) fn encode_glb(
     meshes: &[crate::geometry::EvaluatedMesh],
     copies: &[super::instancing::Copies],
     project_root: &Path,
+    compact: bool,
 ) -> Result<(Vec<u8>, Vec<Placed>), String> {
-    let mut w = Writer::default();
+    let mut w = Writer {
+        compact,
+        ..Writer::default()
+    };
     let mut nodes = Vec::new();
     let mut drawn = Vec::new();
     // Each part's nodes at its origin, and where it goes.
@@ -415,6 +500,7 @@ pub(super) fn encode_glb(
             });
         }
     }
+    w.finish_streams();
     let Writer {
         mut bin,
         views,
@@ -422,18 +508,31 @@ pub(super) fn encode_glb(
         materials,
         images,
         textures,
+        fallback,
         ..
     } = w;
     while bin.len() % 4 != 0 {
         bin.push(0);
     }
-    let mut json = json!({"asset":{"version":"2.0","generator":"Mapper"},"scene":0,"scenes":scenes,"nodes":nodes,"meshes":drawn,"materials":materials,"images":images,"textures":textures,"buffers":[{"byteLength":bin.len()}],"bufferViews":views,"accessors":accessors});
+    let mut buffers = vec![json!({"byteLength":bin.len()})];
+    if fallback > 0 {
+        buffers.push(json!({"byteLength": fallback, "extensions": {"EXT_meshopt_compression": {"fallback": true}}}));
+    }
+    let mut json = json!({"asset":{"version":"2.0","generator":"Mapper"},"scene":0,"scenes":scenes,"nodes":nodes,"meshes":drawn,"materials":materials,"images":images,"textures":textures,"buffers":buffers,"bufferViews":views,"accessors":accessors});
+    let mut used = Vec::new();
     if json["materials"].as_array().is_some_and(|m| {
         m.iter().any(|m| {
             m["extras"]["mapper_surface"].is_object() || m["extras"]["mapper_road"].is_object()
         })
     }) {
-        json["extensionsUsed"] = json!(["KHR_texture_transform"]);
+        used.push("KHR_texture_transform");
+    }
+    if fallback > 0 {
+        used.push("EXT_meshopt_compression");
+        json["extensionsRequired"] = json!(["EXT_meshopt_compression"]);
+    }
+    if !used.is_empty() {
+        json["extensionsUsed"] = json!(used);
     }
     trim(&mut json);
     let mut text = serde_json::to_vec(&json).map_err(|e| e.to_string())?;
@@ -518,6 +617,19 @@ struct Welded {
 /// mean normal: a curved road or wall shades smooth, a kerb or a box's edge
 /// (much more) stays sharp.
 const SMOOTH_DEG: f32 = 20.;
+
+/// The least and greatest of each coordinate.
+fn bounds(points: &[[f32; 3]]) -> ([f32; 3], [f32; 3]) {
+    let mut lo = [f32::INFINITY; 3];
+    let mut hi = [f32::NEG_INFINITY; 3];
+    for p in points {
+        for i in 0..3 {
+            lo[i] = lo[i].min(p[i]);
+            hi[i] = hi[i].max(p[i]);
+        }
+    }
+    (lo, hi)
+}
 
 /// One vertex for corners that agree in position (to a tenth of a
 /// millimeter) and UV, and whose normals are within [`SMOOTH_DEG`].

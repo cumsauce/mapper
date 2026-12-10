@@ -320,7 +320,20 @@ Export writes `NAME.mapper.glb` (what is drawn), `NAME.collision`, and a
   their mean normal: a curved road shades smooth, a kerb stays sharp. A
   primitive with up to 65,536 vertices has 16-bit indices. Each image is
   stored once however many materials use it, and numbers are written as the
-  `f32` they are (`0.4`, not `0.4000000059604645`).
+  `f32` they are (`0.4`, not `0.4000000059604645`). Triangles that share
+  one UV map (an affine map over the plane, or the material's projection)
+  are simplified as a group and keep their texture where it was.
+- **Compression.** By default (`export_map` `compact`, true) the glb's
+  geometry is `EXT_meshopt_compression` (listed in `extensionsRequired`):
+  positions and UVs on a 0.5 mm grid, normals to 11 bits, all decoding to
+  `f32` through meshopt's exponent filter, one compressed buffer view per
+  stream kind for the whole file, and a fallback buffer holding nothing.
+  Bevy's glTF loader does not read the extension:
+  `MapperTerrainPlugin` registers a loader for `.mapper.glb` that decodes it
+  (`mapper_terrain::compact::decode`) and hands the plain glb to Bevy's.
+  Other engines decode it with meshoptimizer, or export with `compact:
+  false` for plain `f32` buffers. A hilly city's glb went from 38.6 to
+  13.4 MB, a town's from 9.8 to 3.9 MB.
 - **Scenes.** The glb's scene 0 is the whole map, for any glTF viewer. Each
   further scene is one part at its own origin: an entity's levels of detail,
   a cell, or a repeated piece. The BSN has an entity per part and per copy,
@@ -331,8 +344,14 @@ Export writes `NAME.mapper.glb` (what is drawn), `NAME.collision`, and a
   written as patches, leaving out an identity rotation and unit scale.
   `cargo run -p mapper_terrain --example snapshot -- NAME.bsn out.png` loads
   the BSN as a game does (with `jackdaw_bsn`) and draws it.
-- **Collision** (`MCL1`, little-endian): `u32` vertex count, `u32` index
-  count, `f32` XYZ vertices, `u32` triangle indices. What solid kinds build is
+- **Collision** (little-endian). Compact (the default), `MCL2`: `u32`
+  vertex count, `u32` index count, `u32` byte length of the vertices, the
+  XYZ vertices as a meshopt vertex buffer (version 0, exponent filter, 0.5 mm
+  grid, 12-byte stride), then the triangle indices as a
+  meshopt index buffer to the end (it may rotate a triangle's corners, never
+  its winding). With `compact: false`, `MCL1`: `u32` vertex count, `u32`
+  index count, `f32` XYZ vertices, `u32` triangle indices.
+  `mapper_terrain::compact::collision` reads either. What solid kinds build is
   welded and simplified per entity until the surface moves at most 3 cm, so the
   bevels and joints of stones and trims go and kerbs and steps stay. `far`
   patches never collide. Authored colliders follow as they are.

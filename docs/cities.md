@@ -3,10 +3,10 @@
 How to build with `shape_map` and `edit_map`. Everything here is an authored
 entity or an operation that writes them; editing one regenerates its geometry,
 in an open window too. Call `describe_op` with `road`, `road_node`, `building`,
-`ground` or `instance` for every field. Tool basics are in
+`ground`, `planting` or `instance` for every field. Tool basics are in
 [the MCP reference](mcp.md).
 
-Roads, buildings, interiors, grounds and stunts are built by the Luau
+Roads, buildings, interiors, grounds, jetties and stunts are built by the Luau
 generators of the built-in `city` plugin (`builtin/city`), the same way a
 plugin builds its own kinds ([generators](generators.md)). To change how they
 look, edit or override those scripts; the authored data stays the same.
@@ -18,6 +18,7 @@ look, edit or override those scripts; the authored data stays the same.
 - [Revising roads](#revising-roads)
 - [Buildings](#buildings)
 - [Districts](#districts)
+- [Vegetation](#vegetation)
 - [Rivers and tunnels](#rivers-and-tunnels)
 - [Stunt pieces](#stunt-pieces)
 - [Game data](#game-data)
@@ -29,7 +30,8 @@ look, edit or override those scripts; the authored data stays the same.
 2. Roads, junction controls and interchanges.
 3. `road_conform`, again after any road change.
 4. Buildings, by `city_fill` or one at a time.
-5. `plugin_report` (`roads`) for warnings, `view_map` to look, `audit_map` before export.
+5. Plantings beyond what `city_fill` plants, with `plant`.
+6. `plugin_report` (`roads`) for warnings, `view_map` to look, `audit_map` before export.
 
 Or in one call: [`city_grid`](#a-whole-town-at-once) does steps 2 to 4 over a
 terrain, and `road_grid` steps 2 and 3.
@@ -411,7 +413,9 @@ the garage gets one level.
     meter below the water) with a railing and bollards; a paved promenade of
     8 to 11 m runs along the water side with benches, lamps and trees, and low
     mixed buildings (2 to 4 floors, shops, some gables) stand behind it. A
-    block with no water near gets the buildings only.
+    block with no water near gets the buildings only. `shore` makes the
+    water's edge a `beach` or a `natural` grass bank instead of a quay, and
+    `jetties` adds wooden jetties (a `marina` with finger piers): see below.
   - `suburb` lays cul-de-sacs in a block of 9000 m² or more: one per 75 m of
     its longest side, branching from the road there with the `road` op
     (preset `street` without parking), curving gently and ending in a
@@ -467,6 +471,49 @@ round any bend; each piece is its own `Promenade` ground. Water that stays
 off the block (a street between) gets a promenade along the side facing it
 and no quay. Islands in a terrain lake are taken as water.
 
+Each shore meets the water in a style, the fill's `shore` (`quay`, the
+default, `beach` or `natural`) unless the water ground it faces has its own
+`shore`; terrain lakes take the fill's. A `beach` drops the wall, railing
+and bollards: a `Beach` ground of surface `sand` runs from the promenade's
+edge out over the water, clipped to the block and to the water's side of
+the quay line, its outline sloping from the promenade's height at the shore
+to 1.5 m under the water 9.5 m out, so the sand shows through the water's
+clear shallows and the waterline is soft. `natural` is a `Bank` ground of
+grass shelving to 0.6 m under the water 4.5 m out. A shelf is not draped:
+its outline's heights are the slope. Over a terrain (with `level` on) the
+terrain is graded to the shelf with `terrain.level` (capsules square to the
+shore, kept 4 m off the block's edge) and then sunk under it with the other
+grounds, so the bed meets the sand and never shows through it; a water
+ground with no terrain just gets the sloped sand. Benches, lamps, trees and
+the promenade's walk stay as on a quay.
+
+`jetties` (meters apart, 15 or more) puts wooden jetties square to every
+shore the water reaches, evenly spaced and 6 m clear of a shore's ends, on
+quays, beaches and banks alike. Each is a `jetty` entity (below) 2.4 m wide,
+its deck level with the promenade, reaching `jetty_length` (default 15)
+out from the quay line, cut short where the water ends (an island, the far
+bank) or comes within 2 m of the block's edge, and left out under 6 m.
+With `marina` each runs on to 30 m by default with finger piers 1.2 m wide
+off both sides every 6 m (a side is left out where it would leave the
+water), up to 8 m long and short enough to keep clear of the next jetty.
+Their walks go in the promenade ground's `walks`: a `footpath` from a point
+of the promenade's middle walk (added to it as a vertex) to the jetty's
+root just off the land, the deck as a `jetty` walk with a vertex at each
+finger, and a `jetty` walk out along each finger from there. The walk's
+`deck` puts its points off the ground at the deck's height, so the graph
+joins the promenade, the jetty and its fingers end to end.
+
+A `jetty` is `{points, width, deck, spacing, depth, fingers}`: local
+`[x, z]` points from the shore out, the deck's width (default 2.4) and
+local top height (`deck`), meters between pile rows (`spacing`, default 3),
+how far piles reach under the deck where no terrain is under them (`depth`,
+default 4; over a terrain they go 0.6 m into it) and `fingers`
+`{at, length, side, width}` (meters along from the first point; side
+`left`, `right` or `both`, looking out). The deck is laid in one-meter
+bays of planks on two stringers. A bay and a pile are each drawn once as a
+piece (`city/jetty/bay`, `city/jetty/pile`) and placed, scaled to fit, so
+export stores each once. Jetties are solid in a game.
+
 Filling a suburb again (or `city_grid` again) removes the junctions its
 cul-de-sacs made on the outer road: the outer road's two halves are joined
 back into one under its original ID (when they would build alike as one, as
@@ -489,10 +536,18 @@ A `ground` takes:
   default 3; 0 follows the terrain to the edge). A draped ground is cut at a
   3 m world grid (coarser on very large grounds) and each vertex lifted onto
   `terrain.ground`; off a terrain it is the flat outline as before.
-- surface `plaza`: square setts with sunk joints.
+- surface `plaza`: square setts with sunk joints; surface `sand`
+  (lib/lot/sand): a matt procedural sheet with low wind ripples and a
+  scatter of grains and shell bits.
+- `shore` on a water ground: how a waterfront meets it (`quay`, `beach` or
+  `natural`); left out, the fill's `shore`.
 
 `walks` on a ground are polylines people walk: `{points: [[x, z], ...]
-(local), width, kind}` with kind `plaza`, `path`, `promenade`, `footpath` or `aisle`.
+(local), width, kind, deck}` with kind `plaza`, `path`, `promenade`, `footpath`, `aisle`
+or `jetty` (aisles and jetty decks are not worn into the surface). With
+`deck`, a local height, points off the ground (outside its outline or in a
+hole) lie at that height instead of on the surface: a jetty's walk over
+the water.
 The ground generator publishes each segment as `walks` game data (`a`, `b`
 on the ground's surface, width, kind, owner the ground's ID). Segments of
 one ground meet exactly where their points coincide; an outer end lies on
@@ -545,6 +600,68 @@ under `water_level`) a waterfront, and passes `drape` and `garages` on to
 `city_fill`. Running it again removes its earlier `id-b<n>` groups before
 looking for blocks.
 
+## Vegetation
+
+A `planting` places plants by rule: over an area (`outline` of local
+`[x, y, z]` corners, less `holes`) or along a line (`points`, `closed` for a
+loop): a grove, a park's trees, a hedge row, an avenue. `parts` adds more
+areas or lines planted by the same rules (every front yard of a block in
+one entity). The quickest way to write one is the `plant` op:
+
+```json
+{"op":"plant","id":"grove","outline":[[0,0],[40,0],[40,30],[0,30]],"mix":"woods","clumps":0.5}
+{"op":"plant","id":"hedge","points":[[0,-5],[20,-5]],"mix":"hedge","jitter":0}
+{"op":"plant","id":"trees","on":"old-town-1","mix":"park","edge":6}
+```
+
+Points are world `[x, z]` (on the terrain) or `[x, y, z]`; `on` plants over
+a ground's outline. Writing again with the same `id` replaces the planting.
+
+- **Species**: `species` lists `{style, weight, spacing, size, color, yaw,
+  prefab, asset, name}`; left empty, the named `mix` gives them: `park`
+  (round trees, some conifers, bushes), `woods`, `yard`, `garden`, `hedge`,
+  `avenue`, `meadow` or `palms` (lib/plants/species). `style` is the
+  built-in placeholder (`round`, `conifer`, `palm`, `bush`, `hedge`,
+  `grass`), which also sets the default spacing, colour and turn. `size` is
+  a scale range picked per plant. A `prefab` (a group in the map) or `asset`
+  (a linked glTF) replaces the placeholder, its origin on the ground: models
+  built elsewhere (a Modeler tree) drop in this way, as street props do.
+- **Area**: seeded blue noise (dart throwing over a grid): no two plants
+  stand closer than half the sum of their spacings. `density` (0 to 1)
+  spaces them out (spacing over its square root), `edge` thins them over
+  that many meters toward the outline and holes, and `clumps` (0 to 1,
+  `clump_size` meters apart) gathers them in clusters with clearings
+  between, from smooth noise. `seed` varies the layout (default: from the
+  ID); the same seed and outline give the same plants. `limit` caps the
+  count (default 2000).
+- **Line**: a slot every spacing of the species picked there, the first
+  half a spacing in, each nudged up to `jitter` meters along and across;
+  a hedge faces along the line and is stretched to meet the next section.
+- **Clear of the map**: each plant keeps `keep_clear` meters (default 1)
+  plus a quarter of its spacing from what `avoid` names: `roads`
+  (carriageway and sidewalks along the drawn alignment, turnaround bulbs),
+  `buildings` (footprints), `walks` (any ground's walks), `water` and
+  `parking` grounds (the default), and `paved` (paving, asphalt, plaza,
+  gravel and parking grounds).
+- **Seated**: a plant stands 5 cm into the top ground under it (a draped
+  ground as drawn), else on the terrain, else at the planting's own heights.
+  It turns at random (a hedge along its line).
+
+Each placeholder is the piece `city/plant/<style>/<colour>`, drawn once (a
+few dozen triangles) and placed per plant, so export stores it once. The
+generator publishes `plants` game data: `{at, heading, scale, species,
+style, model, owner}` per plant, exported as `<map>.plants.json`.
+
+`city_fill` plants parks (`mix: park`, clumped, thinning 6 m toward the
+street; the paths' walks keep them off the paths) and house yards (in
+`houses` and `suburb`: a tree or two and bushes in the front yard, a hedge
+along the street up to the driveway, bushes and a small tree in the back
+garden; per block one `Yard planting` with a part per yard and one `Hedges`
+with a part per hedge). `plants: false` leaves them out, and a park's ground scatters plain
+trees as before; `city_grid` passes `plants` on. A street or ground tree
+(`props.tree`) takes a catalogue style with `plant`:
+`"props": {"tree": {"plant": "conifer"}}`.
+
 ## Rivers and tunnels
 
 - `{"op":"river","id":"water","terrain":"land","points":[...],"width":20,
@@ -582,8 +699,8 @@ get collision. Whether a car makes the loop depends on the game's physics.
 Export writes what the city's generators publish for a game, joined across
 roads, grounds and buildings: `<map>.lanes.json` (`lanes`, `signals`,
 `crossings`), `<map>.walks.json` (`walks`), `<map>.parking.json`
-(`parking`), `<map>.transit.json` (`stops`, `routes`) and
-`<map>.buildings.json` (`buildings`). Points are world meters, headings
+(`parking`), `<map>.transit.json` (`stops`, `routes`),
+`<map>.buildings.json` (`buildings`) and `<map>.plants.json` (`plants`). Points are world meters, headings
 degrees from +Z toward +X. Walk segments meet at shared endpoints; a door or
 a ground's walk ends near, not on, a sidewalk, so join any loose end to the
 nearest segment within 3 m. Scripts read the same results with
@@ -788,6 +905,6 @@ lanes (which a game merges into or out of), and `signals` with the two phases of
 road IDs at each signalled node. Signal timing is the game's. Buildings have
 a far level of detail from 200 m (each tier's walls, one pane a bay, lit where
 the near level is lit, and the roof; nothing inside), and roads and road nodes
-from 250 m (simplified within 0.6 m); `far` in `plugin.json` sets these. Roads and
-buildings and stunts are written to the collision file without authored
+from 250 m (simplified within 0.6 m); `far` in `plugin.json` sets these. Roads,
+buildings, jetties and stunts are written to the collision file without authored
 colliders; brushes and prefabs still need colliders.

@@ -7,7 +7,8 @@
 --   trodden.segments(walks, plan, height, owner) -> {Walk}?
 --       plan(q) turns a local [x, z] into a world plan point, localp(p) a
 --       world plan point into surface coordinates, height(p) the ground's
---       height at a world plan point.
+--       height at a world plan point; it is also given the walk and the
+--       local point, as height(p, walk, q), so a walk can lie off the ground.
 local M = {}
 
 -- The engine reads this many wear paths of a recipe.
@@ -17,8 +18,8 @@ function M.wear(walks, plan, localp, age)
 	age = age or 0.3
 	local found = {}
 	for _, w in walks or {} do
-		-- Aisles are driven, not trodden.
-		if w.kind == "aisle" then
+		-- Aisles are driven, not trodden; jetty decks are planks.
+		if w.kind == "aisle" or w.kind == "jetty" then
 			continue
 		end
 		local half = (w.width or 2) / 2
@@ -56,10 +57,11 @@ function M.segments(walks, plan, height, owner)
 	for _, w in walks or {} do
 		local width, kind = w.width or 2, w.kind or "footpath"
 		for i = 1, #w.points - 1 do
-			local a, b = plan(w.points[i]), plan(w.points[i + 1])
+			local qa, qb = w.points[i], w.points[i + 1]
+			local a, b = plan(qa), plan(qb)
 			out[#out + 1] = {
-				a = { a[1], height(a), a[2] },
-				b = { b[1], height(b), b[2] },
+				a = { a[1], height(a, w, qa), a[2] },
+				b = { b[1], height(b, w, qb), b[2] },
 				width = width,
 				kind = kind,
 				owner = owner,

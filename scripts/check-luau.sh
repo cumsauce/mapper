@@ -17,6 +17,6 @@ check types/script.d.luau builtin/city/ops/*.luau builtin/city/tools/*.luau \
     builtin/city/reports/*.luau examples/plugins/houses/terrace.luau \
     examples/plugins/houses/detached.luau
 check types/generator.d.luau builtin/city/building.luau builtin/city/lot.luau \
-    builtin/city/roads.luau builtin/city/stunt.luau
+    builtin/city/roads.luau builtin/city/stunt.luau builtin/city/planting.luau builtin/city/jetty.luau
 check types/ui.d.luau examples/plugins/houses/ui.luau crates/mapper_desktop/src/ui/*.luau
 exit "$failed"

@@ -3,7 +3,8 @@
 -- V3 = {x, y, z}. `owner` is the entity table (only owner.group is read).
 -- `profile` is the road profile table (JSON as the road entity stores it);
 -- fields left out take the defaults (sidewalk 2.5, dressing true,
--- markings true, ruts 0). profile.props[kind] = {prefab?, asset?, spacing?, off?}.
+-- markings true, ruts 0). profile.props[kind] = {prefab?, asset?, spacing?, off?, plant?};
+-- `plant` (tree only) names a style of the plant catalogue (lib/plants/species).
 --
 --   local props = require("props")
 --   props.KINDS                    -- the 22 prop kind names
@@ -33,6 +34,7 @@
 --       under V3, floor number, along V2, across number
 local vec = require("vec")
 local font = require("font")
+local species = require("plants/species")
 
 local add, sub, scale, unit, right = vec.add, vec.sub, vec.scale, vec.unit, vec.right
 
@@ -242,6 +244,22 @@ local PARKED = { "#8f2f2a", "#2c4f7c", "#c9c9c4", "#2b2e31" }
 
 function Placer:stand(owner, profile, kind, id, base, facing, text)
 	if self:model(owner, profile, kind, id, base, facing, 1) then
+		return
+	end
+	-- A tree may take a style from the plant catalogue.
+	local own = profile.props and profile.props[kind]
+	if kind == "tree" and own and own.plant then
+		self.built = self.built or {}
+		local name = species.piece(self.ctx, self.built, own.plant)
+		self.ctx.out.place({
+			id = id,
+			piece = name,
+			transform = {
+				translation = { base[1], base[2], base[3] },
+				rotation = { 0, math.atan2(facing[1], facing[2]), 0 },
+			},
+			group = owner.group,
+		})
 		return
 	end
 	local name, shade = `city/{kind}`, nil

@@ -1,6 +1,7 @@
 -- What lots place: boxes, and the map's model or a placeholder for the two
 -- kinds a ground uses (`tree`, `parked_car`). Places props on grounds.
 local vec = require("vec")
+local species = require("plants/species")
 
 local M = {}
 
@@ -48,6 +49,9 @@ end
 
 local POLE = "#3a3e42"
 
+-- Per drawing, the catalogue pieces built for it.
+local BUILT = setmetatable({}, { __mode = "k" })
+
 -- A street prop: the map's model, or the built-in one.
 function M.stand(ctx, d, owner, props, kind, id, base, facing)
 	if M.model(ctx, owner, props, kind, id, base, facing, 1) then
@@ -59,7 +63,14 @@ function M.stand(ctx, d, owner, props, kind, id, base, facing)
 	local function ahead(dist, h)
 		return { base[1] + facing[1] * dist, base[2] + h, base[3] + facing[2] * dist }
 	end
-	if kind == "tree" then
+	if kind == "tree" and props.tree and props.tree.plant then
+		-- A style from the plant catalogue, as a piece.
+		local yaw = math.atan2(facing[1], facing[2])
+		-- Pieces are built once per drawing: one ground's run.
+		local built = BUILT[d] or {}
+		BUILT[d] = built
+		species.place(ctx, built, owner, species.resolve({ { style = props.tree.plant } })[1], id, base, yaw, 1)
+	elseif kind == "tree" then
 		M.block(d, "#5b4632", base, facing, { 0.25, 2.4, 0.25 })
 		M.block(d, "#4d6b38", up(2.2), facing, { 2.2, 2, 2.2 })
 	elseif kind == "parked_car" then

@@ -2,6 +2,7 @@
 //! ones joined by material in square cells, except that what a kind with a
 //! `far` level builds is two nodes of each entity's own: near, and a simpler
 //! one for the distance.
+use super::uv_map::{self, Map};
 use crate::{Detail, geom::simplify, geometry::EvaluatedMesh, plugin::Far};
 use std::collections::BTreeMap;
 
@@ -51,6 +52,17 @@ fn projected(p: [[f32; 3]; 3]) -> [[f32; 2]; 3] {
     })
 }
 
+/// The projection [`projected`] uses for a triangle facing `n`.
+fn projection(n: [f32; 3]) -> Map {
+    if n[1].abs() >= n[0].abs().max(n[2].abs()) {
+        Map::projection([1., 0., 0.], [0., 0., 1.])
+    } else if n[0].abs() > n[2].abs() {
+        Map::projection([0., 0., 1.], [0., -1., 0.])
+    } else {
+        Map::projection([1., 0., 0.], [0., -1., 0.])
+    }
+}
+
 fn normal(p: [[f32; 3]; 3]) -> [f32; 3] {
     let a = [0, 1, 2].map(|i| p[1][i] - p[0][i]);
     let b = [0, 1, 2].map(|i| p[2][i] - p[0][i]);
@@ -71,9 +83,11 @@ fn close<const N: usize>(a: &[[f32; N]; 3], b: &[[f32; N]; 3]) -> bool {
 /// `meshes` (one entity's, a mesh a material) with fewer triangles: no
 /// corner further than `error` meters from the surface it was on, and pieces
 /// smaller across than `smallest` meters left out. They are simplified
-/// together, so where two materials meet stays closed, and in place. Triangles whose UVs
-/// are their own rather than projected keep their corners, so their texture
-/// stays where it was. Returns a mesh for each of `meshes`.
+/// together, so where two materials meet stays closed, and in place.
+/// Neighbouring triangles whose UVs one affine map gives (a road's straight
+/// stretch, a flat wall; see [`uv_map`]) simplify together and are textured
+/// by that map after, so textures stay where they were; where two such
+/// groups meet stays in line. Returns a mesh for each of `meshes`.
 pub(super) fn reduce(meshes: &[&EvaluatedMesh], error: f32, smallest: f32) -> Vec<EvaluatedMesh> {
     // Every triangle of every mesh, as (mesh, its first corner).
     let mut whole = simplify::Mesh::default();
@@ -90,18 +104,31 @@ pub(super) fn reduce(meshes: &[&EvaluatedMesh], error: f32, smallest: f32) -> Ve
     };
     let (welded, from) = simplify::weld(&whole.positions, &whole.indices, WELD_M);
     let mut locked = vec![false; welded.positions.len()];
+    let mut maps = Vec::with_capacity(from.len());
+    let mut uvs = Vec::with_capacity(from.len());
     for (k, t) in welded.indices.as_chunks::<3>().0.iter().enumerate() {
         let (m, c) = corners(from[k]);
         let mesh = meshes[m];
+        let p = c.map(|i| mesh.positions[i]);
         let uv = c.map(|i| mesh.uvs.get(i).copied().unwrap_or_default());
-        if !close(&projected(c.map(|i| mesh.positions[i])), &uv) {
+        let map = if close(&projected(p), &uv) {
+            Some(projection(normal(p)))
+        } else {
+            Map::of(p, uv)
+        };
+        // A triangle no map textures keeps its corners.
+        if map.is_none() {
             for &v in t {
                 locked[v as usize] = true;
             }
         }
+        maps.push(map);
+        uvs.push(uv);
     }
-    // Each mesh is a material: where two meet stays put.
-    let groups: Vec<u32> = from.iter().map(|&t| owner[t].0 as u32).collect();
+    // Each mesh is a material, each group a map: where two meet stays put.
+    let mesh_of: Vec<u32> = from.iter().map(|&t| owner[t].0 as u32).collect();
+    let (groups, group_maps) =
+        uv_map::groups(&welded.positions, &welded.indices, &mesh_of, &maps, &uvs);
     let (fewer, kept) = simplify::simplify(&welded, error, &locked, &groups);
     let keep: Vec<usize> = if smallest > 0. {
         simplify::without_small(&fewer, smallest)
@@ -128,7 +155,10 @@ pub(super) fn reduce(meshes: &[&EvaluatedMesh], error: f32, smallest: f32) -> Ve
             }
             out.positions.extend(p);
             out.normals.extend([n.map(|v| v / length); 3]);
-            out.uvs.extend(projected(p));
+            match group_maps[groups[kept[k]] as usize] {
+                Some(map) => out.uvs.extend(p.map(|v| map.at(v))),
+                None => out.uvs.extend(projected(p)),
+            }
         }
         out.indices.extend([base, base + 1, base + 2]);
     }
@@ -403,22 +433,67 @@ mod tests {
         }
     }
 
-    #[test]
-    fn triangles_with_their_own_uvs_keep_them() {
-        let mut mesh = boxed("#808080");
-        for uv in &mut mesh.uvs[..3] {
-            uv[0] += 0.25;
+    /// A flat strip of `quads` squares along X, textured by `uv`.
+    fn strip(quads: usize, uv: impl Fn([f32; 3]) -> [f32; 2]) -> EvaluatedMesh {
+        let mut mesh = empty_like(&boxed("#808080"));
+        for q in 0..quads {
+            let x = q as f32;
+            let p = [[x, 0., 0.], [x, 0., 1.], [x + 1., 0., 0.], [x + 1., 0., 1.]];
+            for t in [[0, 1, 2], [2, 1, 3]] {
+                let base = mesh.positions.len() as u32;
+                for i in t {
+                    mesh.positions.push(p[i]);
+                    mesh.normals.push([0., 1., 0.]);
+                    mesh.uvs.push(uv(p[i]));
+                }
+                mesh.indices.extend([base, base + 1, base + 2]);
+            }
         }
-        let out = reduce(&[&mesh], 10., 0.).remove(0);
-        let first = [0, 1, 2].map(|i| mesh.uvs[i]);
-        assert!(
-            out.uvs
-                .as_chunks::<3>()
-                .0
-                .iter()
-                .any(|uv| close(&[uv[0], uv[1], uv[2]], &first)),
-            "the textured triangle lost its UVs"
+        mesh
+    }
+
+    #[test]
+    fn triangles_with_their_own_uvs_simplify_and_keep_their_texture() {
+        // Not the projection: stretched and moved along the strip.
+        let map = |p: [f32; 3]| [0.5 * p[0] + 0.3, 2. * p[2] - 1.];
+        let out = reduce(&[&strip(10, map)], CLEAN_M, 0.).remove(0);
+        assert_eq!(
+            out.indices.len() / 3,
+            2,
+            "a flat strip with one map is two triangles"
         );
+        for (p, uv) in out.positions.iter().zip(&out.uvs) {
+            let want = map(*p);
+            assert!((uv[0] - want[0]).abs() < 1e-4 && (uv[1] - want[1]).abs() < 1e-4);
+        }
+    }
+
+    #[test]
+    fn where_two_maps_meet_stays_and_each_keeps_its_own() {
+        // u runs one way on the first half, the other way on the second.
+        let map = |p: [f32; 3]| {
+            if p[0] <= 5. {
+                [p[0], p[2]]
+            } else {
+                [10. - p[0], p[2]]
+            }
+        };
+        let mesh = strip(10, map);
+        let out = reduce(&[&mesh], CLEAN_M, 0.).remove(0);
+        assert_eq!(out.indices.len() / 3, 4, "two halves of two triangles");
+        for t in out.indices.as_chunks::<3>().0 {
+            let p = t.map(|i| out.positions[i as usize]);
+            let uv = t.map(|i| out.uvs[i as usize]);
+            let second = p.iter().any(|v| v[0] > 5.001);
+            for (v, got) in p.iter().zip(uv) {
+                let want = if second {
+                    [10. - v[0], v[2]]
+                } else {
+                    [v[0], v[2]]
+                };
+                assert!((got[0] - want[0]).abs() < 1e-4, "{got:?} at {v:?}");
+            }
+        }
     }
 
     #[test]

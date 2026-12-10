@@ -15,6 +15,8 @@ use bevy::{
 mod gltf;
 #[path = "layered.rs"]
 mod layered;
+#[path = "loader.rs"]
+mod loader;
 #[path = "lod.rs"]
 mod lod;
 pub use layered::{LayeredMaterial, LayeredSurface};
@@ -46,6 +48,36 @@ impl Plugin for MapperTerrainPlugin {
             PostUpdate,
             lod::apply.before(bevy::camera::visibility::VisibilitySystems::CheckVisibility),
         );
+    }
+
+    /// Mapper's compressed glbs load through Bevy's glTF loader, set up as
+    /// `GltfPlugin` sets up its own.
+    fn finish(&self, app: &mut App) {
+        use bevy::gltf::{DefaultGltfImageSampler, GltfLoader, extensions::GltfExtensionHandlers};
+        use bevy::image::{CompressedImageFormatSupport, CompressedImageFormats};
+        let world = app.world();
+        let supported_compressed_formats = world
+            .get_resource::<CompressedImageFormatSupport>()
+            .map_or(CompressedImageFormats::NONE, |r| r.0);
+        let default_sampler = world
+            .get_resource::<DefaultGltfImageSampler>()
+            .map(DefaultGltfImageSampler::get_internal)
+            .unwrap_or_else(|| {
+                std::sync::Arc::new(std::sync::Mutex::new(ImageSamplerDescriptor::linear()))
+            });
+        let extensions = world
+            .get_resource::<GltfExtensionHandlers>()
+            .map(|e| e.0.clone())
+            .unwrap_or_default();
+        app.register_asset_loader(loader::MapperGlbLoader(GltfLoader {
+            supported_compressed_formats,
+            custom_vertex_attributes: Default::default(),
+            default_sampler,
+            default_convert_coordinates: Default::default(),
+            extensions,
+            default_skinned_mesh_bounds_policy: Default::default(),
+            default_mesh_compression: bevy::mesh::MeshCompressionArgs::none(),
+        }));
     }
 }
 

@@ -233,6 +233,8 @@ mod tests {
                     .map(|f| format!("{}: {f}", plugin.id())),
             );
         }
+        assert!(ran > 0, "no test matches MAPPER_TEST={only:?}");
+        eprintln!("{ran} plugin tests ran");
         assert!(
             failed.is_empty(),
             "{} of {ran} failed:\n{}",

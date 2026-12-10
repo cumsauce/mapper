@@ -1,11 +1,34 @@
 # Mapper handoff
 
-Last verified December 9, 2026. Read [AGENTS.md](AGENTS.md) before editing a
+Last verified December 10, 2026. Read [AGENTS.md](AGENTS.md) before editing a
 map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts, and
 [the history](docs/history.md) records what was checked and how.
 
 ## Current checkpoint
 
+- Smaller export, vegetation, shores (Dec 10, 2026): the glb is
+  `EXT_meshopt_compression` by default (`src/export/compact.rs`; `export_map`
+  `compact: false` for plain buffers), read in Bevy through a `.mapper.glb`
+  loader in `mapper_terrain` (`loader.rs`, `compact.rs`); collision is `MCL2`
+  (meshopt vertices and indices). Hilly city glb 38.6 → 13.4 MB, collision
+  7.55 → 1.95 MB, town glb 9.8 → 3.9 MB; a snapshot of the compact BSN
+  differs from the plain one in 0.056% of pixels by more than 8/255.
+  Simplification now groups triangles by UV map (`src/export/uv_map.rs`),
+  about 1% fewer triangles. BSN writing moved to `src/export/bsn.rs`.
+  Vegetation: a `planting` kind and generator (species, scatter, site in
+  `lib/plants/`), a `plant` op, `plants` on `city_fill`/`city_grid`, a
+  `plant` field on prop slots; placeholder trees and shrubs until Modeler's
+  L-system plants are prefabs; plants also export to `NAME.plants.json`.
+  Shores: `city_fill` `shore` (quay, beach, natural), `jetties`,
+  `jetty_length`, `marina`; a solid `jetty` kind on piles; ground `surface:
+  "sand"` and `shore`. Jetties take at most 40% of the open water ahead and
+  keep 4 m from other decks, so a pond's do not cross
+  (`shores/jetties_round_a_pond_stay_apart_and_short_of_the_middle`).
+  Evidence: workspace tests, plugin Luau suite (vegetation 10, shores 8,
+  quays 10), Luau check, clippy; renders of a beach marina pond, a park and
+  a houses block. Open: no native for a ground's surface height or an
+  area-filtered read for generators (plants sample heights themselves); no
+  `terrain.grade` native (shores grade by capsules).
 - Plugin kinds in the Inspector (Dec 10, 2026): selecting an entity of a
   plugin kind shows a section titled with the kind and its plugin, a field
   per property of its `kind_docs` schema (`crates/mapper_desktop/src/kind_fields.rs`,
@@ -62,9 +85,8 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
   halves edited since. Tests: `quays/the_terrain_under_a_grounds_holes_is_not_sunk`,
   `road_edits/removing_a_crossing_road_joins_roads_that_build_alike`,
   `lots/refilling_a_suburb_rejoins_halves_that_differ_only_in_radius`.
-  Still open (fixes in lib/lot, tests already written and failing until
-  then): islands in a terrain lake (`quays/an_island_in_a_terrain_lake_is_land_with_a_quay_round_it`),
-  the gap where a walk round a pond closes (`quays/a_walk_round_a_pond_closes_on_itself`).
+  Islands in a terrain lake and the walk round a pond were fixed in
+  a36d936 (both `quays/` tests pass).
 - Plugin tests (Dec 10, 2026): new generic runner `src/testing.rs` runs each
   built-in plugin's `tests/*.luau` (named functions, each on a fresh map in
   the op sandbox; helpers in `tests/lib/` as `require("test/x")`;

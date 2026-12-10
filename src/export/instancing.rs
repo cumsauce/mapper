@@ -584,12 +584,13 @@ mod tests {
         assert_eq!(drawn.copies.len(), 1);
         assert_eq!(drawn.copies[0].frames.len(), 200);
         let root = std::env::temp_dir();
-        let before = super::super::glb::encode_glb(&project, &drawn.all, &[], &root)
+        let before = super::super::glb::encode_glb(&project, &drawn.all, &[], &root, false)
             .unwrap()
             .0;
-        let after = super::super::glb::encode_glb(&project, drawn.meshes(), &drawn.copies, &root)
-            .unwrap()
-            .0;
+        let after =
+            super::super::glb::encode_glb(&project, drawn.meshes(), &drawn.copies, &root, false)
+                .unwrap()
+                .0;
         let (bj, bb) = chunks(&before);
         let (aj, ab) = chunks(&after);
         // The kit itself and one shared copy, against 201.
