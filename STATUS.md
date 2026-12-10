@@ -6,6 +6,9 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
 
 ## Current checkpoint
 
+- Parallel generators (Dec 10, 2026): per-entity generators build their
+  entities on every core; a 381-building city builds in 1.7 s (was 3.5 s).
+
 - Audit speed, street spacing, road links (Dec 10, 2026): the coincident
   check is about 18 times faster (see Speed below). Street furniture keeps
   apart across a road network (`lib/spacing`, shared with lots; test
@@ -524,11 +527,10 @@ Measured on a 36-block city with 381 buildings (release build):
   unchanged. A whole audit is 0.3–0.6 s (was 6–22 s).
 - Generation, cold: buildings about 3.5 s, roads about 1.7 s, the rest
   negligible. Cached rebuilds are under a second.
-- Next win: per-entity generators run one after another in one Luau VM
-  (`generate::run_each`). Splitting the stale jobs over cores, a VM each
-  (generators read the map and write only their own output), would take
-  buildings from about 3.5 s toward 0.5 s with no script change. The
-  `RUNS` test counter is per thread and must be summed.
+- Done: per-entity generators run their stale entities in batches over
+  every core, a Luau VM per batch (`generate::run_spread`, with the
+  caller's plugins in use on each worker): the city's full build went from
+  3.5 s to 1.7 s, the same output as a serial run (cache test).
 - Roads are one job (the network). Splitting it needs the network solved
   first (crossings, setbacks), then each road dressed on its own: a
   plugin change, as two generator phases.

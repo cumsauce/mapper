@@ -141,6 +141,56 @@ pub(crate) fn run(project: &Project, generator: &Generator) -> Result<Output, St
 /// Runs a generator once per item of `each` in one Luau state, so modules
 /// load once. With `Some(entity)`, `ctx.entities` of the generator's own kinds
 /// yields just that entity. Each result carries what else the run read.
+/// Runs `generator` once for each of `each` like [`run_each`], the jobs in
+/// batches spread over every core, a Luau VM per batch: per-entity jobs read
+/// the map and write only their own output, so they do not depend on each
+/// other. The results come back in `each`'s order.
+fn run_spread<'a>(
+    project: &'a Project,
+    generator: &Generator,
+    each: &[Option<&'a Entity>],
+) -> Vec<Result<(Output, cache::Reads), String>> {
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+    if each.len() < 2 || threads < 2 {
+        return run_each(project, generator, each);
+    }
+    // Several batches a core, so one slow entity does not hold the rest up,
+    // and few enough that setting up a VM stays a small part.
+    let size = each.len().div_ceil(threads * 3).max(1);
+    let batches: Vec<&[Option<&Entity>]> = each.chunks(size).collect();
+    #[cfg(test)]
+    let asker = std::thread::current().id();
+    // The plugins in use may be this thread's own (an operation's project).
+    let plugins = crate::plugin::registry::active();
+    let done = crate::parallel::map(&batches, |batch| {
+        #[cfg(test)]
+        let before = RUNS.get();
+        let results = crate::plugin::registry::with_active(plugins.clone(), || {
+            run_each(project, generator, batch)
+        });
+        // Runs a worker made count on the thread that asked, for the
+        // cache tests (a batch run on the asking thread counted itself).
+        #[cfg(test)]
+        let ran = if std::thread::current().id() == asker {
+            0
+        } else {
+            RUNS.get() - before
+        };
+        #[cfg(not(test))]
+        let ran = 0;
+        (results, ran)
+    });
+    let mut out = Vec::with_capacity(each.len());
+    for (results, ran) in done {
+        #[cfg(test)]
+        RUNS.set(RUNS.get() + ran);
+        #[cfg(not(test))]
+        let _ = ran;
+        out.extend(results);
+    }
+    out
+}
+
 fn run_each<'a>(
     project: &'a Project,
     generator: &Generator,

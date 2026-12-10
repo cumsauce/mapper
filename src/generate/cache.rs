@@ -4,7 +4,7 @@
 //! it read through `ctx.entities` and `ctx.get` is recorded and checked again
 //! before a cached output is reused. A repeat `lower` of an unchanged map costs
 //! about a hash of its inputs.
-use super::{Generator, Output, run_each};
+use super::{Generator, Output, run_spread};
 use crate::{Entity, EntityKind, Project};
 use std::{
     collections::{BTreeSet, HashMap, hash_map::DefaultHasher},
@@ -243,7 +243,7 @@ pub(super) fn generate(inputs: &Inputs, generator: &Generator, script: u64, tota
     let mut fresh = if stale.is_empty() {
         Vec::new()
     } else {
-        run_each(inputs.project, generator, &stale)
+        run_spread(inputs.project, generator, &stale)
     }
     .into_iter();
     for ((key, _), known) in jobs.iter().zip(known) {

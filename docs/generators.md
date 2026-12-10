@@ -59,7 +59,10 @@ they call for heavy loops is generic and lives in `src/geom/`.
   script, the Terrain entities and the generator's own entities. A generator
   declared `"per_entity": true` (its entities do not depend on each other, as
   with buildings, grounds and stunts) runs and is cached once per entity, and
-  `ctx.entities` of its own kinds then yields only that entity. Other reads
+  `ctx.entities` of its own kinds then yields only that entity. The entities
+  to build are split into batches over every core, a Luau VM per batch, so a
+  module-level table lasts only for its batch: use it as a cache of pure
+  results, never to pass anything from one entity to the next. Other reads
   (`ctx.get`, `ctx.entities` of other kinds, `ctx.near`) are recorded and checked before a
   cached result is reused, so a repeat lowering costs a hash of the inputs.
   Stale entities of one generator share one Luau state, so modules load once.
