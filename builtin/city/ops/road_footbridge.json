@@ -1,0 +1,57 @@
+{
+  "params_schema": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "description": "The footbridge's ID and its group; its parts are `<id>-deck`, `<id>-pier-1`, `<id>-rail-...` and so on."
+      },
+      "over": {
+        "type": [
+          "string",
+          "array"
+        ],
+        "items": {
+          "type": "number"
+        },
+        "minItems": 2,
+        "maxItems": 2,
+        "description": "A road ID (the bridge stands half way along it) or a world `[x, z]` point (it stands on the road's axis nearest that point)."
+      },
+      "across": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "Heading the deck runs, degrees from +Z toward +X. Without it the deck runs square across the road."
+      },
+      "width": {
+        "type": "number",
+        "minimum": 1,
+        "maximum": 12,
+        "default": 3,
+        "description": "Meters wide, between the handrails' outer faces."
+      },
+      "clearance": {
+        "type": "number",
+        "minimum": 2.5,
+        "maximum": 12,
+        "default": 5.2,
+        "description": "Meters from the road surface up to the underside of the deck."
+      },
+      "rise": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "minimum": 1,
+        "maximum": 200,
+        "description": "Meters of horizontal run for the steps at each end. Default: 0.3 m a tread (0.17 m risers)."
+      }
+    },
+    "required": [
+      "id",
+      "over"
+    ]
+  }
+}

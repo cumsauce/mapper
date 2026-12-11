@@ -16,6 +16,7 @@ local presets = require("road/presets")
 local ax = require("road/axis")
 local network = require("road/network")
 local props = require("props")
+local portal = require("road/portal")
 
 local add, sub, scale, right, dot, length = vec.add, vec.sub, vec.scale, vec.right, vec.dot, vec.length
 local PI, TAU = util.PI, util.TAU
@@ -181,6 +182,7 @@ function M.dress(net, ctx, index, openings, placer)
 		end
 	end
 	local buried = M.tunnel(net, index, placer)
+	portal.add(net, index, placer, buried)
 	local function in_runs(v)
 		for _, r in buried do
 			if v > r[1] and v < r[2] then
@@ -390,7 +392,11 @@ function M.dress(net, ctx, index, openings, placer)
 						end
 					end
 				end
-				placer:stand(owner, profile, kind, id, base, facing, nil, rise)
+				local text = nil
+				if kind == "speed_sign" and profile.speed_limit then
+					text = tostring(profile.speed_limit)
+				end
+				placer:stand(owner, profile, kind, id, base, facing, text, rise)
 			end
 		end
 	end

@@ -6,6 +6,13 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
 
 ## Current checkpoint
 
+- Road additions (Dec 11, 2026): `profile.speed_limit` (published on lanes,
+  shown on signs, warned about at big uncontrolled jumps), tunnel portals
+  (`profile.portals`), retaining walls (`profile.retaining`, off by default),
+  pedestrian refuge islands (`profile.refuge`, on), lay-bys
+  (`profile.laybys`, off by default) and the `road_footbridge` op. Manholes,
+  drains and guardrails already existed. Not yet looked at in a render;
+  footbridges are plain brushes with no walk-graph edges.
 - Plugin rough edges closed (Dec 11, 2026): std art is box placeholders
   (no `.glb`); op tools show the op's real defaults and settings tooltips
   (slopkit `tip`); a tool may run another plugin's op; pending proposals

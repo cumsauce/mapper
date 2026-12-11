@@ -95,6 +95,11 @@
             "default": true,
             "description": "Lamps, signs and street furniture where this kind of road has them."
           },
+          "portals": {
+            "type": "boolean",
+            "default": true,
+            "description": "A headwall (pilasters and lintel, about 5 m clear) at each mouth of a tunnel, where the road is more than `tunnel` meters under the ground. `props.tunnel_portal` replaces it with a model (origin on the road at the mouth, +Z out of the tunnel)."
+          },
           "lamp_light": {
             "type": "number",
             "minimum": 0,
@@ -132,7 +137,8 @@
                 "tram_pole",
                 "crossbuck",
                 "rail_barrier",
-                "street_sign"
+                "street_sign",
+                "tunnel_portal"
               ]
             },
             "default": {}
@@ -453,6 +459,47 @@
             "default": 0,
             "description": "Meters between speed humps (0.08 m high, 3.5 m long, chevrons painted) across the carriageway, kept 15 m clear of the road's ends; 0 for none, at least 10."
           },
+          "laybys": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Lay-bys: a paved bay (flat, no kerb, tapered at both ends, with a solid white edge line) on the right of the carriageway every `spacing` meters, the first `spacing / 2` along the road, kept 40 m clear of intersections, bridges, tunnels and slip lanes. Only roads without a sidewalk get them; unset for none.",
+            "properties": {
+              "spacing": { "type": "number", "minimum": 20, "maximum": 5000, "default": 400, "description": "Meters between bay middles." },
+              "length": { "type": "number", "minimum": 8, "maximum": 200, "default": 30, "description": "Meters along the road, tapers included." },
+              "depth": { "type": "number", "minimum": 1, "maximum": 8, "default": 3, "description": "Meters out from the carriageway edge." }
+            }
+          },
+          "refuge": {
+            "type": "boolean",
+            "default": true,
+            "description": "Pedestrian refuge islands: where a crosswalk crosses a road with no median that has 4 or more lanes or over 12 m between kerbs, a 2.6 m by 2 m kerbed island stands over the centre line with a 1.5 m flush cut-through for wheelchairs. false for none; roads with a median, tram or rail have none."
+          },
+          "retaining": {
+            "type": [
+              "boolean",
+              "object"
+            ],
+            "default": false,
+            "description": "Retaining walls (stone boxes with a coping) along the road's edge where the ground beside it stands more than `height` meters (default 1.5) above (a cut: wall on the high side, road level up to the ground) or below (a fill: wall on the low side, road level down to the ground) the edge. `true` takes the defaults; an object gives `height`, `max` (tallest wall, default 6) and `color`. Off by default.",
+            "properties": {
+              "height": {
+                "type": "number",
+                "minimum": 0.3,
+                "maximum": 20,
+                "default": 1.5
+              },
+              "max": {
+                "type": "number",
+                "minimum": 0.5,
+                "maximum": 20,
+                "default": 6
+              },
+              "color": {
+                "type": "string",
+                "default": "#85817a"
+              }
+            }
+          },
           "rail": {
             "type": "boolean",
             "default": false,
@@ -462,6 +509,12 @@
             "type": "boolean",
             "default": true,
             "description": "false: nothing drives here (footpath, pedestrian presets). Its lanes only give the paved width; it has no lanes in lanes.json, no signals or signs, and a pedestrian street 4 m or wider gets bollards across its ends."
+          },
+          "speed_limit": {
+            "type": "integer",
+            "minimum": 5,
+            "maximum": 130,
+            "description": "Posted speed limit in km/h; unset for none (footpath, pedestrian, track, race and rail leave it out). Presets set it: alley 20, street 30, avenue 50, boulevard 50, dirt 40, highway 100. Published as `speed_limit` on each of the road's lanes in lanes.json; `speed_sign` props read it. A road_node joining roads whose limits differ by more than 40 km/h with control none warns."
           },
           "tram_stops": {
             "type": "number",

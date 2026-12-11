@@ -7,7 +7,7 @@
 -- `plant` (tree only) names a style of the plant catalogue (@nature/plants/species).
 --
 --   local props = require("props")
---   props.KINDS                    -- the 23 prop kind names
+--   props.KINDS                    -- the 24 prop kind names
 --   props.spacing(profile, kind)   -- meters between a kind along a road, or nil
 --                                  --   (barrier: length of one piece)
 --
@@ -53,7 +53,7 @@ M.KINDS = {
 	"exit_sign", "crash_cushion", "bollard", "ped_signal", "yield_sign", "utility_pole",
 	"parked_car", "cone", "roadwork", "lamp", "tree", "bench", "bin", "hydrant",
 	"speed_sign", "bus_stop", "barrier", "pier_column", "pier_cap",
-	"tram_pole", "crossbuck", "rail_barrier", "street_sign",
+	"tram_pole", "crossbuck", "rail_barrier", "street_sign", "tunnel_portal",
 }
 
 function M.spacing(profile, kind)
@@ -306,6 +306,8 @@ function Placer:stand(owner, profile, kind, id, base, facing, text, rise)
 	local name, shade = `city/{kind}`, nil
 	if kind == "exit_sign" then
 		name = `{name}/{text or "EXIT"}`
+	elseif kind == "speed_sign" and text then
+		name = `{name}/{text}`
 	elseif kind == "parked_car" then
 		shade = PARKED[math.floor(math.abs(base[1] * 7.3 + base[3] * 3.1)) % 4 + 1]
 		name = `{name}/{shade}`
@@ -363,6 +365,10 @@ function Placer:shape(kind, base, facing, text, shade)
 	elseif kind == "speed_sign" then
 		self:block(POLE, base, facing, { 0.08, 2.1, 0.08 })
 		self:block("#e8e8e2", up(2.1), facing, { 0.6, 0.75, 0.05 })
+		-- The limit, in km/h, when the road has one.
+		if text then
+			self:lettering("#1a1a1a", text, ahead(0.05, 2.1 + 0.22), facing, 0.3)
+		end
 	elseif kind == "exit_sign" then
 		-- A green board with the destination over EXIT, sized to the words.
 		local destination = font.fit(font.upper(text or "EXIT"), 20)

@@ -122,9 +122,31 @@ cuts stay inside the copy.
 - `profile.tram_stops`: meters between tram stops on a tram road (default 400,
   0 none). `profile.bus_stops`: meters between bus stops on a bus_lane road
   that has no `bus_stop` props (default 400, 0 none).
+- `profile.speed_limit` (km/h, integer 5 to 130, unset for none) is the posted
+  limit. Presets set it: alley 20, street 30, avenue and boulevard 50, dirt 40,
+  highway 100; footpath, pedestrian, track, race and rail leave it unset. Every
+  lane in `lanes.json` of a limited road carries `speed_limit`, and its
+  `speed_sign` props read the number. A road_node with control `none` joining
+  roads whose limits differ by more than 40 km/h warns.
 - `profile.speed_bumps` (meters apart, 0 for none, at least 10) puts solid humps
   across the carriageway, 0.08 m high and 3.5 m long with white chevrons, kept
   15 m clear of the road's ends. They are geometry, solid in a game.
+- `profile.laybys` `{spacing, length, depth}` (default unset: none; 400, 30 and 3 m
+  when a field is left out) adds a paved bay on the right of roads with no
+  sidewalk: flat, no kerb, tapered at both ends, with a solid white edge line.
+  The first bay is `spacing / 2` along the road; bays keep 40 m clear of
+  intersections and of bridges, tunnels and slip lanes.
+- `profile.refuge` (default true) puts a pedestrian refuge island in each
+  crosswalk of a road with no median that has 4 or more lanes or over 12 m
+  between kerbs: two kerbed boxes (2.6 m along the road, 2 m across, over
+  the centre line) with a flush 1.5 m cut-through between them. false for
+  none. Roads with a median, tram or rail have none.
+- `profile.retaining` (`true`, or `{height, max, color}`; off by default) walls
+  the road's edge where the ground beside it differs from the edge by more than
+  `height` meters (default 1.5): a stone wall with a coping on the low side of a
+  fill and the high side of a cut, as tall as the drop up to `max` (default 6).
+  The ground is read just outside the paving, so it follows the terrain as it
+  stands (after `road_conform`, the graded slope). Placeholder boxes.
 - `profile.rail: true` marks a railway (the `rail` preset sets it). Where it
   meets other roads at a road_node the node is a level crossing: the rails run
   on across the road in infill panels, each road approach gets a `crossbuck`
@@ -176,7 +198,7 @@ cuts stay inside the copy.
   piers, kept off roads below. `profile.props.<kind>` takes `prefab` or
   `asset`, `spacing` and `off` for `lamp`, `tree`, `bench`, `bin`, `hydrant`,
   `speed_sign`, `bus_stop` (only when listed), `barrier`, `pier_column`,
-  `pier_cap`, `tram_pole`, `crossbuck` and `rail_barrier`. A model stands with its origin on the ground and +Z toward the
+  `pier_cap`, `tram_pole`, `crossbuck`, `rail_barrier` and `tunnel_portal`. A model stands with its origin on the ground and +Z toward the
   road; a barrier runs along X with `spacing` its length, a pier column is 1 m
   tall and stretched to fit, and a cap is 0.8 m tall.
 - Lamps carry a warm point light (`profile.lamp_light` lumens, default 8000;
@@ -772,7 +794,7 @@ with a part per hedge). A street or ground tree
   surface `water`. A road given heights above the water becomes a bridge. A
   draped road follows the bed.
 - A road more than 6 m under a terrain is a tunnel. Run `road_conform` to open
-  the mouths. Lining, lights and headwalls are generated. The exported
+  the mouths. Lining, lights and headwalls are generated. Each mouth gets a stone portal (pilasters and a lintel, about 5 m clear, set just outside the cut face); `profile.portals: false` leaves them out and `profile.props.tunnel_portal` (`asset` or `prefab`, origin on the road at the mouth, +Z out of the tunnel) swaps in your own model. The exported
   `.heights` file flags the cells the mouths open, so a game can leave them
   out of its ground collider (format in [the MCP
   reference](mcp.md#levels-of-detail-collision-and-heights-in-a-game)).
@@ -789,6 +811,20 @@ blends in the editor, the views and a game.
   poles, parked cars in four colours, bus and tram shelters, exit signs per
   text) are pieces `city/<kind>`, built once and placed by ID, so an export
   stores each once; a profile's own `prefab` or `asset` still replaces one.
+
+## Footbridges
+
+`road_footbridge` puts a pedestrian bridge over a road: `{"op":
+"road_footbridge", "id": "fb", "over": "main"}`. `over` is a road ID (the
+bridge stands half way along it) or a world `[x, z]` point (on the road's axis
+nearest it). The deck runs square across the road, or along `across` (degrees
+from +Z toward +X), long enough to clear the carriageway and sidewalks. Its
+underside is `clearance` meters (default 5.2) above the road surface and
+`width` (default 3) is how wide it is. It writes plain additive brushes in
+the group `id`: the deck, a pier under each end, handrails, and boxy steps at
+each end down to the ground (`rise` meters of run each, default 0.3 m a
+tread). They are placeholders; replace or edit them like any entity. The walk
+graph is not extended, so `walks` has no segment on the bridge.
 
 ## Stunt pieces
 

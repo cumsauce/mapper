@@ -47,15 +47,20 @@ M.DEFAULT = {
 	tram = false,
 	-- Meters between speed humps; 0 for none.
 	speed_bumps = 0,
+	-- Pedestrian refuge islands in the crosswalks of wide roads with no median.
+	refuge = true,
 	-- A railway: its lanes are tracks, and roads meeting it cross on the level.
 	rail = false,
 	-- false: nothing drives here (footpaths, pedestrian streets); the lanes
 	-- only give the paved width.
 	traffic = true,
 }
+-- (`speed_limit`, km/h from 5 to 130, has no default: it is unset unless a
+-- preset or profile gives one.)
 
 M.PRESETS = {
 	alley = {
+		speed_limit = 20,
 		corner_radius = 3.0,
 		lane_width = 3.5,
 		lanes_back = 0,
@@ -63,6 +68,7 @@ M.PRESETS = {
 		sidewalk = 0.0,
 	},
 	avenue = {
+		speed_limit = 50,
 		bike = 1.6,
 		corner_radius = 8.0,
 		lanes_back = 2,
@@ -70,6 +76,7 @@ M.PRESETS = {
 		sidewalk = 3.5,
 	},
 	boulevard = {
+		speed_limit = 50,
 		corner_radius = 8.0,
 		lanes_back = 2,
 		lanes_forward = 2,
@@ -123,6 +130,7 @@ M.PRESETS = {
 		traffic_marks = false,
 	},
 	dirt = {
+		speed_limit = 40,
 		asphalt = "#8a6a47",
 		corner_radius = 4.0,
 		curb = "#6e5439",
@@ -135,6 +143,7 @@ M.PRESETS = {
 		sidewalk = 0.0,
 	},
 	highway = {
+		speed_limit = 100,
 		corner_radius = 15.0,
 		lane_width = 3.7,
 		lanes_back = 3,
@@ -237,9 +246,11 @@ M.PRESETS = {
 		traffic_marks = false,
 	},
 	street = {
+		speed_limit = 30,
 		parking = 2.2,
 	},
 	tram = {
+		speed_limit = 50,
 		corner_radius = 8.0,
 		lane_width = 3.5,
 		sidewalk = 3.5,
