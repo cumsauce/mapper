@@ -6,6 +6,20 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
 
 ## Current checkpoint
 
+- Hilly city fixes (Dec 10, 2026), verified on `~/Documents/city.map` in the
+  installed app (audit clean, `view_map` renders of the plaza and a
+  boulevard corner):
+  - Lots meet their sidewalks over crests and sags: `city_fill` outlines
+    take the drawn street heights (the `lanes` data) every 6 m, and an
+    undraped ground spans its outline from every edge (`drape.spanned`);
+    items and plants stand on it.
+  - Textured `view_map` draws the linked models a generator places under
+    its owner (a plaza's lamps, benches, kiosks, trees).
+  - `road_conform`/`road_grid`/`city_grid` take `bridge` (fill hollows into
+    embankments) and `tunnel` (cut through hills instead of tunnelling).
+  - A pond off a block's middle keeps its quay.
+  - Open: the full plugin suite can time out the cloverleaf test under
+    heavy machine load (it passes alone; 20 s script limit).
 - KTX2 textures (Dec 10, 2026): linked models may use KTX2 textures as
   Modeler's `game` export writes them (BC7/BC5/BC4, zstd). The window's
   Bevy build has `ktx2`, `zstd_rust` and `jpeg`; `view_map` decodes KTX2
