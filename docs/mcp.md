@@ -79,7 +79,8 @@ ground (and may name linked models), and `offset` raises or sinks them.
 (`position`, `target`, `fov_deg`, `above_ground_m`; 1.7 is eye level). Camera
 views use the map's sun and an approximate sky; set `map_light` to choose. There
 are no shadows. With `textures` or a camera, linked models draw in their base
-colors and PNG textures; otherwise in the identifying colors the result lists.
+colors and PNG or KTX2 textures (a JPEG texture draws as its base color); otherwise in
+the identifying colors the result lists.
 `cut` opens the scene at a plane (`{"axis":"y","at":3}` takes roofs off 3 m up;
 `keep` is `below` or `above`), for looking into rooms from above or from a
 camera. Images go to 2048 pixels and 5 million triangles.
@@ -126,7 +127,7 @@ names and field types for an entity's `components` object.
 | `brush` | `operation` is `add` or `subtract`, `size` is XYZ. A subtract brush cuts every additive brush it overlaps unless `targets` lists the additive brush IDs to cut. The origin is the box center. Additive boxes can rotate. Legacy cuts work on axis-aligned brushes. |
 | `mesh_patch` | Local XYZ `vertices`, triangle `indices`, optional per-vertex `uvs`, and optional `material`. Optional `detail`: `all` (the usual), `near` or `far`, the level of detail it is exported at (see [Levels of detail](#levels-of-detail-collision-and-heights-in-a-game)); `far` patches are only drawn by export. |
 | `terrain` | `width`, `depth`, positive `spacing`, and `width × depth` row-major `heights`. X varies fastest. Samples start at local X = Z = 0. |
-| `linked_prop` | Project-relative `asset` for glTF or GLB, and optional project-relative Modeler `source`. Linked models contribute visual geometry. Author a collider separately when movement should be blocked. |
+| `linked_prop` | Project-relative `asset` for glTF or GLB, and optional project-relative Modeler `source`. Textures may be PNG, JPEG or KTX2 (BC1, BC3, BC4, BC5 or BC7, or RGBA8; zstd or no supercompression; Basis Universal is not read). Linked models contribute visual geometry. Author a collider separately when movement should be blocked. |
 | `light` | `light_type` (`point` by default, `spot`, `directional`, or `rect`), RGB `color`, `intensity`, and `range`. All but point shine along local -Z. Intensity is lumens, or lux for directional, which ignores range. Lit viewport mode previews authored lights. |
 | `collider` | `shape` is a tagged `box` with XYZ `size`, `sphere` with `radius`, or `capsule` with `radius` and total Y-axis `height`. Legacy ownerless `mesh` colliders lack geometry for diagnostics or export. |
 | `marker` | `category` is a project-defined string. Visible `spawn` markers are checked by `check_spawns`. Visible markers can be used as route waypoints. |

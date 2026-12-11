@@ -8,7 +8,7 @@ mapper = { path = "../.." }
 mapper_network = { path = "../mapper_network", features = ["desktop"] }
 mapper_terrain = { path = "../mapper_terrain", features = ["render"] }
 slopkit = { path = "../../../slopkit", features = ["lua"] }
-bevy = { version = "=0.20.0", default-features = false, features = ["std", "bevy_winit", "custom_cursor", "default_font", "multi_threaded", "default_app", "scene", "picking", "mesh_picking", "2d_bevy_render", "3d_bevy_render", "ui_api", "ui_bevy_render", "bevy_ui_widgets", "png", "x11", "area_light_luts"] }
+bevy = { version = "=0.20.0", default-features = false, features = ["std", "bevy_winit", "custom_cursor", "default_font", "multi_threaded", "default_app", "scene", "picking", "mesh_picking", "2d_bevy_render", "3d_bevy_render", "ui_api", "ui_bevy_render", "bevy_ui_widgets", "png", "jpeg", "ktx2", "zstd_rust", "x11", "area_light_luts"] }
 rfd = { version = "0.15.4", default-features = false, features = ["xdg-portal", "async-std"] }
 mlua = { version = "0.12.3", features = ["luau", "serde"] }
 resvg = { version = "0.50", default-features = false }

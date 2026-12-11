@@ -246,7 +246,7 @@ fn load(
                                     read_buffer_uri(&root, asset_dir, uri).ok()
                                 }
                             };
-                            scene_raster::decode_png(&bytes?).ok().map(Arc::new)
+                            crate::texture::decode_image(&bytes?).ok().map(Arc::new)
                         })
                         .clone();
                     let uvs: Option<Vec<_>> = reader

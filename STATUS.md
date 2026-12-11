@@ -6,6 +6,13 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
 
 ## Current checkpoint
 
+- KTX2 textures (Dec 10, 2026): linked models may use KTX2 textures as
+  Modeler's `game` export writes them (BC7/BC5/BC4, zstd). The window's
+  Bevy build has `ktx2`, `zstd_rust` and `jpeg`; `view_map` decodes KTX2
+  (`src/texture.rs`: BC1/BC3/BC4/BC5/BC7 or RGBA8, zstd or none) and its
+  tests read real Modeler exports. Basis Universal (`KHR_texture_basisu`)
+  is not read.
+
 - Parallel generators (Dec 10, 2026): per-entity generators build their
   entities on every core; a 381-building city builds in 1.7 s (was 3.5 s).
 

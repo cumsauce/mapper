@@ -14,6 +14,9 @@ default-members = [".", "crates/*"]
 meshopt = "0.7"
 base64 = "0.22"
 gltf = { version = "1.4.1", default-features = false, features = ["utils"] }
+ktx2 = "0.5"
+ruzstd = "0.9"
+bcdec_rs = "0.2"
 modeler_material = { path = "../modeler/crates/modeler_material" }
 manifold-csg = { version = "=0.4.2", default-features = false, features = ["parallel"] }
 scene_raster = { path = "../modeler/crates/scene_raster" }
