@@ -309,7 +309,11 @@ Export writes `NAME.mapper.glb` (what is drawn), `NAME.collision`, and a
   doubles; vertices morph to the coarser grid before a patch gives way, so
   nothing pops or cracks (CDLOD, Strugar 2010). Open cells are not drawn.
   `detail` (default 4) is how many patch sizes the finest level reaches;
-  `surface` is its `StandardMaterial`. `cargo run -p mapper_terrain --example
+  `surface` is its `StandardMaterial` and `splat` optional painted layers.
+  Heights lie in the entity's frame, so give an exported file the default
+  transform. Ray casts should skip the `LodPatch` entities, whose grids are
+  flat until the shader lifts them. The editor viewport draws terrains this
+  way too. `cargo run -p mapper_terrain --example
   snapshot -- NAME.terrain-0.heights out.png eye target` draws one.
 - **Repeated pieces.** The copies a prefab makes (an `instance`, or a
   generator's `place` of a group or of a piece it built with `out.piece`)

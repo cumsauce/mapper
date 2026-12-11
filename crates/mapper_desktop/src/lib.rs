@@ -107,6 +107,7 @@ mod scene;
 mod scene_ui;
 mod selection;
 mod settings;
+mod terrain_draw;
 mod tools_ui;
 mod ui_events;
 mod world;

@@ -38,8 +38,16 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
   The snapshot example drew a 513² test field with a hole: no cracks once
   morphing starts past the farthest finer patch, 2 ms a frame at
   2560x1440. `src/heightfield/` and `src/geom/terrain/` were split by job.
-  Open: the editor viewport still meshes on the CPU, and `.heights` export
-  resamples tiles to one grid.
+  `.heights` export resamples tiles to one grid.
+- The editor viewport draws terrains with CDLOD (Dec 11, 2026):
+  `crates/mapper_desktop/src/terrain_draw.rs` resamples each terrain (4096 a
+  side at most, cached by its content) and spawns a `TerrainLod` in its
+  frame, with painted layers blended in `cdlod.wesl`; the evaluated mesh
+  stays as an undrawn pick child and viewport ray casts skip `LodPatch`
+  entities. Checked in the installed app on a copy of the city map: the
+  terrain, roads and grounds draw as with the old mesh, colour unchanged.
+  Clicking the terrain selects nothing in the old build or the new one.
+  Wireframe and procedural terrain surfaces still draw the mesh.
 - City plugin slope awareness (Dec 10, 2026), verified on `~/Documents/city.map`
   (all six districts refilled, audit clean). Buildings sit at the ground in
   the middle of their front, not the lowest ground, so doors meet the

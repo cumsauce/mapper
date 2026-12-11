@@ -21,7 +21,7 @@ mod layered;
 mod loader;
 #[path = "lod.rs"]
 mod lod;
-pub use cdlod::{LodHeights, TerrainLod, TerrainLodMaterial};
+pub use cdlod::{LodHeights, LodPatch, TerrainLod, TerrainLodMaterial};
 pub use layered::{LayeredMaterial, LayeredSurface};
 pub use lod::{FADE, Lod};
 

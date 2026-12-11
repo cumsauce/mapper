@@ -86,7 +86,11 @@ pub(super) fn rebuild_scene(
         ResMut<Assets<materials::TerrainMaterial>>,
         ResMut<Assets<materials::LayeredMaterial>>,
     ),
-    (mut images, mut textures): (ResMut<Assets<Image>>, Local<materials::Textures>),
+    (mut images, mut textures, mut heights): (
+        ResMut<Assets<Image>>,
+        Local<materials::Textures>,
+        Local<terrain_draw::HeightsCache>,
+    ),
 ) {
     let lighting = lighting_profile(view.shading);
     if let Some(ambient) = ambient.as_mut()
@@ -245,11 +249,57 @@ pub(super) fn rebuild_scene(
             .unwrap_or_else(|| Color::srgb(0.59, 0.60, 0.57));
         let look = materials::surface(project, &mesh, root, &mut images, &mut textures);
         let mut mesh = mesh;
+        let local_uvs = mesh.uvs.clone();
         mesh.uvs = mapper::material::uvs(project, &mesh, root.unwrap_or(Path::new(".")));
         let id = mesh.entity_id.clone();
         let wire = wire_edges(&mesh);
         let unlit = view.shading == Shading::Fullbright;
         let textured = look.is_some();
+        let plain = || StandardMaterial {
+            base_color: if texture.is_some() {
+                Color::WHITE
+            } else {
+                color
+            },
+            base_color_texture: texture.clone(),
+            perceptual_roughness: 0.85,
+            emissive: glow.map_or(LinearRgba::BLACK, LinearRgba::from),
+            alpha_mode: if color.alpha() < 1. {
+                AlphaMode::Blend
+            } else {
+                AlphaMode::Opaque
+            },
+            ..default()
+        };
+        // Terrains draw with levels of detail, unless in wireframe or with a
+        // procedural surface, which only the mesh's own UVs can carry.
+        let terrain = project
+            .entities
+            .get(&id)
+            .filter(|e| matches!(e.kind, EntityKind::Terrain { .. }))
+            .filter(|_| view.shading != Shading::Wireframe)
+            .filter(|_| !matches!(look, Some(materials::Look::Procedural(_))))
+            .and_then(|e| Some((e, heights.get(e)?)));
+        if let Some((entity, lod)) = terrain {
+            let (surface, splat) = match look {
+                Some(materials::Look::Terrain(splat)) => (StandardMaterial::default(), Some(splat)),
+                Some(materials::Look::Standard(standard)) => (*standard, None),
+                _ => (plain(), None),
+            };
+            let uv_meters = terrain_draw::uv_meters(&local_uvs, &mesh.uvs);
+            terrain_draw::spawn(
+                &mut commands,
+                &mut meshes,
+                entity,
+                lod,
+                (MapDraw(Some(id)), BakedKey(key), wire),
+                to_mesh(mesh),
+                StandardMaterial { unlit, ..surface },
+                splat,
+                uv_meters,
+            );
+            continue;
+        }
         let mut draw = commands.spawn((
             MapDraw(Some(id)),
             BakedKey(key),
@@ -290,22 +340,7 @@ pub(super) fn rebuild_scene(
             look => {
                 let standard = match look {
                     Some(materials::Look::Standard(standard)) => *standard,
-                    _ => StandardMaterial {
-                        base_color: if texture.is_some() {
-                            Color::WHITE
-                        } else {
-                            color
-                        },
-                        base_color_texture: texture,
-                        perceptual_roughness: 0.85,
-                        emissive: glow.map_or(LinearRgba::BLACK, LinearRgba::from),
-                        alpha_mode: if color.alpha() < 1. {
-                            AlphaMode::Blend
-                        } else {
-                            AlphaMode::Opaque
-                        },
-                        ..default()
-                    },
+                    _ => plain(),
                 };
                 draw.insert(MeshMaterial3d(
                     materials.add(StandardMaterial { unlit, ..standard }),

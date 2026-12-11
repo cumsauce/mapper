@@ -210,3 +210,20 @@ fn smooth_refinement_passes_through_the_old_samples() {
     let mid = [22., 22.];
     assert!((view.height(mid).unwrap() - view.level_height(0, mid).unwrap()).abs() > 0.01);
 }
+
+#[test]
+fn resampling_stops_at_the_finest_level_that_fits() {
+    let mut kind = terrain(33, 33, 4.);
+    let mut field = FieldMut::of(&mut kind).unwrap();
+    field.refine([16., 16.], [24., 24.], 0.5);
+    let view = field.view();
+    // 0.5 m is three levels down: 257 samples a side.
+    let (w, d, s, heights, _) = view.resampled();
+    assert_eq!((w, d, s), (257, 257, 0.5));
+    assert_eq!(heights.len(), 257 * 257);
+    // A 100-sample limit allows one level down (65 a side), not three.
+    let (w, d, s, _, _) = view.resampled_within(100);
+    assert_eq!((w, d, s), (65, 65, 2.));
+    let (w, _, s, _, _) = view.resampled_within(10);
+    assert_eq!((w, s), (33, 4.));
+}

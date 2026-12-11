@@ -133,9 +133,14 @@ draws an exported `.heights` file with CDLOD: a min/max quadtree picks
 vertex shader lifts and morphs vertices from an `Rg32Float` height texture
 (height, open flag), with matching depth and shadow passes. The morph
 starts at `0.5 + 0.8 / detail` of a level's reach, past the farthest a
-finer patch can lie, so levels meet without cracks. Not built: the editor
-viewport still draws the evaluated mesh, the exported `.heights` resample
-every tile to one grid, and detail displacement.
+finer patch can lie, so levels meet without cracks. The editor viewport
+draws terrains the same way: each terrain's heights are resampled to one grid
+at its finest tiles (at most 4096 samples a side, coarser if that does not
+fit) and drawn in the terrain's own frame, painted layers blended in the same
+shader. The evaluated mesh stays as an undrawn pick target, so clicks and the
+brush tool hit the exact surface; wireframe and procedural surfaces draw the
+mesh as before. Not built: tile-aware textures (the exported `.heights` and
+the viewport both resample every tile to one grid) and detail displacement.
 
 What to build first: the tiles, refine on edit, the compressed storage and
 the smooth normals. Together they make the city's banks and roads sharp at

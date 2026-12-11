@@ -169,7 +169,18 @@ impl Field<'_> {
     /// anywhere: `(width, depth, spacing, heights, open cells)`, as the base
     /// grid's fields are.
     pub fn resampled(&self) -> (u32, u32, f32, Vec<f32>, Vec<u32>) {
-        if self.tiles.is_empty() {
+        self.resampled_within(u32::MAX)
+    }
+
+    /// [`Self::resampled`] at the finest level whose grid has at most `side`
+    /// samples a side, for a texture that cannot be larger.
+    pub fn resampled_within(&self, side: u32) -> (u32, u32, f32, Vec<f32>, Vec<u32>) {
+        let fits = |level: u8| {
+            let factor = 1_u64 << level;
+            (u64::from(self.width) - 1) * factor < u64::from(side)
+                && (u64::from(self.depth) - 1) * factor < u64::from(side)
+        };
+        if self.tiles.is_empty() || !fits(1) {
             return (
                 self.width,
                 self.depth,
@@ -178,10 +189,11 @@ impl Field<'_> {
                 self.holes.to_vec(),
             );
         }
-        let level = (1..=self.deepest())
+        let finest = (1..=self.deepest())
             .rev()
             .find(|&l| self.tiles.has_level(l))
             .unwrap_or(0);
+        let level = (1..=finest).rev().find(|&l| fits(l)).unwrap_or(0);
         let factor = 1_u32 << level;
         let (w, d) = ((self.width - 1) * factor + 1, (self.depth - 1) * factor + 1);
         let s = self.spacing_of(level);

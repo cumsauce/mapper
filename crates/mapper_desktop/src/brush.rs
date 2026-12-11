@@ -170,7 +170,7 @@ pub(super) fn place_drag(
     keys: Res<ButtonInput<KeyCode>>,
     focus: Res<InputFocus>,
     editors: Query<(), With<EditableText>>,
-    mut cast: MeshRayCast,
+    (mut cast, patches): (MeshRayCast, Query<(), With<mapper_terrain::LodPatch>>),
     parents: Query<&ChildOf>,
     drawings: Query<&MapDraw>,
     ui_hover: Query<&Hovered, With<Button>>,
@@ -247,10 +247,14 @@ pub(super) fn place_drag(
     let Ok(ray) = camera.viewport_to_world(transform, cursor) else {
         return;
     };
+    // Terrain patches are flat until the GPU lifts them; their terrain's
+    // evaluated mesh is hit instead.
+    let not_patch = |entity: Entity| !patches.contains(entity);
+    let ray_settings = MeshRayCastSettings::default().with_filter(&not_patch);
     let ray_settings = if view.shading == Shading::Wireframe {
-        MeshRayCastSettings::default().with_visibility(RayCastVisibility::Any)
+        ray_settings.with_visibility(RayCastVisibility::Any)
     } else {
-        MeshRayCastSettings::default()
+        ray_settings
     };
     if view.tool == ObjectTool::Plugin {
         let hits = cast.cast_ray(ray, &ray_settings);

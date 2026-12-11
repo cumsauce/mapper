@@ -1,7 +1,8 @@
-//! Drawing a terrain from its exported heights with continuous levels of
-//! detail (see [`crate::heights`]): one shared grid mesh, an entity per
-//! patch the camera needs, and `cdlod.wesl` lifting and morphing each vertex
-//! from the height texture.
+//! Drawing a terrain from its heights with continuous levels of detail (see
+//! [`crate::heights`]): one shared grid mesh, an entity per patch the camera
+//! needs, and `cdlod.wesl` lifting and morphing each vertex from the height
+//! texture.
+use super::{Kind, SplatParams, TerrainSplat, texture as layers};
 use crate::heights::{CELLS, Heights, Pyramid, Ranges, select};
 use bevy::{
     asset::{AssetPath, RenderAssetUsages, embedded_path},
@@ -14,11 +15,12 @@ use bevy::{
 };
 use std::sync::Arc;
 
-/// A terrain drawn from Mapper's exported heights (`NAME.terrain-N.heights`)
-/// with continuous levels of detail: dense by the active camera, coarse far
-/// from it, morphing between them so nothing pops or cracks. Open cells
-/// (tunnel mouths) are not drawn. Heights are in world space: leave the
-/// entity's transform at its default.
+/// A terrain drawn from its heights (Mapper exports them as
+/// `NAME.terrain-N.heights`) with continuous levels of detail: dense by the
+/// active camera, coarse far from it, morphing between them so nothing pops
+/// or cracks. Open cells (tunnel mouths) are not drawn. Heights lie in the
+/// entity's own frame, so an exported file, whose origin is in world space,
+/// wants the entity's default transform.
 ///
 /// ```no_run
 /// # use bevy::prelude::*;
@@ -35,6 +37,9 @@ pub struct TerrainLod {
     /// How it is lit and colored; its textures repeat every `uv_meters`.
     pub surface: StandardMaterial,
     pub uv_meters: f32,
+    /// A painted terrain's layers, blended over `surface`'s lighting. Its UVs
+    /// count meters from the heights' origin.
+    pub splat: Option<TerrainSplat>,
     /// How many patch sizes the finest level reaches from the camera; each
     /// coarser level reaches twice as far. More is denser and slower; at
     /// least 2.
@@ -51,14 +56,21 @@ impl TerrainLod {
                 ..default()
             },
             uv_meters: 1.,
+            splat: None,
             detail: 4.,
         }
     }
 }
 
+/// Marks the patch entities a [`TerrainLod`] draws with: their grid mesh is
+/// flat until the shader lifts it, so ray casts should skip them.
+#[derive(Component)]
+pub struct LodPatch;
+
 pub type TerrainLodMaterial = ExtendedMaterial<StandardMaterial, LodHeights>;
 
-/// The height texture and where the camera is, read by `cdlod.wesl`.
+/// The height texture, where the camera is, and an optional splat map, read
+/// by `cdlod.wesl`.
 #[derive(Asset, AsBindGroup, Reflect, Debug, Clone)]
 pub struct LodHeights {
     #[uniform(100)]
@@ -66,10 +78,26 @@ pub struct LodHeights {
     /// Height in red; green is 1 where the cell from this sample is open.
     #[texture(101, sample_type = "float", filterable = false)]
     heights: Handle<Image>,
+    #[uniform(102)]
+    splat: SplatParams,
+    #[texture(103, dimension = "2d_array")]
+    #[sampler(104)]
+    base: Handle<Image>,
+    #[texture(105, dimension = "2d_array")]
+    normal: Handle<Image>,
+    #[texture(106, dimension = "2d_array")]
+    metal_rough: Handle<Image>,
+    #[texture(107, dimension = "2d_array")]
+    #[sampler(108)]
+    weights: Handle<Image>,
 }
 
 #[derive(ShaderType, Reflect, Debug, Clone)]
 struct LodParams {
+    /// The terrain's frame and its inverse.
+    world_from_terrain: Mat4,
+    terrain_from_world: Mat4,
+    /// The camera, in the terrain's frame.
     eye: Vec3,
     spacing: f32,
     origin: Vec2,
@@ -110,7 +138,9 @@ pub(crate) struct Drawn {
     /// A whole patch's grid, and a quarter's.
     grids: [Handle<Mesh>; 2],
     patches: Vec<Entity>,
+    /// The camera in the terrain's frame, and the frame, when last drawn.
     eye: Option<Vec3>,
+    frame: Option<Mat4>,
 }
 
 /// A grid of `cells` by `cells` from (0, 0) to (cells, cells), facing up.
@@ -127,12 +157,15 @@ fn grid(cells: u32) -> Mesh {
             indices.extend([a, a + side, a + 1, a + 1, a + side, a + side + 1]);
         }
     }
+    let count = positions.len();
     Mesh::new(
         PrimitiveTopology::TriangleList,
         RenderAssetUsages::RENDER_WORLD,
     )
-    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions.clone())
-    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0., 1., 0.]; positions.len()])
+    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0., 1., 0.]; count])
+    // The shader turns these; they make normal maps available.
+    .with_inserted_attribute(Mesh::ATTRIBUTE_TANGENT, vec![[1., 0., 0., 1.]; count])
     .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uvs)
     .with_inserted_indices(Indices::U32(indices))
 }
@@ -172,10 +205,29 @@ pub(crate) fn start(
     for (entity, lod) in &added {
         let h = &lod.heights;
         let ranges = Ranges::new(h, lod.detail);
+        // Without a splat map the shader reads none of these.
+        let splat = lod.splat.clone().unwrap_or_else(|| {
+            let mut blank = |kind| images.add(layers([1, 1, 2], &[255; 8], kind));
+            TerrainSplat {
+                params: SplatParams {
+                    grid: Vec2::ONE,
+                    spacing: 1.,
+                    count: 0,
+                    tiles: [Vec4::ONE; 9],
+                    uv_meters: Vec2::ONE,
+                },
+                base: blank(Kind::Color),
+                normal: blank(Kind::Data),
+                metal_rough: blank(Kind::Data),
+                weights: blank(Kind::Weights),
+            }
+        });
         let material = materials.add(ExtendedMaterial {
             base: lod.surface.clone(),
             extension: LodHeights {
                 params: LodParams {
+                    world_from_terrain: Mat4::IDENTITY,
+                    terrain_from_world: Mat4::IDENTITY,
                     eye: Vec3::ZERO,
                     spacing: h.spacing,
                     origin: Vec2::from(h.origin),
@@ -184,6 +236,11 @@ pub(crate) fn start(
                     uv_meters: lod.uv_meters,
                 },
                 heights: images.add(texture(h)),
+                splat: splat.params,
+                base: splat.base,
+                normal: splat.normal,
+                metal_rough: splat.metal_rough,
+                weights: splat.weights,
             },
         });
         commands.entity(entity).insert(Drawn {
@@ -193,6 +250,7 @@ pub(crate) fn start(
             grids: [meshes.add(grid(CELLS)), meshes.add(grid(CELLS / 2))],
             patches: Vec::new(),
             eye: None,
+            frame: None,
         });
     }
 }
@@ -200,31 +258,37 @@ pub(crate) fn start(
 /// Picks the patches for the active camera and places an entity on each.
 pub(crate) fn update(
     mut commands: Commands,
-    mut terrains: Query<(Entity, &TerrainLod, &mut Drawn)>,
+    mut terrains: Query<(Entity, &TerrainLod, &mut Drawn, &GlobalTransform)>,
     cameras: Query<(&Camera, &GlobalTransform), With<Camera3d>>,
     mut materials: ResMut<Assets<TerrainLodMaterial>>,
 ) {
-    let Some(eye) = cameras
+    let Some(camera) = cameras
         .iter()
         .find(|(camera, _)| camera.is_active)
         .map(|(_, at)| at.translation())
     else {
         return;
     };
-    for (entity, lod, mut drawn) in &mut terrains {
-        if drawn
+    for (entity, lod, mut drawn, at) in &mut terrains {
+        let frame = at.to_matrix();
+        let eye = frame.inverse().transform_point3(camera);
+        let moved = drawn
             .eye
-            .is_some_and(|last| last.distance(eye) < lod.heights.spacing * 0.25)
-        {
+            .is_none_or(|last| last.distance(eye) >= lod.heights.spacing * 0.25);
+        if !moved && drawn.frame == Some(frame) {
             continue;
         }
         drawn.eye = Some(eye);
+        drawn.frame = Some(frame);
         if let Some(mut material) = materials.get_mut(&drawn.material) {
-            material.extension.params.eye = eye;
+            let params = &mut material.extension.params;
+            params.eye = eye;
+            params.world_from_terrain = frame;
+            params.terrain_from_world = frame.inverse();
         }
         let patches = select(&lod.heights, &drawn.pyramid, &drawn.ranges, eye.to_array());
         while drawn.patches.len() < patches.len() {
-            let patch = commands.spawn((ChildOf(entity), NoAutoAabb)).id();
+            let patch = commands.spawn((ChildOf(entity), NoAutoAabb, LodPatch)).id();
             drawn.patches.push(patch);
         }
         for (i, &child) in drawn.patches.iter().enumerate() {
