@@ -194,6 +194,21 @@ return {
 		places.assert_even_promenade("inlet")
 	end,
 
+	a_pond_off_the_middle_of_a_block_still_gets_its_quay = function()
+		-- A large pond 4 m off the middle (as a wider road on one side shifts
+		-- the block): it was taken for water beside the block, found too little
+		-- land on that side and paved over.
+		places.block(50)
+		local ring = {}
+		for _, p in places.circle(28) do
+			ring[#ring + 1] = { p[1], p[2], p[3] + 4 }
+		end
+		places.water("pond", ring)
+		places.fill("waterfront")
+		local walls = quays()
+		assert(#walls >= 8, `{#walls} quay pieces round an off-centre pond`)
+	end,
+
 	a_pond_inside_a_block_is_left_open_with_a_quay_round_it = function()
 		places.block(50)
 		places.water("pond", places.circle(10))

@@ -87,9 +87,16 @@ function M.side(ring, waters, level)
 	end
 	local centre = plan.middle(ring)
 	local mean = plan.middle(found)
-	if v.length(v.sub(mean, centre)) < 1 then
-		-- Water all round the middle: a pond in the block, or the block an
-		-- island.
+	local within = true
+	for _, p in found do
+		if not geo.inside(p, ring) then
+			within = false
+			break
+		end
+	end
+	if within or v.length(v.sub(mean, centre)) < 1 then
+		-- Water wholly inside the block, wherever it sits (a pond), or all
+		-- round the middle (the block an island).
 		return { dir = { 0, 1 }, line = 0, inside = true }
 	end
 	local dir = v.unit(v.sub(mean, centre))
