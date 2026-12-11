@@ -1,0 +1,106 @@
+-- The `race_course` op: a start grid, evenly spaced checkpoints and the course
+-- record along one or more roads, as ordinary entities in a group.
+--   {"op": "race_course", "id": "gp", "road": "track-1", "checkpoints": 6, "laps": 3}
+local ax = require("@city/road/axis")
+
+local function fail(text)
+	error(text, 0)
+end
+
+-- The roads named, in order: {road, from, to} with the course distance each covers.
+local function resolve(ids)
+	local net = require("@city/road/network").new(require("@city/ops/mapctx")())
+	local found = {}
+	for _, road in net.roads do
+		found[road.id] = road
+	end
+	local out, at = {}, 0
+	for _, id in ids do
+		-- The `road` op's entity carries a `-1` suffix: take either spelling.
+		local road = found[id] or found[`{id}-1`] or fail(`\`{id}\` is not a road between two intersections`)
+		out[#out + 1] = { road = road, from = at, to = at + road.axis.length }
+		at += road.axis.length
+	end
+	return out, at
+end
+
+-- The station `s` meters along the course.
+local function station(legs, s)
+	for i, leg in legs do
+		if s <= leg.to or i == #legs then
+			return ax.sample(leg.road.axis, math.clamp(s - leg.from, 0, leg.road.axis.length))
+		end
+	end
+	return nil
+end
+
+local function placed(st)
+	return {
+		translation = { st.p[1], st.y + st.lift, st.p[2] },
+		rotation = { 0, math.atan2(st.d[1], st.d[2]), 0 },
+		scale = { 1, 1, 1 },
+	}
+end
+
+return function(args)
+	local id = args.id or fail("give id")
+	local ids = if type(args.road) == "table" then args.road else { args.road or fail("give road") }
+	if #ids == 0 then
+		fail("give road")
+	end
+	if map.has(id) or #map.find({ group = id }) > 0 then
+		fail(`\`{id}\` is already in use`)
+	end
+	local count = args.checkpoints or 6
+	local laps = args.laps or 3
+	local cars = args.grid or 8
+	if count < 1 then
+		fail("a course needs at least one checkpoint")
+	end
+	local legs, length = resolve(ids)
+	local roads = {}
+	for _, leg in legs do
+		roads[#roads + 1] = leg.road.id
+	end
+
+	local parts = {}
+	if cars > 0 then
+		local columns, spacing, stagger = 2, 8, 2
+		local rows = math.ceil(cars / columns)
+		local front = (rows - 1) * spacing + stagger + 6
+		if front + 12 > length / count then
+			fail("the road is too short for the grid before the first checkpoint")
+		end
+		local st = station(legs, front)
+		parts[#parts + 1] = {
+			id = `{id}-grid`,
+			name = `{id} grid`,
+			group = id,
+			transform = placed(st),
+			kind = { type = "start_grid", slots = cars, columns = columns, spacing = spacing, stagger = stagger, tilt = math.clamp(st.tilt, -0.5, 0.5) },
+		}
+	end
+	local names = {}
+	for i = 1, count do
+		local st = station(legs, length * i / count)
+		local gate = `{id}-cp-{i}`
+		names[i] = gate
+		parts[#parts + 1] = {
+			id = gate,
+			name = `{id} checkpoint {i}`,
+			group = id,
+			transform = placed(st),
+			kind = { type = "checkpoint", index = i, width = args.width or 12, lap = i == count, tilt = math.clamp(st.tilt, -0.5, 0.5) },
+		}
+	end
+	parts[#parts + 1] = {
+		id = `{id}-course`,
+		name = `{id} course`,
+		group = id,
+		transform = { translation = { 0, 0, 0 }, rotation = { 0, 0, 0 }, scale = { 1, 1, 1 } },
+		kind = { type = "race_course", laps = laps, checkpoints = names, roads = roads },
+	}
+	for _, part in parts do
+		map.put(part)
+	end
+end

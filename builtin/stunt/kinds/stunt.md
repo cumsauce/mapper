@@ -1,1 +1,1 @@
-A jump (kicker), loop, corkscrew or half_pipe, solid in a game. It starts at the entity's origin heading +Z; turn and move the entity to meet a road.
+A jump (kicker), loop, corkscrew or half_pipe, solid in a game. It starts at the entity's origin heading +Z; `stunt_place` and `stunt_chain` put pieces on a road's end, start or any point along it, turned and banked to match.

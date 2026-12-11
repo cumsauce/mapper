@@ -821,3 +821,9 @@ resuming. Record the next verified outcome and any specific blockers here.
 - Measured (Dec 11, release, headless): 800 m terrain 375 KB; plus a 5x5
   hilly `city_grid` 1.53 MB; each `terrain_sculpt` then adds about 14 KB
   (100 sculpts: 3.10 MB); `save_map {compact: true}` gives 1.42 MB.
+
+## Racing and placing stunt pieces
+
+- `stunt` now depends on `city`. `stunt_place` and `stunt_chain` align a piece to a road's heading, grade, banking and width; `start_grid`, `checkpoint` and `race_course` kinds and the `race_course` op lay out a course and publish one `race` data list (docs/stunt.md, docs/race.md).
+- Checked: stunt tests (18), workspace, Luau check, installed-app run of a race road with a placed kicker, a chain and a six-gate course (audit clean apart from a half pipe deliberately placed over the finish gate).
+- Open: a piece placed mid-road lies on the surface and z-fights; chains are straight, not following curves; a point-to-point course has no separate start line; nothing here has been looked at in a render.

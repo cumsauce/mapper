@@ -452,9 +452,15 @@ fn a_deleted_hook_tidies_after_a_delete() {
 #[test]
 fn a_project_can_turn_a_preinstalled_plugin_off_and_on() {
     let (library, folder) = (Temp::new(), Temp::new());
-    let shipped = registry::preinstalled()
-        .first()
-        .expect("a preinstalled plugin");
+    // One nothing else depends on, or it could not be turned off.
+    let all = registry::preinstalled();
+    let shipped = all
+        .iter()
+        .find(|p| {
+            !all.iter()
+                .any(|q| q.manifest.depends.iter().any(|d| d == p.id()))
+        })
+        .expect("a preinstalled plugin nothing depends on");
     let id = shipped.id().to_owned();
     let uses = |folder: &Path| {
         registry::for_project(Some(&library.0), Some(folder))

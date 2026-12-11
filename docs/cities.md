@@ -844,6 +844,9 @@ Put a `stunt` entity with `piece.shape` of `kicker` (`width`,
 `length`, `radius`, `turns`) or `half_pipe` (`length`, `radius`, `flat`). Each
 starts at the entity's origin heading +Z; move and turn it to meet a road. They
 get collision. Whether a car makes the loop depends on the game's physics.
+Races (a start grid, checkpoints and the `race_course` op) are in [Racing](race.md).
+`stunt_place` and `stunt_chain` put them on a road's end, start or any point
+along it, turned and banked to match; see [stunt pieces on roads](stunt.md).
 
 ## Game data
 

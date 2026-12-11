@@ -2,9 +2,10 @@
   "id": "stunt",
   "name": "Stunts",
   "version": "0.1.0",
-  "about": "Stunt pieces for driving games: kickers, ramps, loops, corkscrews and half pipes, and the `race` road preset (roads.json): a wide banked track with kerb stripes.",
+  "about": "Stunts and racing for driving games: kickers, ramps, loops, corkscrews and half pipes; the `race` road preset (roads.json), a wide banked track with kerb stripes; and race kinds (start_grid, checkpoint, race_course) with the race_course op, which publish `race` game data.",
   "depends": [
-    "std"
+    "std",
+    "city"
   ],
   "generators": [
     {
@@ -12,6 +13,15 @@
       "per_entity": true,
       "kinds": [
         "stunt"
+      ]
+    },
+    {
+      "script": "race.luau",
+      "per_entity": true,
+      "kinds": [
+        "start_grid",
+        "checkpoint",
+        "race_course"
       ]
     }
   ]

@@ -1,0 +1,23 @@
+{
+  "params_schema": {
+    "type": "object",
+    "properties": {
+      "id": { "type": "string", "description": "Base ID: the pieces are `<id>-1` to `<id>-n`; none may be in use." },
+      "road": { "type": "string", "description": "A road entity ID, e.g. `track-1`." },
+      "at": {
+        "type": ["string", "number"],
+        "description": "`end` (default), `start` or meters along the road, as for `stunt_place`.",
+        "default": "end"
+      },
+      "pieces": {
+        "type": "array",
+        "items": { "type": "object" },
+        "minItems": 1,
+        "description": "The `piece` of each stunt entity, in order along the heading; defaults as for `stunt_place`."
+      },
+      "gap": { "type": "number", "default": 0, "description": "Meters of air between a kicker and the piece after it; over 0 whenever a kicker is not last." },
+      "start_gap": { "type": "number", "default": 0, "description": "Meters from the road point to the first piece." }
+    },
+    "required": ["id", "road", "pieces"]
+  }
+}
