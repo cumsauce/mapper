@@ -27,6 +27,8 @@ export type GridSpec = { width: number, depth: number, cell: number, edge: numbe
 export type Rail = { s: number, foot: Vec3, top: Vec3, back: Vec3 }
 --- A prefab group or a piece placed in the map; give one of `prefab` and `piece` (a piece has no pivot: its origin is placed).
 export type Placement = { id: string, prefab: string?, piece: string?, pivot: Vec3?, transform: Transform?, hidden: boolean?, group: string? }
+--- A terrain's cells: the plan point of its first sample and one cell's size. Each cell is drawn as two triangles split from its +x corner to its +z corner.
+export type TerrainGrid = { origin: Vec2, cell: Vec2 }
 export type BrushOperation = "add" | "subtract"
 export type BrushShape = {
 	type: "box",
@@ -271,6 +273,8 @@ declare require: (name: string) -> any
 declare terrain: {
 	--- The terrain height under a plan point, or nil.
 	ground: (x: number, z: number) -> number?,
+	--- The cells of the terrain under a plan point (the one `terrain.ground` reads), or nil.
+	grid: (x: number, z: number) -> TerrainGrid?,
 }
 export type Ctx = {
 	--- Entities of a kind (or all). For the generator's own kinds, one entity at a time when it builds per entity.

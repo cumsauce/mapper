@@ -36,6 +36,37 @@ function M.worst_poke()
 	return worst
 end
 
+-- The most the terrain stands over a drawn ground, checked at every drawn
+-- triangle's corners, edge middles and middle (the outline alone misses a
+-- ground cutting under a bend inside it).
+function M.worst_drawn_poke()
+	local grounds = {}
+	for _, e in map.list("ground") do
+		grounds[e.id] = true
+	end
+	local worst = -1e9
+	for _, e in generated.entities("mesh_patch") do
+		local owner = string.match(e.id, "^([^#]+)#")
+		if not (owner and grounds[owner]) then
+			continue
+		end
+		local vs, ix = e.kind.vertices, e.kind.indices
+		for i = 1, #ix, 3 do
+			local a, b, c = vs[ix[i] + 1], vs[ix[i + 1] + 1], vs[ix[i + 2] + 1]
+			for _, wts in { { 1, 0, 0 }, { 0.5, 0.5, 0 }, { 1 / 3, 1 / 3, 1 / 3 }, { 0, 0.5, 0.5 }, { 0.5, 0, 0.5 } } do
+				local x = a[1] * wts[1] + b[1] * wts[2] + c[1] * wts[3]
+				local y = a[2] * wts[1] + b[2] * wts[2] + c[2] * wts[3]
+				local z = a[3] * wts[1] + b[3] * wts[2] + c[3] * wts[3]
+				local g = terrain.ground(x, z)
+				if g then
+					worst = math.max(worst, g - y)
+				end
+			end
+		end
+	end
+	return worst
+end
+
 -- Shared with the other test helpers.
 M.shape = common.shape
 M.show = common.show

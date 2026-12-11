@@ -114,6 +114,7 @@ Definitions for editors: [`types/script.d.luau`](../../types/script.d.luau).
 | Name | Type | |
 | --- | --- | --- |
 | `terrain.ground` | `(x: number, z: number) -> number?` | The terrain height under a plan point, or nil. |
+| `terrain.grid` | `(x: number, z: number) -> TerrainGrid?` | The cells of the terrain under a plan point (the one `terrain.ground` reads), or nil. |
 | `terrain.height` | `(terrain: string, x: number, z: number) -> number?` | One terrain's height under a plan point, or nil off it. |
 | `terrain.route` | `(terrain: string, from: Vec2, to: Vec2, max_grade: number, water: number?, favored: {Vec2}?) -> {Vec3}` | A gentle way over a terrain; ground near `favored` points is cheaper. |
 | `terrain.level` | `(terrain: string, spec: Level) -> ()` | Level a terrain under capsules, tunnelling under deep corridors. |
@@ -145,6 +146,7 @@ Definitions for editors: [`types/script.d.luau`](../../types/script.d.luau).
 | `GridSpec` | `{ width: number, depth: number, cell: number, edge: number, clear: number, margin: number, segments: {{Vec2}}?, boxes: {{number}}?, starts: {Vec2}?, targets: {Vec2}?, bounds: boolean? }` | A plan of `width` by `depth` meters in cells; walls as `segments`, blocks as `boxes` `[x0, z0, x1, z1]`. |
 | `Capsule` | `{ a: Vec3, b: Vec3, half: number }` | A piece of levelled ground: end points and half width. |
 | `Level` | `{ margin: number, pieces: {Capsule}, corridors: {{Capsule}}?, clear: number?, tunnel: number?, bore: number? }` | How to level: ease back over `margin` m; corridors tunnel where deeper than `tunnel` m, with `bore` m of headroom. |
+| `TerrainGrid` | `{ origin: Vec2, cell: Vec2 }` | A terrain's cells: the plan point of its first sample and one cell's size. Each cell is drawn as two triangles split from its +x corner to its +z corner. |
 | `Filter` | `{ ids: {string}?, kind: string?, group: string?, name: string?, area: { min: Vec2, max: Vec2 }? }` | Which entities to list; every field given must match. |
 | `SpaceSpec` | `{ ids: {string}?, without: {string}?, scope: ("visual" \| "collision" \| "all")? }` | What a snapshot holds: only `ids`, or everything but `without`; visual surfaces (the default), colliders or both. |
 | `Bounds` | `{ min: Vec3, max: Vec3 }` | An axis-aligned box in world meters. |
@@ -227,6 +229,7 @@ Definitions for editors: [`types/generator.d.luau`](../../types/generator.d.luau
 | Name | Type | |
 | --- | --- | --- |
 | `terrain.ground` | `(x: number, z: number) -> number?` | The terrain height under a plan point, or nil. |
+| `terrain.grid` | `(x: number, z: number) -> TerrainGrid?` | The cells of the terrain under a plan point (the one `terrain.ground` reads), or nil. |
 
 ### `Ctx`
 
@@ -297,6 +300,7 @@ Definitions for editors: [`types/generator.d.luau`](../../types/generator.d.luau
 | `GridSpec` | `{ width: number, depth: number, cell: number, edge: number, clear: number, margin: number, segments: {{Vec2}}?, boxes: {{number}}?, starts: {Vec2}?, targets: {Vec2}?, bounds: boolean? }` | A plan of `width` by `depth` meters in cells; walls as `segments`, blocks as `boxes` `[x0, z0, x1, z1]`. |
 | `Rail` | `{ s: number, foot: Vec3, top: Vec3, back: Vec3 }` | A cross-section of a stone course at distance `s`. |
 | `Placement` | `{ id: string, prefab: string?, piece: string?, pivot: Vec3?, transform: Transform?, hidden: boolean?, group: string? }` | A prefab group or a piece placed in the map; give one of `prefab` and `piece` (a piece has no pivot: its origin is placed). |
+| `TerrainGrid` | `{ origin: Vec2, cell: Vec2 }` | A terrain's cells: the plan point of its first sample and one cell's size. Each cell is drawn as two triangles split from its +x corner to its +z corner. |
 | `Entity` | from the JSON schema |  See `describe_op`. |
 | `NewEntity` | from the JSON schema | An entity to write: `name`, `revision` and transform fields may be left out. See `describe_op`. |
 | `Transform` | from the JSON schema |  See `describe_op`. |

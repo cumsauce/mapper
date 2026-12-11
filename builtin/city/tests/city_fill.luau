@@ -173,4 +173,12 @@ return {
 		assert(floating < 0.02, `a plinth floats {floating} m`)
 		t.no_warnings("steep midtown")
 	end,
+	a_draped_park_never_dips_under_a_bumpy_terrain = function()
+		-- Noisy hills with the roads levelled through them: sharp bends at
+		-- the levelling's edges that a coarser cut would chord under.
+		t.hill_block()
+		map.shape({ op = "city_fill", id = "p", near = { 0, 0 }, district = "park", seed = 2 })
+		local worst = t.worst_drawn_poke()
+		assert(worst < 0, `the terrain stands {worst} m over a drawn ground`)
+	end,
 }

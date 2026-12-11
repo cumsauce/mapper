@@ -180,7 +180,18 @@ local function build(ctx, e)
 		end
 		-- A spanned surface is smooth: a large ground is cut coarser.
 		local cell = if draped then CELL else math.max(CELL, math.sqrt(math.abs(geo.area(ring))) / 24)
-		for _, t in ipairs(drape.pieces(ring, cell, holes)) do
+		-- Draped, it is cut along the terrain's own cells so it never cuts
+		-- under a bend in it.
+		local grid = nil
+		if draped then
+			for _, p in ipairs(ring) do
+				grid = terrain.grid(p[1], p[2])
+				if grid then
+					break
+				end
+			end
+		end
+		for _, t in ipairs(drape.pieces(ring, cell, holes, grid)) do
 			local a, b, c = at(t[1]), at(t[2]), at(t[3])
 			local uv = { localp(t[1]), localp(t[2]), localp(t[3]) }
 			d:textured(material, { a, b, c, c }, { uv[1], uv[2], uv[3], uv[3] }, { 0, 1, 0 })

@@ -126,6 +126,7 @@ pub fn script() -> Sandbox {
     shapes.extend_from_slice(crate::geom::curve::SHAPES);
     shapes.extend_from_slice(crate::geom::grid::SHAPES);
     shapes.extend_from_slice(crate::geom::terrain::SHAPES);
+    shapes.extend_from_slice(crate::geom::terrain::GRID);
     shapes.extend_from_slice(crate::script::SHAPES);
     Sandbox {
         id: "script",
@@ -165,6 +166,7 @@ pub fn generator() -> Sandbox {
     shapes.extend_from_slice(crate::geom::grid::SHAPES);
     shapes.extend_from_slice(crate::geom::stone::SHAPES);
     shapes.extend_from_slice(crate::generate::api::SHAPES);
+    shapes.extend_from_slice(crate::geom::terrain::GRID);
     Sandbox {
         id: "generator",
         title: "Generators",

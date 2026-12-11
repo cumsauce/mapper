@@ -1205,7 +1205,7 @@
               "drape": {
                 "type": "boolean",
                 "default": false,
-                "description": "Follow the terrain inside the outline instead of spanning it from its edges. city_fill sets it unless told `drape: false`."
+                "description": "Follow the terrain inside the outline instead of spanning it from its edges, cut along the terrain's own cells so it never dips under a bend in it. city_fill sets it unless told `drape: false`."
               },
               "lift": {
                 "type": "number",

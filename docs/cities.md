@@ -445,8 +445,12 @@ the garage gets one level.
   sunk under those flat outlines as before (never under a ground's `holes`:
   a pond's terrain stays as it was), so a draped lot follows hollows
   and downhill ground and is cut flat where the hill stands above the
-  street; with `level: false` it follows the whole slope. Each building
-  stands on the lowest point of the draped block under its footprint.
+  street; with `level: false` it follows the whole slope. A draped ground
+  is cut along the terrain's own cells and the diagonals they are drawn
+  with (`terrain.grid`), so it lies its `lift` over the terrain everywhere
+  and never chords under a bend. Each building stands at the draped block's
+  height in the middle of its front, on a plinth down to the lowest point
+  under its footprint.
   `drape: false` spans lots from those outline heights instead. A suburb with streets does not
   sink the terrain: its grounds follow the levelled terrain.
 - Remove a district with the core op `{"op":"delete","group":"old-town"}`:

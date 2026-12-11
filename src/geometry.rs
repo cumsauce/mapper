@@ -397,9 +397,36 @@ pub fn terrain_height(e: &crate::Entity, p: [f32; 2]) -> Option<f32> {
     let (i, k) = ((x as usize).min(w - 2), (z as usize).min(d - 2));
     let (fx, fz) = (x - i as f32, z - k as f32);
     let h = |i: usize, k: usize| heights.get(k * w + i).copied().unwrap_or(0.);
-    let near = h(i, k) + (h(i + 1, k) - h(i, k)) * fx;
-    let far = h(i, k + 1) + (h(i + 1, k + 1) - h(i, k + 1)) * fx;
-    Some(t.translation[1] + (near + (far - near) * fz) * t.scale[1])
+    // On the triangle the cell is drawn as (split from (i + 1, k) to
+    // (i, k + 1)), so heights read here lie on the drawn surface.
+    let y = if fx + fz <= 1. {
+        h(i, k) + (h(i + 1, k) - h(i, k)) * fx + (h(i, k + 1) - h(i, k)) * fz
+    } else {
+        let far = h(i + 1, k + 1);
+        far + (h(i, k + 1) - far) * (1. - fx) + (h(i + 1, k) - far) * (1. - fz)
+    };
+    Some(t.translation[1] + y * t.scale[1])
+}
+
+/// The cells of the terrain that is highest under a point: the world plan
+/// point of its first sample and the plan size of one cell. Each cell is
+/// drawn as two triangles split from its +x corner to its +z corner.
+pub fn ground_grid(project: &Project, p: [f32; 2]) -> Option<([f32; 2], [f32; 2])> {
+    project
+        .entities
+        .values()
+        .filter_map(|e| terrain_height(e, p).map(|y| (y, e)))
+        .max_by(|a, b| a.0.total_cmp(&b.0))
+        .and_then(|(_, e)| match &e.kind {
+            EntityKind::Terrain { spacing, .. } => {
+                let t = &e.transform;
+                Some((
+                    [t.translation[0], t.translation[2]],
+                    [spacing * t.scale[0], spacing * t.scale[2]],
+                ))
+            }
+            _ => None,
+        })
 }
 
 /// The local point that [`transformed`] moves to `p`.

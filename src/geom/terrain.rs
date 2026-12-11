@@ -629,6 +629,11 @@ pub(crate) const LUAU: &[crate::api::Luau] = &[
         "The terrain height under a plan point, or nil.",
     ),
     crate::api::luau(
+        "terrain.grid",
+        "(x: number, z: number) -> TerrainGrid?",
+        "The cells of the terrain under a plan point (the one `terrain.ground` reads), or nil.",
+    ),
+    crate::api::luau(
         "terrain.height",
         "(terrain: string, x: number, z: number) -> number?",
         "One terrain's height under a plan point, or nil off it.",
@@ -655,6 +660,13 @@ pub(crate) const LUAU: &[crate::api::Luau] = &[
     ),
 ];
 
+/// What `terrain.grid` gives, for scripts and generators alike.
+pub(crate) const GRID: &[crate::api::Shape] = &[crate::api::shape(
+    "TerrainGrid",
+    "{ origin: Vec2, cell: Vec2 }",
+    "A terrain's cells: the plan point of its first sample and one cell's size. Each cell is drawn as two triangles split from its +x corner to its +z corner.",
+)];
+
 /// Shapes the `terrain` natives take.
 pub(crate) const SHAPES: &[crate::api::Shape] = &[
     crate::api::shape(
@@ -679,6 +691,20 @@ pub(crate) fn install<'scope, 'env, 'p>(
         "ground",
         scope.create_function(|_, (x, z): (f32, f32)| {
             Ok(crate::geometry::ground(state.borrow().0, [x, z]))
+        })?,
+    )?;
+    terrain.set(
+        "grid",
+        scope.create_function(|lua, (x, z): (f32, f32)| {
+            match crate::geometry::ground_grid(state.borrow().0, [x, z]) {
+                Some((origin, cell)) => {
+                    let t = lua.create_table()?;
+                    t.set("origin", origin)?;
+                    t.set("cell", cell)?;
+                    Ok(Some(t))
+                }
+                None => Ok(None),
+            }
         })?,
     )?;
     terrain.set(

@@ -203,6 +203,11 @@ pub(crate) const LUAU: &[crate::api::Luau] = &[
         "The terrain height under a plan point, or nil.",
     ),
     crate::api::luau(
+        "terrain.grid",
+        "(x: number, z: number) -> TerrainGrid?",
+        "The cells of the terrain under a plan point (the one `terrain.ground` reads), or nil.",
+    ),
+    crate::api::luau(
         "require",
         "(name: string) -> any",
         "A module from the plugin's `lib` folder, loaded once.",
@@ -392,6 +397,20 @@ pub(super) fn install<'scope, 'env>(
         scope.create_function(move |_, (x, z): (f32, f32)| {
             Ok(crate::geometry::ground(project, [x, z]))
         })?,
+    )?;
+    terrain.set(
+        "grid",
+        scope.create_function(
+            move |lua, (x, z): (f32, f32)| match crate::geometry::ground_grid(project, [x, z]) {
+                Some((origin, cell)) => {
+                    let t = lua.create_table()?;
+                    t.set("origin", origin)?;
+                    t.set("cell", cell)?;
+                    Ok(Some(t))
+                }
+                None => Ok(None),
+            },
+        )?,
     )?;
     globals.set("terrain", terrain)?;
 

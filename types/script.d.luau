@@ -27,6 +27,8 @@ export type GridSpec = { width: number, depth: number, cell: number, edge: numbe
 export type Capsule = { a: Vec3, b: Vec3, half: number }
 --- How to level: ease back over `margin` m; corridors tunnel where deeper than `tunnel` m, with `bore` m of headroom.
 export type Level = { margin: number, pieces: {Capsule}, corridors: {{Capsule}}?, clear: number?, tunnel: number?, bore: number? }
+--- A terrain's cells: the plan point of its first sample and one cell's size. Each cell is drawn as two triangles split from its +x corner to its +z corner.
+export type TerrainGrid = { origin: Vec2, cell: Vec2 }
 --- Which entities to list; every field given must match.
 export type Filter = { ids: {string}?, kind: string?, group: string?, name: string?, area: { min: Vec2, max: Vec2 }? }
 --- What a snapshot holds: only `ids`, or everything but `without`; visual surfaces (the default), colliders or both.
@@ -570,6 +572,8 @@ declare grid: {
 declare terrain: {
 	--- The terrain height under a plan point, or nil.
 	ground: (x: number, z: number) -> number?,
+	--- The cells of the terrain under a plan point (the one `terrain.ground` reads), or nil.
+	grid: (x: number, z: number) -> TerrainGrid?,
 	--- One terrain's height under a plan point, or nil off it.
 	height: (terrain: string, x: number, z: number) -> number?,
 	--- A gentle way over a terrain; ground near `favored` points is cheaper.

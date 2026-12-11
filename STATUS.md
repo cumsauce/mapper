@@ -20,8 +20,17 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
   `grade` (ground over the floor at each corner) and the shell leaves out
   windows and service doors the ground covers, near and far
   (`buildings/a_wall_the_ground_rises_against_is_blind_under_it`; old shell:
-  24 buried glass corners). Open: built-in lot cars are boxes and do not
-  pitch; benches and bus stops stand level.
+  24 buried glass corners). Terrain no longer shows through draped grounds
+  on bumpy slopes (the park on the city map had pale blotches): core
+  `terrain.ground` now reads the triangles the terrain is drawn as (it was
+  bilinear), new `terrain.grid` gives a terrain's cells, and draped grounds
+  are cut along those cells and their diagonals (`drape.pieces`), so they
+  lie their lift over the terrain everywhere
+  (`city_fill/a_draped_park_never_dips_under_a_bumpy_terrain`, new helper
+  `worst_drawn_poke` checks drawn triangles, not just outlines; old code:
+  terrain 0.43 m over the grass). Open: built-in lot cars are boxes and do
+  not pitch; benches and bus stops stand level. `tests/format.rs` currently
+  flags `../modeler/tests/dent_probe.rs`, outside this repo.
 - Hilly city fixes (Dec 10, 2026), verified on `~/Documents/city.map` in the
   installed app (audit clean, `view_map` renders of the plaza and a
   boulevard corner):

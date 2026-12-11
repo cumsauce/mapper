@@ -88,15 +88,15 @@ function M.height(ring, heights, lift, ease, p, flat)
 	return h
 end
 
--- A convex polygon cut by the line x[axis] = value, keeping the side above
--- it (or below).
-local function clip(poly, axis, value, above)
+-- A convex polygon cut by the line f(p) = value, keeping the side where f
+-- is above it (or below). `f` is linear.
+local function cut(poly, f, value, above)
 	local out = {}
 	local n = #poly
 	for i = 1, n do
 		local a, b = poly[i], poly[i % n + 1]
-		local da = if above then a[axis] - value else value - a[axis]
-		local db = if above then b[axis] - value else value - b[axis]
+		local da = if above then f(a) - value else value - f(a)
+		local db = if above then f(b) - value else value - f(b)
 		if da >= 0 then
 			out[#out + 1] = a
 		end
@@ -111,16 +111,44 @@ end
 -- Most cells one ring is cut into; a larger ring gets coarser cells.
 local MOST = 6000
 
-function M.pieces(ring, cell, holes)
+-- `grid` (from terrain.grid), if given, cuts along the terrain's own cells
+-- and the diagonals they are drawn with instead, so a draped surface's
+-- pieces each lie over one terrain triangle and follow it exactly.
+function M.pieces(ring, cell, holes, grid)
 	local lo, hi = { math.huge, math.huge }, { -math.huge, -math.huge }
 	for _, p in ring do
 		lo = { math.min(lo[1], p[1]), math.min(lo[2], p[2]) }
 		hi = { math.max(hi[1], p[1]), math.max(hi[2], p[2]) }
 	end
-	while ((hi[1] - lo[1]) / cell + 1) * ((hi[2] - lo[2]) / cell + 1) > MOST do
-		cell *= 1.5
+	local origin, size = { 0, 0 }, { cell, cell }
+	if grid and ((hi[1] - lo[1]) / grid.cell[1] + 1) * ((hi[2] - lo[2]) / grid.cell[2] + 1) <= MOST * 4 then
+		origin, size = grid.origin, grid.cell
+	else
+		grid = nil
+		while ((hi[1] - lo[1]) / cell + 1) * ((hi[2] - lo[2]) / cell + 1) > MOST do
+			cell *= 1.5
+		end
+		size = { cell, cell }
+	end
+	local function u(p)
+		return (p[1] - origin[1]) / size[1]
+	end
+	local function w(p)
+		return (p[2] - origin[2]) / size[2]
+	end
+	local function diagonal(p)
+		return u(p) + w(p)
 	end
 	local out = {}
+	local function emit(poly)
+		for k = 2, #poly - 1 do
+			local a, b, c = poly[1], poly[k], poly[k + 1]
+			local area = (b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1])
+			if math.abs(area) > 1e-6 then
+				out[#out + 1] = { a, b, c }
+			end
+		end
+	end
 	local corners, triangles = ring, nil
 	if holes and #holes > 0 then
 		corners = table.clone(ring)
@@ -135,20 +163,22 @@ function M.pieces(ring, cell, holes)
 	end
 	for _, t in triangles do
 		local tri = { corners[t[1]], corners[t[2]], corners[t[3]] }
-		local x0 = math.min(tri[1][1], tri[2][1], tri[3][1])
-		local x1 = math.max(tri[1][1], tri[2][1], tri[3][1])
-		local z0 = math.min(tri[1][2], tri[2][2], tri[3][2])
-		local z1 = math.max(tri[1][2], tri[2][2], tri[3][2])
-		for i = math.floor(x0 / cell), math.floor(x1 / cell) do
-			local column = clip(clip(tri, 1, i * cell, true), 1, (i + 1) * cell, false)
+		local u0 = math.min(u(tri[1]), u(tri[2]), u(tri[3]))
+		local u1 = math.max(u(tri[1]), u(tri[2]), u(tri[3]))
+		local w0 = math.min(w(tri[1]), w(tri[2]), w(tri[3]))
+		local w1 = math.max(w(tri[1]), w(tri[2]), w(tri[3]))
+		for i = math.floor(u0), math.floor(u1) do
+			local column = cut(cut(tri, u, i, true), u, i + 1, false)
 			if #column >= 3 then
-				for j = math.floor(z0 / cell), math.floor(z1 / cell) do
-					local poly = clip(clip(column, 2, j * cell, true), 2, (j + 1) * cell, false)
-					for k = 2, #poly - 1 do
-						local a, b, c = poly[1], poly[k], poly[k + 1]
-						local area = (b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1])
-						if math.abs(area) > 1e-6 then
-							out[#out + 1] = { a, b, c }
+				for j = math.floor(w0), math.floor(w1) do
+					local poly = cut(cut(column, w, j, true), w, j + 1, false)
+					if #poly >= 3 then
+						if grid then
+							-- The two triangles the terrain draws this cell as.
+							emit(cut(poly, diagonal, i + j + 1, false))
+							emit(cut(poly, diagonal, i + j + 1, true))
+						else
+							emit(poly)
 						end
 					end
 				end
