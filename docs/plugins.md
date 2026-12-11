@@ -69,6 +69,7 @@ generated from the source. In short:
 | `name`, `version`, `about` | Shown to people and agents. |
 | `icon` | Optional PNG or SVG file in the plugin folder (up to 256 KB), shown in Settings → Plugins in the list and the detail header. A missing or unreadable file shows a generic glyph. SVG text is not drawn. |
 | `api` | The registration format, `1`. Leave it out for the current one. |
+| `kind_data` | Data files at the top of the plugin (`keep_clear.json`) whose keys are entity kinds other plugins define. A key no plugin in use defines is reported in `list_plugins` problems. |
 | `tools[]` | The plugin's actions: `id`, `name`, `about`, either `script` (a `.luau` file) with `params`, or `op` (an op: the plugin's own, or `<plugin>/<op>` of another, whose settings the tool then writes in `params`; see [Writing a tool](#writing-a-tool)) with optional `defaults`, then `place` and `icon`: an editor icon's name (`house`, `route`, `block`, `pin`, …) or a PNG or SVG file in the plugin, shown on the tool's button. `entity` is not a tool id. |
 | `ui` | Optional `.luau` file that places the tools in the editor; see [ui scripts](#ui-scripts). It replaces `contributes` and `place`. |
 | `contributes` | Where the editor offers the tools, as data; see below. |
