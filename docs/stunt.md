@@ -39,7 +39,7 @@ faces and the road's do not z-fight (the audit flags faces within 2 mm). At
 `end` and `start` it only continues the road, with no lift.
 
 What the caller leaves out of `piece` comes from the road: `width` is the
-drivable width (curb to curb; a half pipe's `flat`), `material` the road's
+drivable width (curb to curb; a half pipe's `flat` is that less its two walls, `radius` each, at least 1 m, so the whole piece is as wide as the road), `material` the road's
 asphalt colour (`profile.asphalt`) so the surface carries on, and `trim` its
 curb colour (`profile.curb`). Anything given wins.
 

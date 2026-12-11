@@ -74,7 +74,7 @@ return {
 		assert(e.kind.piece.width == 4 and e.kind.piece.material == "#112233", "the caller's fields were replaced")
 	end,
 
-	a_half_pipe_takes_the_road_width_as_its_flat = function()
+	a_half_pipe_fits_the_roads_width = function()
 		straight()
 		map.shape({
 			op = "stunt_place",
@@ -82,7 +82,8 @@ return {
 			road = "track-1",
 			piece = { shape = "half_pipe", length = 20, radius = 4 },
 		})
-		assert(map.get("h").kind.piece.flat == 10, "flat is not the road's width")
+		local flat = map.get("h").kind.piece.flat
+		assert(flat == 2, `flat {flat}: flat + two 4 m walls should be the road's 10 m`)
 		assert(#generated.meshes({ entity = "h" }) > 0, "nothing drawn")
 	end,
 

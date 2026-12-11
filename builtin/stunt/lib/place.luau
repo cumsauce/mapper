@@ -130,7 +130,8 @@ function M.world(frame, at)
 end
 
 -- The piece with what the caller left out taken from the road: the road's
--- width (a half pipe's flat), its asphalt and its curb colour.
+-- width (a half pipe's flat is that less its two curved walls, so the whole
+-- piece is as wide as the road), its asphalt and its curb colour.
 function M.piece(road, piece)
 	if type(piece) ~= "table" or piece.shape == nil then
 		fail("a piece is an object with a `shape`")
@@ -141,7 +142,7 @@ function M.piece(road, piece)
 	end
 	local width = presets.width(road.profile)
 	if out.shape == "half_pipe" then
-		out.flat = out.flat or width
+		out.flat = out.flat or math.max(1, width - 2 * (out.radius or 0))
 	else
 		out.width = out.width or width
 	end

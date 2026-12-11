@@ -9,7 +9,7 @@
         "description": "`end` (default; the piece continues the road), `start` (it heads away from the road), or meters along the road from its start, heading the way the road goes.",
         "default": "end"
       },
-      "piece": { "type": "object", "description": "The `piece` of a `stunt` entity (see its kind). Left out: `width` (a half pipe's `flat`) the road's drivable width, `material` the road's asphalt colour, `trim` its curb colour." },
+      "piece": { "type": "object", "description": "The `piece` of a `stunt` entity (see its kind). Left out: `width` the road's drivable width (a half pipe's `flat` is that less its two walls, so the piece is as wide as the road), `material` the road's asphalt colour, `trim` its curb colour." },
       "gap": { "type": "number", "default": 0, "description": "Meters from the road point to the piece's start, on in the piece's heading." }
     },
     "required": ["id", "road", "piece"]
