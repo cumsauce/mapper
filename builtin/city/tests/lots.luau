@@ -282,4 +282,72 @@ return {
 		-- Between the corners' heights, not at the nearest edge's (10.75).
 		assert(y > 4 and y < 10, `the lamp stands at {y}`)
 	end,
+	items_on_a_slope_stand_on_pads_or_their_lowest_ground = function()
+		-- Paving climbing 8% east: a fountain stands on a level pad, a bench
+		-- (its legs east and west) on the lower leg's ground.
+		map.put({
+			id = "tilt",
+			name = "tilt",
+			transform = { translation = { 0, 0, 0 }, rotation = { 0, 0, 0 }, scale = { 1, 1, 1 } },
+			kind = {
+				type = "ground",
+				surface = "plaza",
+				outline = { { -30, 0, -30 }, { 30, 4.8, -30 }, { 30, 4.8, 30 }, { -30, 0, 30 } },
+				items = {
+					{ kind = "fountain", at = { 0, 0 }, size = 3 },
+					{ kind = "bench", at = { -15, 10 }, facing = 0 },
+				},
+			},
+		})
+		local ITEMS = { ["#b5ada0"] = true, ["#8f877b"] = true, ["#2f3336"] = true, ["#7a5a3c"] = true, ["#3f6f80"] = true }
+		local paving = {}
+		local rim, pad, bench, west = math.huge, math.huge, math.huge, math.huge
+		for _, e in generated.entities("mesh_patch") do
+			if string.sub(e.id, 1, 5) ~= "tilt#" then
+				continue
+			end
+			local m = e.kind.material
+			if not ITEMS[m] then
+				paving[#paving + 1] = e
+				continue
+			end
+			for _, p in e.kind.vertices do
+				local q = geo.transform(p, e.transform)
+				local near = math.abs(q[1]) < 4.5 and math.abs(q[3]) < 4.5
+				if m == "#b5ada0" and near then
+					rim = math.min(rim, q[2])
+				elseif m == "#8f877b" and near then
+					pad = math.min(pad, q[2])
+				elseif m == "#2f3336" and math.abs(q[3] - 10) < 1 then
+					bench = math.min(bench, q[2])
+					west = math.min(west, q[1])
+				end
+			end
+		end
+		-- The paving's drawn height at a plan point.
+		local function ground(x, z)
+			for _, e in paving do
+				local vs, ix = e.kind.vertices, e.kind.indices
+				for i = 1, #ix, 3 do
+					local a, b, c = vs[ix[i] + 1], vs[ix[i + 1] + 1], vs[ix[i + 2] + 1]
+					local det = (b[3] - c[3]) * (a[1] - c[1]) + (c[1] - b[1]) * (a[3] - c[3])
+					if math.abs(det) > 1e-9 then
+						local u = ((b[3] - c[3]) * (x - c[1]) + (c[1] - b[1]) * (z - c[3])) / det
+						local w = ((c[3] - a[3]) * (x - c[1]) + (a[1] - c[1]) * (z - c[3])) / det
+						if u >= -1e-4 and w >= -1e-4 and 1 - u - w >= -1e-4 then
+							return u * a[2] + w * b[2] + (1 - u - w) * c[2]
+						end
+					end
+				end
+			end
+			error(`no paving at {x}, {z}`)
+		end
+		-- The rim stands clear of the highest ground under it (3.2 m east),
+		-- and the pad reaches the lowest (3.6 m west).
+		local high, low = math.max(ground(3.2, 0), ground(3.2, 3.2)), ground(-3.6, 0)
+		assert(rim >= high - 0.01, `the fountain's rim at {rim} is buried under {high}`)
+		assert(pad <= low, `the pad stops at {pad}, over the ground at {low}`)
+		local leg = ground(west, 10)
+		assert(math.abs(bench - leg) < 0.03, `the bench's foot at {bench}, its lower leg's ground at {leg}`)
+	end,
 }

@@ -79,10 +79,14 @@ function M.stand(ctx, d, owner, props, kind, id, base, facing, rise)
 	elseif kind == "parked_car" then
 		local shades = { "#8f2f2a", "#2c4f7c", "#c9c9c4", "#2b2e31" }
 		local shade = shades[math.floor(math.abs(base[1] * 7.3 + base[3] * 3.1)) % 4 + 1]
-		M.block(d, shade, up(0.3), facing, { 1.8, 0.6, 4.3 })
-		M.block(d, "#33434f", ahead(-0.2, 0.9), facing, { 1.7, 0.55, 2.2 })
+		-- Level boxes, raised a little on a slope, with each axle on the
+		-- ground under it.
+		local tip = math.abs(rise or 0) * 1.4
+		M.block(d, shade, up(0.3 + tip), facing, { 1.8, 0.6, 4.3 })
+		M.block(d, "#33434f", ahead(-0.2, 0.9 + tip), facing, { 1.7, 0.55, 2.2 })
 		for _, e in { -1.4, 1.4 } do
-			M.block(d, "#151515", ahead(e, 0), facing, { 1.85, 0.62, 0.65 })
+			local h = e * (rise or 0)
+			M.block(d, "#151515", ahead(e, h), facing, { 1.85, 0.62 + tip - h, 0.65 })
 		end
 	end
 end

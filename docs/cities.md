@@ -543,7 +543,13 @@ does the same, through the city's `hooks.deleted`.
 A `ground` takes:
 - `items`: `{kind, at: [x, z], to, facing, size}` for `fountain`,
   `monument`, `bench`, `lamp`, `kiosk`, `bollard`, `planter`, `tree`,
-  `railing` and `quay`. They stand on the ground's surface; `facing` is
+  `railing` and `quay`. They stand on the ground's surface; on a slope a
+  fountain, monument or kiosk stands on a level stone pad a step (0.15 m)
+  over the highest ground under it, walled down to the lowest, and a bench,
+  planter, lamp or bollard on the lowest ground under it, so nothing
+  floats (street benches and bus stops likewise stand on their lower end,
+  parked cars pitch along the street and a lot's built-in cars keep each
+  axle on the ground); `facing` is
   degrees from +Z toward +X. `railing` and `quay` run from `at` to `to`
   with the water on their right; `size` is a fountain's radius, a
   monument's scale (3 ordinary) or a quay's drop. `props` with the kind as

@@ -23,6 +23,8 @@ local width = presets.width
 local DEPTH, PIER_FROM = network.DEPTH, network.PIER_FROM
 
 -- A road this far under the ground tunnels; this much headroom inside.
+-- How far along the street long furniture reaches from its middle.
+local SPREAD = { bench = 0.9, bus_stop = 1.6 }
 local TUNNEL = 6
 local BORE = 5
 
@@ -369,14 +371,21 @@ function M.dress(net, ctx, index, openings, placer)
 						placer:wires(before, base)
 					end
 				end
-				-- A car stands on its wheels along the street's grade.
+				-- A car stands on its wheels along the street's grade; long
+				-- furniture stands level on the lower of its ends.
 				local rise = nil
-				if kind == "parked_car" then
+				local reach = SPREAD[kind]
+				if kind == "parked_car" or reach then
 					local a = ax.sample(axis, math.max(here - 2, 0))
 					local b = ax.sample(axis, math.min(here + 2, axis.length))
 					local run = math.sqrt((b.p[1] - a.p[1]) ^ 2 + (b.p[2] - a.p[2]) ^ 2)
 					if run > 0.5 then
-						rise = (b.y - a.y) / run * (if dot(facing, x.d) < 0 then -1 else 1)
+						local grade = (b.y - a.y) / run
+						if kind == "parked_car" then
+							rise = grade * (if dot(facing, x.d) < 0 then -1 else 1)
+						else
+							base = { base[1], base[2] - math.abs(grade) * reach, base[3] }
+						end
 					end
 				end
 				placer:stand(owner, profile, kind, id, base, facing, nil, rise)

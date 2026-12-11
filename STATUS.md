@@ -28,8 +28,14 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
   lie their lift over the terrain everywhere
   (`city_fill/a_draped_park_never_dips_under_a_bumpy_terrain`, new helper
   `worst_drawn_poke` checks drawn triangles, not just outlines; old code:
-  terrain 0.43 m over the grass). Open: built-in lot cars are boxes and do
-  not pitch; benches and bus stops stand level. `tests/format.rs` currently
+  terrain 0.43 m over the grass). Ground items on a slope: fountains,
+  monuments and kiosks stand on a level stone pad a step over the highest
+  ground under them (the plaza fountain's uphill rim was buried), benches,
+  planters, lamps and bollards on the lowest ground under them; street
+  benches and bus stops stand on their lower end; a lot's built-in box cars
+  keep each axle on the ground
+  (`lots/items_on_a_slope_stand_on_pads_or_their_lowest_ground`; old code:
+  rim 0.38 m under the paving). `tests/format.rs` currently
   flags `../modeler/tests/dent_probe.rs`, outside this repo.
 - Hilly city fixes (Dec 10, 2026), verified on `~/Documents/city.map` in the
   installed app (audit clean, `view_map` renders of the plaza and a

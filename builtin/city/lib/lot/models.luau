@@ -190,8 +190,57 @@ local function quay(d, a, b, drop, height, before, after)
 	d:quad(STONE, { low(c[2]), low(c[1]), high(c[1]), high(c[2]) }, { -out[1], 0, -out[2] })
 end
 
+-- How far out from its middle a large item's level pad reaches: it stands
+-- on a stone pad a step over the highest ground under it, walled down to
+-- the lowest, so on a slope it neither floats nor sinks.
+local PAD = {
+	fountain = function(item)
+		return (item.size or 3) + 0.6
+	end,
+	monument = function(item)
+		return 1.8 * (item.size or 3) / 3 + 0.4
+	end,
+	kiosk = function()
+		return 1.9
+	end,
+}
+-- How far out a small item reaches: it stands on the lowest ground under
+-- it, so no end floats.
+local SPREAD = { bench = 0.9, planter = 0.7, lamp = 0.1, bollard = 0.1 }
+-- The pad's step over the highest ground.
+local STEP = 0.15
+M.STEP = STEP
+
+-- The lowest and highest ground under a square `r` out from `base`.
+local function under(base, facing, r, height)
+	local right = vec.right(facing)
+	local lo, hi = math.huge, -math.huge
+	for _, a in { -1, 0, 1 } do
+		for _, b in { -1, 0, 1 } do
+			local p = {
+				base[1] + facing[1] * a * r + right[1] * b * r,
+				base[3] + facing[2] * a * r + right[2] * b * r,
+			}
+			local h = height(p)
+			lo, hi = math.min(lo, h), math.max(hi, h)
+		end
+	end
+	return lo, hi
+end
+
 function M.draw(ctx, d, owner, props, item, id, base, facing, to, height, joint)
 	local kind = item.kind
+	if PAD[kind] and height then
+		local r = PAD[kind](item)
+		local lo, hi = under(base, facing, r, height)
+		if hi - lo > 0.05 then
+			local top = hi + STEP
+			place.block(d, DARK_STONE, { base[1], lo - 0.1, base[3] }, facing, { 2 * r, top - lo + 0.1, 2 * r })
+			base = { base[1], top, base[3] }
+		end
+	elseif SPREAD[kind] and height then
+		base = { base[1], (under(base, facing, SPREAD[kind], height)), base[3] }
+	end
 	if kind == "railing" or kind == "quay" then
 		if not to then
 			return
