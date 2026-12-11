@@ -8,6 +8,6 @@ local conform = require("ops/conform")
 return function(args)
 	grid.roads(args)
 	if args.terrain and args.conform ~= false then
-		conform({ terrain = args.terrain, margin = args.margin })
+		conform({ terrain = args.terrain, margin = args.margin, bridge = args.bridge })
 	end
 end

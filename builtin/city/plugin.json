@@ -2925,6 +2925,13 @@
               "number",
               "null"
             ]
+          },
+          "bridge": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Meters a road may stand above the ground and still have it filled up under it; higher is a bridge, the ground left alone. Default 3; raise it for embankments across hollows."
           }
         },
         "required": [
@@ -3617,6 +3624,13 @@
               "null"
             ],
             "description": "How far the levelling eases back. Default 6."
+          },
+          "bridge": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Meters a road may stand above the ground and still have it filled up under it; higher is a bridge, the ground left alone. Default 3; raise it for embankments across hollows."
           }
         }
       }
@@ -3898,6 +3912,13 @@
               "null"
             ],
             "description": "Some downtown parking lots become car park buildings (default false)."
+          },
+          "bridge": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Meters a road may stand above the ground and still have it filled up under it; higher is a bridge, the ground left alone. Default 3; raise it for embankments across hollows."
           }
         }
       }

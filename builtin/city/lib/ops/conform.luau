@@ -1,5 +1,5 @@
 -- The `road_conform` op (`ops/road_conform.luau` is this): level a terrain under the roads, easing back over
--- `margin` meters. A road well above the ground is a bridge and leaves it
+-- `margin` meters. A road more than `bridge` meters (default 3) above the ground is a bridge and leaves it
 -- alone; one deep under it tunnels and opens the ground there. The levelling
 -- is the generic `terrain.level` native; this says where the roads are.
 local network = require("road/network")
@@ -61,5 +61,5 @@ return function(args)
 		end
 		corridors[#corridors + 1] = run
 	end
-	terrain.level(args.terrain, { margin = args.margin or 6, pieces = pieces, corridors = corridors })
+	terrain.level(args.terrain, { margin = args.margin or 6, clear = args.bridge or 3, pieces = pieces, corridors = corridors })
 end

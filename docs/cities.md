@@ -205,7 +205,9 @@ cuts stay inside the copy.
 - Intersections, curb returns, sidewalks, lane lines, stop lines and crosswalks
   are generated. Move a `road_node` to move its roads.
 - `{"op":"road_conform","terrain":"ground"}` levels terrain to the roads. Run it
-  again after changing them.
+  again after changing them. A road more than `bridge` meters (default 3) above
+  the ground is a bridge and the ground under it is left alone; raise `bridge`
+  (also on `road_grid` and `city_grid`) to fill hollows into embankments.
 - `furniture` repeats a prefab or glTF along one or both sides; local +Z faces
   the road.
 

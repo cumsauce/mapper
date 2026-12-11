@@ -39,7 +39,7 @@ end
 return function(args)
 	local xs, zs = grid.roads(args)
 	if args.terrain and args.conform ~= false then
-		conform({ terrain = args.terrain, margin = args.margin })
+		conform({ terrain = args.terrain, margin = args.margin, bridge = args.bridge })
 	end
 	local centre = { (xs[1] + xs[#xs]) / 2, (zs[1] + zs[#zs]) / 2 }
 	-- An earlier fill's groups go first: a suburb's streets would change

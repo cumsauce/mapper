@@ -144,4 +144,20 @@ return {
 		assert(glow, "no tunnel lights")
 		generated.meshes()
 	end,
+	a_road_over_a_hollow_is_an_embankment_under_a_higher_bridge_height = function()
+		local function under(bridge)
+			local land, road = `land{bridge or 0}`, `a{bridge or 0}`
+			t.shape({
+				{ op = "terrain_create", id = land, center = { 0, 0, 0 }, size = { 200, 120 }, spacing = 4 },
+				{ op = "terrain_sculpt", id = land, mode = "lower", at = { 0, 0 }, radius = 50, amount = 8 },
+				{ op = "road", id = road, points = { { -90, 0, 0 }, { 90, 0, 0 } } },
+				{ op = "road_conform", terrain = land, bridge = bridge },
+			})
+			return terrain.height(land, 0, 0)
+		end
+		local bridged = under(nil)
+		assert(bridged < -7, `filled under a bridge: {bridged}`)
+		local filled = under(10)
+		assert(filled > -0.5, `no embankment: {filled}`)
+	end,
 }
