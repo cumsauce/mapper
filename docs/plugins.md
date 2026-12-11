@@ -18,7 +18,9 @@ houses/
   ops/            optional, one op each: <id>.json ({params_schema}), <id>.md
                   (its about), <id>.luau (its script)
   schemas/        optional JSON the others share through "$ref"
-  art/            optional .glb models, read with assets.mesh("@houses/art/x.glb")
+  art/            optional .glb models, read with assets.mesh("@houses/art/x.glb"),
+                  for a plugin that ships its own; Mapper's own stand-ins are
+                  boxes (see [Structuring plugins](#structuring-plugins))
   roads.json      optional data file (any top-level *.json but plugin.json): an
                   object a plugin's natives read; the city plugin's road presets
 ```
@@ -35,6 +37,63 @@ plugin's key replaces an earlier one's, and installed plugins come after the
 preinstalled ones, so an installed plugin can override a preinstalled preset.
 Luau reads them with `plugin.data(name)`. A data file that is not a JSON
 object is left out and listed among the problems (below).
+
+## Your first plugin
+
+[examples/plugins/bollards](../examples/plugins/bollards) is the smallest
+plugin that adds a kind, an op and a tool. Read its files in this order:
+
+1. `plugin.json`: the id, `depends: ["std"]` (for `@std/box`), one generator
+   that draws the kind `bollard_row`, and a tool that runs the op of the same
+   name.
+2. `kinds/bollard_row.json` is the kind's `schema` (types, bounds,
+   `default`s, which are filled in when an entity is read) and an `example`;
+   `.md` is its description for `describe_op`; `.luau` checks what a schema
+   cannot say (`count * spacing`) by returning text, or nil when it is fine.
+3. `bollards.luau` is the generator: `function(ctx)` takes
+   `ctx.entities(kind)`, draws with `draw.new()` and calls `d:emit(id, name,
+   group)`. Put the entity's `transform` on the points, as the file does.
+4. `ops/bollard_row.json|.md|.luau` is an op: `params_schema`, a description,
+   and a script returning `function(args)` that edits through `map`. The tool
+   in `plugin.json` has no script, only `"op"`, so its settings come from the
+   schema (see [Writing a tool](#writing-a-tool)).
+5. `tests/bollards.luau` returns a table of named functions. Each runs on an
+   empty map: `map.put` something, then look at `generated.meshes`.
+
+Run it with `mapper --test-plugin examples/plugins/bollards`; install it from
+Settings → Plugins (+) or `manage_plugins`, then enable it in a project.
+The example is tested with the rest of the repository, so it stays correct.
+
+## Structuring plugins
+
+Where something belongs decides how well it travels:
+
+- **Core** knows entities, geometry, terrain, grids and the editing model, and
+  never a game or place concept. Roads, buildings, plants and stunts are
+  plugin kinds. If a plugin needs something generic that core lacks, add a
+  generic native; do not put the plugin's name or kinds in Rust.
+- **`std`** holds helpers any plugin may want (`vec`, `spacing`, `drape`,
+  `font`, `art`, `box`). A helper two plugins both need moves here.
+- **A plugin** owns its kinds, ops, schemas and tests. It reaches another
+  plugin's code only through `depends` and `@id/...`, so the dependency is
+  stated and checked.
+- **Data files** let plugins extend one another without naming each other.
+  The owner defines a contract and reads it with `plugin.data`; others add
+  entries. `nature` reads `keep_clear.json` and `stand_on.json` that `city`
+  fills with its own kinds (see [nature](nature.md)); `nature` lists them in
+  `kind_data`, so a key naming a kind nobody defines is a reported problem.
+  Prefer this to a dependency when the owner must work without the extender.
+- **Art is placeholder only.** Draw stand-ins from boxes (`@std/art`,
+  `@std/box`), never `.glb` or modelled art, and give each asset a slot
+  (`prefab` or glTF) so a game replaces the placeholder. A new asset is a
+  new box model in std's art. The `art/` folder and `assets.mesh` exist for
+  plugins that ship their own models, not for Mapper's.
+- **Data stays plain.** An op or generator produces entities a person or an
+  agent could have written, so every result can be edited and diffed.
+
+When a kind's stored shape changes, raise `schema` and write a `migrate` hook
+([Versions and migrating maps](#versions-and-migrating-maps)); old maps then
+open unchanged.
 
 ## Dependencies and names
 
@@ -362,7 +421,9 @@ so an Inspector tool can act on what it was run from.
 
 A tool that only runs one of the plugin's ops with its settings needs no
 script: give `op` (`city_fill`, or `city/city_fill`) instead of `script` and
-`params`.
+`params`. `op` may also name another plugin's op (`nature/river`); its
+settings are then not read from the op, so the tool writes them out in
+`params`, and the op is looked up when the tool runs.
 
 ```json
 {"id": "fill_blocks", "name": "Fill all blocks", "op": "city_fill",

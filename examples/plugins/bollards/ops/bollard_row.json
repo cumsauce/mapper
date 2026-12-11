@@ -1,0 +1,11 @@
+{
+  "params_schema": {
+    "type": "object",
+    "properties": {
+      "id": { "type": "string" },
+      "from": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "Where the row starts, [x, z]." },
+      "count": { "type": "integer", "minimum": 1, "maximum": 200, "default": 5, "description": "How many bollards." }
+    },
+    "required": ["id"]
+  }
+}

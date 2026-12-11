@@ -1,0 +1,9 @@
+{
+  "id": "bollards",
+  "name": "Bollards",
+  "version": "0.1.0",
+  "about": "A row of bollards along a line: the smallest plugin that adds a kind, an op and a tool.",
+  "depends": ["std"],
+  "generators": [{ "script": "bollards.luau", "per_entity": true, "kinds": ["bollard_row"] }],
+  "tools": [{ "id": "bollards", "name": "Bollard row", "op": "bollard_row", "place": "toolbar" }]
+}

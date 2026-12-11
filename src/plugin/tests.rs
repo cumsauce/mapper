@@ -706,3 +706,22 @@ fn kind_data_naming_an_undefined_kind_is_a_problem() {
     assert!(active.problems.iter().any(|p| p.contains("`ghost`")));
     assert!(!active.problems.iter().any(|p| p.contains("`seen`")));
 }
+
+/// The plugins in `examples/plugins` keep their own tests passing, as the
+/// guide sends authors there to learn from them.
+#[test]
+fn example_plugin_tests_pass() {
+    let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/plugins");
+    for entry in std::fs::read_dir(examples).unwrap() {
+        let home = entry.unwrap().path();
+        if !home.join("tests").is_dir() {
+            continue;
+        }
+        let plugin = std::sync::Arc::new(registry::Plugin::read(&home).unwrap());
+        let mut all: Vec<_> = registry::preinstalled().to_vec();
+        all.push(plugin.clone());
+        let active = std::sync::Arc::new(registry::Active::new(all));
+        let outcome = crate::testing::test_plugin(plugin, &home.join("tests"), active, None);
+        assert!(outcome.failed.is_empty(), "{home:?}: {:?}", outcome.failed);
+    }
+}

@@ -1,0 +1,12 @@
+{
+  "schema": {
+    "type": "object",
+    "properties": {
+      "count": { "type": "integer", "minimum": 1, "maximum": 200, "default": 5 },
+      "spacing": { "type": "number", "minimum": 0.5, "maximum": 50, "default": 2 },
+      "height": { "type": "number", "minimum": 0.3, "maximum": 3, "default": 0.9 },
+      "color": { "type": "string", "default": "#d8d2c6" }
+    }
+  },
+  "example": { "count": 5, "spacing": 2 }
+}
