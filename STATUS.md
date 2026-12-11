@@ -6,6 +6,22 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
 
 ## Current checkpoint
 
+- Generic art dresses the city (Dec 11, 2026). Fourteen stand-in models were
+  made in Modeler: rooftop, facade and lot pieces, flat colours, under 600
+  triangles each, in `art/city/`. `scripts/art-to-luau.py` turns them into
+  `builtin/city/lib/art/`, and `lib/art` places them as pieces.
+  - Flat roofs with `clutter` get stair huts, water tanks, condensers,
+    vents and dishes instead of grey boxes.
+  - The new `facade.fittings` adds balconies, window units, a shop sign and
+    a door lamp.
+  - The new ground items `shed`, `mailbox`, `picnic_table` and `dumpster`
+    are placed in house yards and behind midtown and downtown buildings.
+
+  Slots and `props` still replace all of it. `tests/art.luau` covers it,
+  and the coincidence tests pass: the converter moves coplanar faces apart,
+  and fittings keep off wall ends and neighbours. `street_name_sign` is
+  modelled but not placed yet.
+
 - Streets that bend (Dec 11, 2026). The new generic native
   `geo.streamlines` (`src/geom/streets.rs`) traces evenly spaced lines
   through a blended tensor field, after Chen et al. 2008. The field's

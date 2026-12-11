@@ -13,10 +13,17 @@
 --   models.coping(a, b, before, after, half) -> the 4 corners of a quay's coping
 local vec = require("vec")
 local place = require("lot/place")
+local art = require("art")
 
 local M = {}
 
-M.KINDS = { "fountain", "monument", "bench", "lamp", "kiosk", "bollard", "planter", "tree", "railing", "quay" }
+M.KINDS = {
+	"fountain", "monument", "bench", "lamp", "kiosk", "bollard", "planter", "tree",
+	"shed", "mailbox", "picnic_table", "dumpster", "railing", "quay",
+}
+
+-- Item kinds drawn from the generic art (lib/art).
+local ART = { shed = "garden_shed", mailbox = "mailbox", picnic_table = "picnic_table", dumpster = "dumpster" }
 
 local STONE = "#b5ada0"
 local DARK_STONE = "#8f877b"
@@ -261,7 +268,9 @@ function M.draw(ctx, d, owner, props, item, id, base, facing, to, height, joint)
 	if place.model(ctx, owner, props, kind, id, base, facing, 1) then
 		return
 	end
-	if kind == "fountain" then
+	if ART[kind] then
+		art.place(ctx, nil, ART[kind], id, base, facing, owner.group)
+	elseif kind == "fountain" then
 		fountain(d, base, facing, item.size)
 	elseif kind == "monument" then
 		monument(d, base, facing, item.size)

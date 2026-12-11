@@ -311,6 +311,33 @@ end shares; failing that, the shortest wall's). Four-cornered footprints keep
 the roof they had. `mansard` fits any footprint too. Setbacks and interiors
 combine.
 
+### Generic art
+
+Detail the city draws for itself comes from generic models made in Modeler:
+flat colours, a few hundred triangles each, in `art/city/*.glb`.
+`scripts/art-to-luau.py art/city builtin/city/lib/art` turns them into Luau
+data (`lib/art/<name>.luau`). It nudges faces that would z-fight 3 mm apart.
+`lib/art` draws each model once a run as the piece `art/<name>` and places
+copies. They are stand-ins: replace them through a slot or a `props` entry
+in your game, not by editing the art.
+
+- `facade.clutter` on a flat roof plants a stair hut, a water tank on 4 to
+  14 floors, condensers, vents and a dish. They are seeded by the building's
+  ID, kept apart and inside the parapet, and square to the longest side.
+  `slots.roof` replaces them.
+- `facade.fittings`:
+  - `balcony` and `window_ac` are the share of upper window bays that get
+    one. Balconies go by whole columns, on bays at least 2.9 m wide, away
+    from wall ends and neighbours; `slots.balcony` replaces them.
+  - `sign` hangs one blank blade sign by the first shop bay.
+  - `lamp` puts a light by the main door.
+
+  Districts set fittings: midtown and waterfront get balconies and window
+  units, houses get window units and lamps.
+- Ground items `shed`, `mailbox`, `picnic_table` and `dumpster`. House lots
+  get a mailbox at the driveway, now and then a shed and a table in the back
+  garden; midtown and downtown lots a dumpster behind the building.
+
 ### Walkable interiors
 
 - Give any `building` `"interior": {}` to hollow it out: an open doorway,
@@ -552,7 +579,8 @@ A `ground` takes:
   flight's line the treads below rise to meet it, no riser over 0.19 m.
 - `items`: `{kind, at: [x, z], to, facing, size}` for `fountain`,
   `monument`, `bench`, `lamp`, `kiosk`, `bollard`, `planter`, `tree`,
-  `railing` and `quay`. They stand on the ground's surface; on a slope a
+  `shed`, `mailbox`, `picnic_table`, `dumpster` (generic art), `railing`
+  and `quay`. They stand on the ground's surface; on a slope a
   fountain, monument or kiosk stands on a level stone pad a step (0.15 m)
   over the highest ground under it, walled down to the lowest, and a bench,
   planter, lamp or bollard on the lowest ground under it, so nothing

@@ -127,7 +127,19 @@ local function touches(others, id, p)
 	return false
 end
 
+-- Whether plan point `p` lies inside a footprint in `others` but `id`'s.
+local function within(others, id, p)
+	for _, o in ipairs(others or {}) do
+		if o.id ~= id and p[1] >= o.lo[1] and p[1] <= o.hi[1] and p[2] >= o.lo[2] and p[2] <= o.hi[2] and geo.inside(p, o.ring) then
+			return true
+		end
+	end
+	return false
+end
+
 -- A request for a copy of a group, facing `outward`.
+local art = require("art")
+
 local function copy(e, prefab, id, place, outward)
 	return {
 		id = id,
@@ -255,6 +267,8 @@ function M.build(ctx, e, col, others)
 		return s.floors == nil or (floor >= s.floors[1] and floor <= s.floors[2])
 	end
 	local windows = {}
+	-- Pieces of art drawn so far this build, and whether a shop sign hangs yet.
+	local built, signed = {}, false
 	-- A service door at the back or a side: by default where there is an
 	-- interior (in a bay whose inside the front door's walk reaches),
 	-- `service_door: true` asks for one anyway and false for none.
@@ -473,6 +487,27 @@ function M.build(ctx, e, col, others)
 					end
 					if floor > 0 and not party and wants("balcony", floor, n) then
 						put("balcony", e.id .. "#b" .. tag, v.at(point(middle, 0), o.bottom), outward)
+					elseif not party then
+						-- The built-in fittings, seeded so they stay put between builds.
+						local fit = facade.fittings
+						local column = geo.seed(e.id .. "/column/" .. t .. "/" .. edge .. "/" .. n) % 1000 / 1000
+						-- Only where the air outside the wall is clear of other buildings.
+						-- Kept off the wall's ends, where another wall may turn
+						-- out across them.
+						local clear = not within(others, e.id, point(middle, -1.5))
+						local inside_ends = middle - 1.4 >= 1.3 and middle + 1.4 <= width - 1.3
+						if clear and inside_ends and floor > 0 and not door and fit.balcony and column < fit.balcony and bay >= 2.9 and not facade.slots.balcony then
+							-- Its slab's top a hand over the floor's line, off any band.
+							art.place(ctx, built, "balcony", e.id .. "#fb" .. tag, v.at(point(middle, 0), low - 0.165), outward, e.group)
+						elseif clear and middle >= 0.95 and middle <= width - 0.95 and floor > 0 and not door and fit.window_ac and (spot % 997) / 997 < fit.window_ac then
+							art.place(ctx, built, "window_ac", e.id .. "#fa" .. tag, v.at(point(middle, 0), o.bottom), outward, e.group)
+						end
+						if floor == 0 and main and fit.lamp then
+							art.place(ctx, built, "wall_lamp", e.id .. "#fl", v.at(point(o.to + 0.4, 0), o.top - 0.2), outward, e.group)
+						elseif floor == 0 and not door and fit.sign and facade.shopfront and not signed and o.to + 0.9 < left + bay then
+							signed = true
+							art.place(ctx, built, "shop_sign", e.id .. "#fs", v.at(point(o.to + 0.45, 0), o.top + 0.1), outward, e.group)
+						end
 					end
 					-- A hollow building's panes sit mid-wall, and its doorway is open.
 					depth = hollow and depth / 2 or depth
@@ -613,8 +648,8 @@ function M.build(ctx, e, col, others)
 			ctx.out.warn(e.id .. ": this footprint cannot take that roof, so it is flat; try mansard")
 		end
 		d:floor(facade.roof, crown, roof)
-		if facade.clutter then
-			roof_lib.clutter(d, e, crown, roof)
+		if facade.clutter and not facade.slots.roof then
+			roof_lib.plant(ctx, built, e, crown, roof, facade)
 		end
 		local n = #crown
 		local middle = { 0, 0 }

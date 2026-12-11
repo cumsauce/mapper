@@ -445,13 +445,24 @@ return function(args)
 		local wide = math.min(lot.width - gap - 3.4, range(7.5, 10.5))
 		local deep = math.min(lot.depth - setback - 6, range(7, 10))
 		local left = gap / 2
-		add(ground(lot.corners, 0.1, "grass", 0, 0, 0), "Yard", 0)
+		-- A mailbox by the driveway at the street.
+		local mail = { { kind = "mailbox", at = point(lot.width - 4.2, 0.7), facing = plan.degrees(v.scale(lot.into, -1)) } }
+		add(ground(lot.corners, 0.1, "grass", 0, 0, 0, false, { items = mail }), "Yard", 0)
 		-- The driveway, and a fence round the back garden.
 		local drive = rect(lot.width - 3.6, lot.width - 0.8, 0, setback + 5)
 		add(ground(drive, 0.13, "paving", 0, 0, 0), "Driveway", 0)
 		local garden = rect(0.2, lot.width - 4, setback + deep + 0.5, lot.depth - 0.2)
 		if lot.depth - setback - deep > 3 then
-			add(ground(garden, 0.12, "grass", 1.2, if planting then 0 else 7, 0), "Garden", 0)
+			-- Now and then a shed in the far corner and a table on the lawn.
+			local things = {}
+			local back = lot.depth - setback - deep
+			if back > 4.2 and lot.width > 11 and math.random() < 0.55 then
+				things[#things + 1] = { kind = "shed", at = point(1.7, lot.depth - 1.4), facing = plan.degrees(v.scale(lot.into, -1)) }
+			end
+			if back > 6 and lot.width > 12 and math.random() < 0.35 then
+				things[#things + 1] = { kind = "picnic_table", at = point(lot.width / 2 - 1, setback + deep + back / 2), facing = plan.degrees(lot.along) }
+			end
+			add(ground(garden, 0.12, "grass", 1.2, if planting then 0 else 7, 0, false, { items = net.list(things) }), "Garden", 0)
 			if planting then
 				table.insert(yards, rect(0.8, lot.width - 4.6, setback + deep + 1.5, lot.depth - 0.8))
 			end
@@ -588,6 +599,8 @@ return function(args)
 				table.insert(block.kind.holes, hole)
 			end
 		end
+		-- Bins behind the buildings, on the block's own ground.
+		local bins = {}
 		for _, lot in lots(ring, district, nil, height) do
 			local point, rect = frame(lot)
 			local footprint
@@ -601,7 +614,11 @@ return function(args)
 				add(ground(yard_ring, 0.12, "parking", 0, 0, 0.4), "Yard", 0)
 				footprint = rect(gap, lot.width - gap, setback, setback + deep)
 			else
-				footprint = rect(0, lot.width, 0, lot.depth * range(0.65, 1))
+				local back = lot.depth * range(0.65, 1)
+				footprint = rect(0, lot.width, 0, back)
+				if (district == "midtown" or district == "downtown") and lot.depth - back > 2.8 and lot.width > 5 and math.random() < 0.45 then
+					bins[#bins + 1] = { kind = "dumpster", at = point(range(1.6, lot.width - 1.6), back + 1.1), facing = plan.degrees(lot.into) }
+				end
 			end
 			-- Now and then downtown leaves a lot as parking: with `garages`, a
 			-- car park building where the lot is large enough.
@@ -614,6 +631,13 @@ return function(args)
 			else
 				building(footprint, facade(district, lit), point(lot.width / 2, 0))
 			end
+		end
+		if #bins > 0 then
+			local items = block.kind.items or {}
+			for _, item in bins do
+				items[#items + 1] = item
+			end
+			block.kind.items = items
 		end
 		flush()
 	end

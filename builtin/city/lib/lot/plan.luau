@@ -59,6 +59,7 @@ function M.facade(district, lit)
 		f.recess = 0
 		f.wall = pick({ "#8f9aa3", "#b8b2a6", "#6e7681", "#a58b74", "#cfc9bd" })
 		f.clutter = true
+		f.fittings = { lamp = true }
 	elseif district == "midtown" then
 		f.floors = count(3, 6)
 		f.wall = pick({ "#9c5a44", "#b8a28c", "#c9b79a", "#7f8a80", "#a96f52" })
@@ -66,6 +67,12 @@ function M.facade(district, lit)
 		if math.random() < 0.6 then
 			f.awning = pick({ "#8a2f2a", "#2f5a48", "#2c4568" })
 		end
+		f.fittings = {
+			balcony = pick({ 0, 0, 0.3, 0.5 }),
+			window_ac = range(0, 0.12),
+			sign = math.random() < 0.6,
+			lamp = true,
+		}
 	elseif district == "houses" then
 		f.floors = count(1, 2)
 		f.ground_height = 3
@@ -80,6 +87,7 @@ function M.facade(district, lit)
 		f.roof = pick({ "#6b3b32", "#44474c", "#5b4a3c" })
 		f.roof_shape = if math.random() < 0.6 then "gable" else "hip"
 		f.roof_height = range(1.6, 2.8)
+		f.fittings = { window_ac = range(0, 0.1), lamp = true }
 	elseif district == "industrial" then
 		f.floors = 1
 		f.ground_height = range(6, 9)
@@ -102,6 +110,7 @@ function M.facade(district, lit)
 		if math.random() < 0.5 then
 			f.awning = pick({ "#2c4568", "#8a2f2a", "#d9b44a", "#2f5a48" })
 		end
+		f.fittings = { balcony = pick({ 0, 0.4, 0.6 }), window_ac = range(0, 0.08), sign = math.random() < 0.5, lamp = true }
 		if math.random() < 0.5 then
 			f.roof_shape = "gable"
 			f.roof = pick({ "#6b3b32", "#44474c" })

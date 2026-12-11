@@ -38,6 +38,7 @@ function M.resolve(given)
 	facade.slots = facade.slots or {}
 	facade.setbacks = facade.setbacks or {}
 	facade.bands = facade.bands or {}
+	facade.fittings = facade.fittings or {}
 	return facade
 end
 

@@ -1,5 +1,6 @@
 -- Roofs of a building.
 local v = require("vec")
+local art = require("art")
 local M = {}
 
 -- A gable or hip roof over four corners, its ridge along the longer way.
@@ -141,32 +142,74 @@ function M.skeletal(d, ring, eaves, facade)
 	return true
 end
 
--- Boxes of plant standing well inside a flat roof.
-function M.clutter(d, e, ring, roof)
-	local n = #ring
-	local middle = { 0, 0 }
-	for _, p in ipairs(ring) do
-		middle = v.add(middle, v.scale(p, 1 / n))
+-- Plant on a flat roof, from the generic art: a stair hut, a water tank on
+-- a mid-rise roof, condensers, vents and a dish, seeded by the building's
+-- ID, kept apart and inside the parapet, square to the roof's longest side.
+function M.plant(ctx, built, e, ring, roof, facade)
+	local usable = geo.inset(ring, 1.2)
+	if usable == nil then
+		return
 	end
-	for i = 0, math.min(n, 4) - 1 do
-		local corner = ring[i + 1]
-		local seed = geo.seed(e.id .. "/roof" .. i)
-		local size = 0.7 + (seed % 100) / 90
-		local p = v.add(middle, v.scale(v.sub(corner, middle), 0.25 + (seed % 37) / 90))
-		if v.length(v.sub(corner, middle)) < size * 3 then
-			continue
+	local area = math.abs(geo.area(usable))
+	if area < 12 then
+		return
+	end
+	local long = geo.longest(usable)
+	local along = v.unit(v.sub(usable[long % #usable + 1], usable[long]))
+	local into = v.right(along)
+	local state = geo.seed(e.id .. "/roof")
+	local function random()
+		state = (state * 1103515245 + 12345) % 2147483648
+		return state / 2147483648
+	end
+	local wanted = {}
+	if area > 70 then
+		wanted[#wanted + 1] = "stair_hut"
+	end
+	if facade.floors >= 4 and facade.floors <= 14 and area > 110 and random() < 0.6 then
+		wanted[#wanted + 1] = "water_tank"
+	end
+	for _ = 1, math.clamp(math.floor(area / 120 + random() * 2), 1, 6) do
+		wanted[#wanted + 1] = "ac_unit"
+	end
+	for _ = 1, math.floor(random() * 2.2) do
+		wanted[#wanted + 1] = "vent_stack"
+	end
+	if random() < 0.45 then
+		wanted[#wanted + 1] = "satellite_dish"
+	end
+	local lo, hi = { math.huge, math.huge }, { -math.huge, -math.huge }
+	for _, p in usable do
+		lo = { math.min(lo[1], p[1]), math.min(lo[2], p[2]) }
+		hi = { math.max(hi[1], p[1]), math.max(hi[2], p[2]) }
+	end
+	local taken = {}
+	for k, name in wanted do
+		local size = art.size(name)
+		local half = { size[1] / 2 + 0.3, size[3] / 2 + 0.3 }
+		local reach = math.sqrt(half[1] ^ 2 + half[2] ^ 2)
+		for _ = 1, 24 do
+			local p = { lo[1] + (hi[1] - lo[1]) * random(), lo[2] + (hi[2] - lo[2]) * random() }
+			local fits = true
+			for _, c in { { -1, -1 }, { 1, -1 }, { 1, 1 }, { -1, 1 } } do
+				local q = v.add(p, v.add(v.scale(along, c[1] * half[1]), v.scale(into, c[2] * half[2])))
+				if not geo.inside(q, usable) then
+					fits = false
+					break
+				end
+			end
+			for _, t in taken do
+				if fits and v.length(v.sub(p, t.p)) < reach + t.reach then
+					fits = false
+				end
+			end
+			if fits then
+				taken[#taken + 1] = { p = p, reach = reach }
+				local facing = if random() < 0.5 then into else v.scale(into, -1)
+				art.place(ctx, built, name, `{e.id}#r{k}`, { p[1], roof, p[2] }, facing, e.group)
+				break
+			end
 		end
-		local box = {}
-		for k, q in ipairs({ { -1, -1 }, { 1, -1 }, { 1, 1 }, { -1, 1 } }) do
-			box[k] = v.add(p, v.scale(q, size))
-		end
-		local top = roof + size * 1.1
-		for k = 1, 4 do
-			local a, b = box[k], box[k % 4 + 1]
-			local out = v.sub(v.scale(v.add(a, b), 0.5), p)
-			d:wall("#8b8d8f", a, b, roof, top, out)
-		end
-		d:floor("#6f7275", box, top)
 	end
 end
 
