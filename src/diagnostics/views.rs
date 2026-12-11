@@ -220,12 +220,18 @@ pub fn view<'a>(
     // Linked triangles' own colors, by triangle number.
     let mut painted = BTreeMap::new();
     for surface in &geometry.surfaces {
-        if replaced.contains(surface.id) {
+        // A textured owner redraws its own geometry, not the models a
+        // generator placed under its ID.
+        if matches!(surface.source, SurfaceSource::MapGeometry) && replaced.contains(surface.id) {
             continue;
         }
         let paint = match (models, &surface.source) {
             (Some((project, root)), SurfaceSource::LinkedGeometry) => {
-                match project.entities.get(surface.id).map(|e| (e, &e.kind)) {
+                let entity = surface
+                    .linked
+                    .as_ref()
+                    .or_else(|| project.entities.get(surface.id));
+                match entity.map(|e| (e, &e.kind)) {
                     Some((entity, crate::EntityKind::LinkedProp { asset, .. })) => {
                         linked::load_linked_paint(entity, root, asset, &mut images)?
                     }
@@ -516,5 +522,74 @@ mod cut_tests {
                 .len(),
             1
         );
+    }
+}
+
+#[cfg(test)]
+mod linked_tests {
+    use super::*;
+    use crate::{BrushOperation, Entity, EntityKind, geometry::EvaluatedMesh};
+
+    /// A generator's models come under their owner's ID; a textured view
+    /// redraws the owner's own geometry, and must still draw them.
+    #[test]
+    fn a_textured_view_draws_the_models_placed_under_an_owner() -> Result<(), String> {
+        let mut project = Project::new("t");
+        let floor = Entity::new(
+            "o",
+            "Owner",
+            EntityKind::Brush {
+                operation: BrushOperation::Add,
+                size: [4., 0.2, 4.],
+                material: None,
+                targets: vec![],
+                mapping: Default::default(),
+                faces: Default::default(),
+                shape: Default::default(),
+            },
+        );
+        project.entities.insert(floor.id.clone(), floor);
+        let mut geometry = Geometry::evaluate(
+            &project,
+            None,
+            super::super::surfaces::GeometryScope::Visual,
+            None,
+        )?;
+        geometry.surfaces.push(super::super::surfaces::Surface {
+            id: "o",
+            source: SurfaceSource::LinkedGeometry,
+            mesh: EvaluatedMesh {
+                entity_id: "o".into(),
+                positions: vec![[-1., 1., -1.], [1., 1., -1.], [0., 1., 1.]],
+                normals: vec![[0., 1., 0.]; 3],
+                uvs: vec![[0.; 2]; 3],
+                indices: vec![0, 2, 1],
+                material: Some("#ff0000".into()),
+                natural_tile: false,
+                detail: Default::default(),
+            },
+            linked: None,
+        });
+        let root = std::env::temp_dir();
+        let (png, _) = view(
+            &geometry,
+            Camera::Framed(DiagnosticView::Top),
+            Lighting::default(),
+            128,
+            128,
+            Some((&project, &root)),
+            None,
+            None,
+        )?;
+        let canvas = crate::texture::decode_image(&png)?;
+        let red = canvas
+            .px
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|p| p[0] > 120 && p[1] < 60 && p[2] < 60)
+            .count();
+        assert!(red > 100, "{red} red pixels");
+        Ok(())
     }
 }

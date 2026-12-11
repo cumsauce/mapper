@@ -30,6 +30,9 @@ pub(super) struct Surface<'a> {
     pub id: &'a str,
     pub source: SurfaceSource,
     pub mesh: EvaluatedMesh,
+    /// The linked model a `LinkedGeometry` surface was loaded from: the
+    /// authored one, or one a generator placed for its owner `id`.
+    pub linked: Option<crate::Entity>,
 }
 
 impl Surface<'_> {
@@ -93,6 +96,7 @@ impl<'a> Geometry<'a> {
                     id: &entity.id,
                     source: SurfaceSource::MapGeometry,
                     mesh,
+                    linked: None,
                 });
             }
         }
@@ -121,9 +125,12 @@ impl<'a> Geometry<'a> {
                         source,
                         collider_geometry(entity, shape).and_then(|mesh| mesh.to_evaluated(entity)),
                     ) {
-                        (Some(source), Ok(mesh)) => {
-                            geometry.surfaces.push(Surface { id, source, mesh })
-                        }
+                        (Some(source), Ok(mesh)) => geometry.surfaces.push(Surface {
+                            id,
+                            source,
+                            mesh,
+                            linked: None,
+                        }),
                         (_, Err(error)) => geometry.unavailable.push(Unavailable {
                             entity_id: id,
                             reason: if source.is_none() {
@@ -145,6 +152,7 @@ impl<'a> Geometry<'a> {
                             id,
                             source: SurfaceSource::LinkedGeometry,
                             mesh,
+                            linked: Some(entity.clone()),
                         }),
                         Err(error) => geometry.unavailable.push(Unavailable {
                             entity_id: id,
