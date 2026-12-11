@@ -323,3 +323,64 @@ fn renderer_switches_between_studio_and_authored_lights() {
     assert_eq!(authored.iter(world).count(), 0);
     assert!(studio.iter(world).all(|light| light.illuminance == 0.));
 }
+
+/// Generated lights (a street's lamps, a prefab's copies) are many; a
+/// shadow-casting point light redraws the scene six times, and a city of
+/// them lost the GPU. Only the lights a person places cast shadows.
+#[test]
+fn only_authored_lights_cast_shadows() {
+    let mut app = App::new();
+    let Ok(mut workspace) = mapper::workspace::Workspace::new(None) else {
+        panic!("failed to create test workspace");
+    };
+    let mut lamp = MapEntity::new(
+        "lamp",
+        "Lamp",
+        EntityKind::Light {
+            light_type: LightType::Point,
+            color: [1., 0.8, 0.6],
+            intensity: 400.,
+            range: 9.,
+        },
+    );
+    lamp.group = Some("g".into());
+    let copy = MapEntity::new(
+        "inst",
+        "Copy",
+        EntityKind::Instance {
+            prefab: "g".into(),
+            pivot: None,
+        },
+    );
+    assert!(
+        workspace
+            .edit(
+                "test".into(),
+                "add".into(),
+                vec![Command::Put { entity: lamp }, Command::Put { entity: copy }],
+            )
+            .is_ok()
+    );
+    app.add_plugins((TaskPoolPlugin::default(), AssetPlugin::default()))
+        .init_resource::<Assets<Mesh>>()
+        .init_resource::<Assets<StandardMaterial>>()
+        .init_resource::<Assets<materials::TerrainMaterial>>()
+        .init_resource::<Assets<materials::LayeredMaterial>>()
+        .init_resource::<Assets<Image>>()
+        .insert_resource(Session(std::sync::Arc::new(Mutex::new(workspace))))
+        .insert_resource(View {
+            shading: Shading::Lit,
+            ..View::default()
+        })
+        .add_systems(Startup, setup)
+        .add_systems(Update, rebuild_scene);
+    app.update();
+    let world = app.world_mut();
+    let mut lights = world.query_filtered::<&PointLight, With<MapDraw>>();
+    let mut shadows: Vec<bool> = lights
+        .iter(world)
+        .map(|light| light.shadow_maps_enabled)
+        .collect();
+    shadows.sort();
+    assert_eq!(shadows, [false, true], "the copy casts none, the lamp does");
+}

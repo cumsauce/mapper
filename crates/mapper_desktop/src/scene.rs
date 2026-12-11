@@ -374,6 +374,7 @@ pub(super) fn rebuild_scene(
                     *color,
                     *intensity,
                     *range,
+                    project.entities.contains_key(&entity.id),
                     project,
                 );
             }
@@ -728,23 +729,28 @@ fn spawn_light(
     color: [f32; 3],
     intensity: f32,
     range: f32,
+    shadows: bool,
     project: &mapper::Project,
 ) {
     let color = Color::srgb(color[0], color[1], color[2]);
+    // Lights a generator places (a street's lamps, a tunnel's) are many,
+    // and a shadow-casting point light redraws the scene six times: a city
+    // of them overran the GPU's time and lost the device. Only lights a
+    // person places cast shadows (`shadows`).
     let mut light = commands.spawn((MapDraw(Some(drawn)), LightDraw, transform));
     match light_type {
         LightType::Point => light.insert(PointLight {
             color,
             intensity,
             range,
-            shadow_maps_enabled: true,
+            shadow_maps_enabled: shadows,
             ..default()
         }),
         LightType::Spot => light.insert(SpotLight {
             color,
             intensity,
             range,
-            shadow_maps_enabled: true,
+            shadow_maps_enabled: shadows,
             ..default()
         }),
         LightType::Directional => light.insert((
