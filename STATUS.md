@@ -16,9 +16,12 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
   pitch along the grade (`props.rotation`). Tests:
   `city_fill/buildings_step_up_a_steep_street_on_plinths` (old code: 18.6 m
   lots), `road_props/parked_cars_sit_along_a_climbing_street` (old: ends
-  0.22 m apart). Open: the back of a building on a cross-slope still cuts
-  into the hill (lower back windows hidden); built-in lot cars are boxes and
-  do not pitch; benches and bus stops stand level.
+  0.22 m apart). Backs cut into a hill: city_fill writes a building
+  `grade` (ground over the floor at each corner) and the shell leaves out
+  windows and service doors the ground covers, near and far
+  (`buildings/a_wall_the_ground_rises_against_is_blind_under_it`; old shell:
+  24 buried glass corners). Open: built-in lot cars are boxes and do not
+  pitch; benches and bus stops stand level.
 - Hilly city fixes (Dec 10, 2026), verified on `~/Documents/city.map` in the
   installed app (audit clean, `view_map` renders of the plaza and a
   boulevard corner):

@@ -142,6 +142,33 @@ local function copy(e, prefab, id, place, outward)
 	}
 end
 
+-- The kind's `grade` (the ground's height over the floor at each footprint
+-- corner) as the ground's world height at a plan point, weighted by
+-- inverse squared distance to the corners; nil without one.
+function M.ground_line(e, base)
+	local grade, footprint = e.kind.grade, e.kind.footprint
+	if type(grade) ~= "table" or #grade ~= #footprint then
+		return nil
+	end
+	local corners = {}
+	for i, p in ipairs(footprint) do
+		local q = geo.transform({ p[1], 0, p[2] }, e.transform)
+		corners[i] = { q[1], q[3], base + (tonumber(grade[i]) or 0) }
+	end
+	return function(p)
+		local sum, weight = 0, 0
+		for _, c in ipairs(corners) do
+			local d2 = (c[1] - p[1]) ^ 2 + (c[2] - p[2]) ^ 2
+			if d2 < 1e-6 then
+				return c[3]
+			end
+			sum += c[3] / d2
+			weight += 1 / d2
+		end
+		return sum / weight
+	end
+end
+
 -- `col` collects the game data (building/data).
 function M.build(ctx, e, col, others)
 	local kind = e.kind
@@ -169,6 +196,12 @@ function M.build(ctx, e, col, others)
 		return
 	end
 	local base = e.transform.translation[2]
+	-- Where a slope rises against a wall (`grade`), openings under the
+	-- ground are left out: the wall is blind there.
+	local ground_at = M.ground_line(e, base)
+	local function under(p, y)
+		return ground_at ~= nil and ground_at(p) > y - 0.05
+	end
 	local function level(floor)
 		if floor == 0 then
 			return base
@@ -228,7 +261,12 @@ function M.build(ctx, e, col, others)
 	local service = nil
 	local want = kind.service_door
 	if want == true or (want == nil and frame ~= nil) then
-		local found = service_lib.candidates(ring, front, facade, shared)
+		local found = {}
+		for _, c in ipairs(service_lib.candidates(ring, front, facade, shared)) do
+			if not under(c.wall, base + 0.3) then
+				found[#found + 1] = c
+			end
+		end
 		if frame and #found > 0 then
 			local door_u = plan_lib.entrance(ring, front, facade) + frame.shift
 			local points = {}
@@ -350,6 +388,11 @@ function M.build(ctx, e, col, others)
 					end
 					w = math.min(w, bay - 0.2)
 					h = math.min(h, height - sill - 0.2)
+					-- Blind where the ground stands over the opening's foot.
+					if not main and under(point(middle, 0), low + sill) then
+						party = true
+						door = false
+					end
 					if door then
 						local found = {
 							at = v.at(point(middle, 0), low),
@@ -643,6 +686,7 @@ end
 function M.far(e, facade, tiers, level, roof, clean, others)
 	local d = draw.new()
 	local crown = tiers[#tiers].ring
+	local ground_at = M.ground_line(e, level(0))
 	for t, tier in ipairs(tiers) do
 		local ring = tier.ring
 		local top_tier = t == #tiers
@@ -689,7 +733,9 @@ function M.far(e, facade, tiers, level, roof, clean, others)
 							local middle = (n + 0.5) * bay
 							local pane = lit and LIT or facade.glass
 							-- None where a neighbour stands against the wall.
-							local blind = touches(others, e.id, v.add(a, v.scale(along, middle)))
+							local here = v.add(a, v.scale(along, middle))
+							local blind = touches(others, e.id, here)
+								or (ground_at ~= nil and ground_at(here) > low + sill - 0.05)
 							if not blind then
 								d:wall(pane, proud(middle - wide / 2), proud(middle + wide / 2), low + sill, low + sill + tall, outward)
 							end

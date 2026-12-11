@@ -413,4 +413,26 @@ return {
 		assert(#new == 0, `{#new} floor sheets when new`)
 		assert(plain > 0, "no plain floor")
 	end,
+	a_wall_the_ground_rises_against_is_blind_under_it = function()
+		-- The ground stands 3 m over the floor along the back (z = 12).
+		t.put({
+			type = "building",
+			footprint = { { 0, 0 }, { 24, 0 }, { 24, 12 }, { 0, 12 } },
+			facade = { floors = 3, glass = "#102030", weather = 0 },
+			grade = { 0, 0, 3, 3 },
+		})
+		t.no_warnings("graded")
+		local front, buried = 0, 0
+		for _, tri in t.triangles("#102030") do
+			for _, p in tri do
+				if p[3] < 0.5 and p[2] < 1 then
+					front += 1
+				elseif p[3] > 11.5 and p[2] < 2.95 then
+					buried += 1
+				end
+			end
+		end
+		assert(front > 0, "no shopfront glass along the front")
+		assert(buried == 0, `{buried} glass corners under the ground at the back`)
+	end,
 }

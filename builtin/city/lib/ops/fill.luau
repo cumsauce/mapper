@@ -72,6 +72,19 @@ local function plinth(y, low)
 	return math.ceil((y - low + 0.3) * 100) / 100
 end
 
+-- The ground's height over a floor at `y` at each corner of a footprint
+-- (a building's `grade`), by `at(p)`; nil where nowhere does it stand
+-- above the floor enough to cover an opening.
+local function grade(footprint, y, at)
+	local out, any = {}, false
+	for i, p in footprint do
+		local h = at(p)
+		out[i] = if h then math.round((h - y) * 100) / 100 else 0
+		any = any or out[i] > 0.3
+	end
+	return if any then out else nil
+end
+
 -- The terrain to sink: `terrain` if given, else the only one on the map.
 local function terrain_of(args)
 	if args.level == false then
@@ -343,15 +356,16 @@ return function(args)
 		end
 		local y, low = seating(footprint, fallback, at)
 		y = y or height(fallback)
-		return y + 0.02, plinth(y, low)
+		return y + 0.02, plinth(y, low), grade(footprint, y, at)
 	end
 	local function building(footprint, f, fallback, extra)
 		local kind = { type = "building", footprint = footprint, facade = f }
 		for key, x in extra or {} do
 			kind[key] = x
 		end
-		local y, depth = seat(footprint, fallback)
+		local y, depth, slope = seat(footprint, fallback)
 		kind.plinth = depth
+		kind.grade = slope
 		local e = add(kind, "Building", y)
 		seats[e.id] = { outline = block_ground, lift = block_lift }
 		fronts[e.id] = fallback
@@ -640,6 +654,7 @@ return function(args)
 				if any and y then
 					entity.transform.translation[2] = y + 0.02
 					entity.kind.plinth = plinth(y, low)
+					entity.kind.grade = grade(entity.kind.footprint, y, draped)
 				end
 			end
 		end
