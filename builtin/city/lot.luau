@@ -202,15 +202,37 @@ local function build(ctx, e)
 		return (h // 256) / 16777216
 	end
 	if fence > 0 then
-		for i = 1, n do
-			local a, b = ring[i], ring[i % n + 1]
+		-- The fence follows the outline without corners closer than a post's
+		-- reach to the one before: a jog of a few centimetres (block backs
+		-- have them) would stand a post where it meets the next rail's side.
+		local line = {}
+		for _, p in ring do
+			if #line == 0 or vec.length(vec.sub(p, line[#line])) >= 0.12 then
+				line[#line + 1] = p
+			end
+		end
+		while #line > 3 and vec.length(vec.sub(line[#line], line[1])) < 0.12 do
+			line[#line] = nil
+		end
+		local stood = {}
+		local function post(p, facing)
+			for _, q in stood do
+				if vec.length(vec.sub(p, q)) < 0.12 then
+					return
+				end
+			end
+			stood[#stood + 1] = p
+			place.block(d, "#6a5844", vec.at(p, height(p)), facing, { 0.1, fence, 0.1 })
+		end
+		local count = #line
+		for i = 1, count do
+			local a, b = line[i], line[i % count + 1]
 			local ab = vec.sub(b, a)
 			local side = vec.length(ab)
 			local facing = vec.right(vec.unit(ab))
 			local posts = math.max(1, math.ceil(geo.length(a, b) / 2))
 			for m = 0, posts - 1 do
-				local p = vec.add(a, vec.scale(ab, m / posts))
-				place.block(d, "#6a5844", vec.at(p, height(p)), facing, { 0.1, fence, 0.1 })
+				post(vec.add(a, vec.scale(ab, m / posts)), facing)
 				local mid = vec.add(a, vec.scale(ab, (m + 0.5) / posts))
 				for _, up in { fence * 0.45, fence * 0.85 } do
 					local base = vec.at(mid, height(mid) + up)

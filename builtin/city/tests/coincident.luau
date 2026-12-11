@@ -24,6 +24,34 @@ local function none(context)
 end
 
 return {
+	-- A yard outline closing with an edge of a few millimetres (as block
+	-- backs can) stands one post at that corner, not two.
+	a_fence_post_stands_once_on_a_tiny_edge = function()
+		local outline = {
+			{ 0, 0.14, 0 }, { 0.2, 0.14, 0 }, { 0.2, 0.14, 5 }, { -8, 0.14, 5 },
+			{ -8, 0.14, -0.003 }, { 0, 0.14, -0.003 },
+		}
+		map.put({
+			id = "yard",
+			name = "yard",
+			transform = IDENTITY,
+			kind = { type = "ground", outline = outline, surface = "grass", fence = 1.7, lift = 0.14 },
+		})
+		none("a fenced yard with a 3 mm edge")
+	end,
+
+	-- A back yard from a town: a 3 cm jog, then a 20 cm edge.
+	a_fence_post_does_not_meet_a_rail_at_a_jog = function()
+		local outline = { { 6.406, 0.14, 0.018 }, { 9.243, 0.14, 0.018 }, { 9.243, 0.14, 5.126 }, { 9.243, 0.14, 10.234 }, { 9.243, 0.14, 15.342 }, { 9.213, 0.14, 15.342 }, { 9.213, 0.14, 15.542 }, { 4.797, 0.14, 15.542 }, { 0.381, 0.14, 15.542 }, { 0.381, 0.14, 10.334 }, { 0.381, 0.14, 5.126 }, { 0.381, 0.14, -0.082 }, { 3.393, 0.14, -0.082 }, { 6.406, 0.14, -0.082 } }
+		map.put({
+			id = "yard",
+			name = "yard",
+			transform = IDENTITY,
+			kind = { type = "ground", outline = outline, surface = "grass", fence = 1.74, lift = 0.14 },
+		})
+		none("a fenced yard with a 3 cm jog")
+	end,
+
 	neighbouring_buildings_of_one_height_do_not_z_fight = function()
 		building("a", { { 0, 0 }, { 10, 0 }, { 10, 8 }, { 0, 8 } })
 		building("b", { { 10, 0 }, { 20, 0 }, { 20, 8 }, { 10, 8 } })

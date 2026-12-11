@@ -37,9 +37,14 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
   Checked: all workspace tests (212 plugin tests across the four plugins),
   clippy (three earlier warnings), `scripts/check-luau.sh`, and
   `mapper --test-plugin` on each plugin. The installed app built a 360 m
-  `city/city_grid` town headless with no plugin problems. Open: its audit
-  flags yard fence posts (`lot.luau` `place.block`, `#6a5844`) overlapping
-  their own faces on sloped lots; that code is unchanged here.
+  `city/city_grid` town headless with no plugin problems.
+  - Fence posts no longer z-fight: block-back yard outlines have edges of a
+    few millimetres or centimetres, which stood a second post in the first
+    or a post against a rail's side. The fence now drops corners within
+    12 cm of the one before (`lot.luau`; two `coincident` tests).
+  - Open, from the same town's audit: neighbouring lots' paving overlaps
+    (`t-b4-13`/`t-b4-14`, `t-b16-53`, 0.1–0.2 m²) and a building wall meets
+    a green patch (`t-b7-14`/`t-b7-26`, 0.01 m²).
 
 - Towers, house types and block interiors (Dec 11, 2026).
   - Downtown towers are composed as base, shaft and top: masonry with
