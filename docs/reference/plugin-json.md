@@ -87,6 +87,7 @@ A script that builds entities of some kinds; see `docs/generators.md`.
 | `kinds` | `{string}` | The `type` values it builds. |
 | `per_entity`? | `boolean` | Each entity builds on its own, so it runs (and is cached) per entity. |
 | `script` | `string` | A `.luau` file in the plugin folder returning `function(ctx)`. |
+| `shards`? | `boolean` | The script splits its work: it runs [`crate::generate::SHARDS`] times side by side, `ctx.shard()` giving each run its `index, count`, and their outputs are joined in shard order and cached as one. |
 | `validate`? | `string?` | A `.luau` file returning `function(kind, data)`, which returns what is wrong with an entity's data or nil. It runs after the kind's schema, for what a schema cannot say, sandboxed and with no map access. |
 
 ## `Hooks`

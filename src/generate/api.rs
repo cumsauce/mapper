@@ -242,6 +242,11 @@ pub(crate) const LUAU: &[crate::api::Luau] = &[
     ),
     crate::api::luau("Ctx.get", "(id: string) -> Entity?", "One entity, or nil."),
     crate::api::luau(
+        "Ctx.shard",
+        "() -> (number, number)",
+        "Which part of its work a generator declared with `shards` does: `index, count`, index from 1. Every part runs the whole script side by side; each builds its share and the outputs are joined in shard order. `1, 1` for any other generator.",
+    ),
+    crate::api::luau(
         "Ctx.seed",
         "(name: string) -> number",
         "A repeatable seed from a name.",
@@ -341,6 +346,8 @@ fn fail(error: impl ToString) -> mlua::Error {
 pub(super) struct Input<'env> {
     pub project: &'env Project,
     pub only: Rc<std::cell::Cell<Option<&'env Entity>>>,
+    /// Which part of a sharded generator's work this run does.
+    pub shard: Rc<std::cell::Cell<(u32, u32)>>,
     pub own: &'env [String],
     pub reads: Rc<RefCell<Reads>>,
 }
@@ -356,6 +363,7 @@ pub(super) fn install<'scope, 'env>(
     let Input {
         project,
         only,
+        shard,
         own,
         reads,
     } = input;
@@ -468,6 +476,7 @@ pub(super) fn install<'scope, 'env>(
     )?;
 
     let ctx = lua.create_table()?;
+    ctx.set("shard", lua.create_function(move |_, ()| Ok(shard.get()))?)?;
     let noted = reads.clone();
     ctx.set(
         "entities",

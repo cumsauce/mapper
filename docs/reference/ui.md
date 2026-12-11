@@ -17,6 +17,7 @@ Definitions for editors: [`types/ui.d.luau`](../../types/ui.d.luau).
 | `ui.avatar` | `(props: AvatarProps & Children) -> Element` | A person's round badge: initials on a colour picked by `seed`, ringed |
 | `ui.button` | `(props: ButtonProps & Children) -> Element` | A button that sends its `action`. With `menu`, it opens its children |
 | `ui.choice` | `(props: ChoiceProps & Children) -> Element` | A labelled choice among `options`, picked from a list under it. |
+| `ui.clip` | `(props: ClipProps & Children) -> Element` | One thing on a lane, drawn by its `variant`. |
 | `ui.color` | `(props: ColorProps & Children) -> Element` | A labelled colour: a swatch that opens red, green and blue sliders. |
 | `ui.column` | `(props: ColumnProps & Children) -> Element` | Children stacked top to bottom, close together. |
 | `ui.dialog` | `(props: DialogProps & Children) -> Element` | A modal card centred over a dim backdrop; its children are its body. |
@@ -24,6 +25,7 @@ Definitions for editors: [`types/ui.d.luau`](../../types/ui.d.luau).
 | `ui.hint` | `(props: HintProps & Children) -> Element` | A short instruction in a bubble, as a mode's tools show. |
 | `ui.item` | `(props: ItemProps & Children) -> Element` | One selectable row of a list or tree. Set `key` for its identity. |
 | `ui.label` | `(props: LabelProps & Children) -> Element` | Plain text, with an optional icon before it. The Mac key symbols ⌘ and |
+| `ui.lane` | `(props: LaneProps & Children) -> Element` | A row of a timeline: a label at the left and its clips (its children) |
 | `ui.list` | `(props: ListProps & Children) -> Element` | A bordered, scrolling box of rows (`item`s, its children), with an add |
 | `ui.note` | `(props: NoteProps & Children) -> Element` | A muted line of explanation. |
 | `ui.number` | `(props: NumberProps & Children) -> Element` | A labelled number box; edits send numbers to `bind`. |
@@ -34,6 +36,7 @@ Definitions for editors: [`types/ui.d.luau`](../../types/ui.d.luau).
 | `ui.spacer` | `(props: SpacerProps & Children) -> Element` | Empty space that grows to fill a row, pushing what follows to its end. |
 | `ui.strip` | `(props: StripProps & Children) -> Element` | A row of tools on a floating panel, or a column with `vertical`. Tools |
 | `ui.text` | `(props: TextProps & Children) -> Element` | A labelled text box; edits send text to `bind`. |
+| `ui.timeline` | `(props: TimelineProps & Children) -> Element` | A ruler and lanes over time, with a playhead. Its children are lanes. |
 | `ui.toggle` | `(props: ToggleProps & Children) -> Element` | A labelled on / off switch. |
 | `ui.tool` | `(props: ToolProps & Children) -> Element` | A tool button: an icon, named on hover, lit when `on`, or with no icon |
 | `ui.vector` | `(props: VectorProps & Children) -> Element` | A label over a row of number boxes, one per value (X, Y, Z by default). |
@@ -87,6 +90,7 @@ Definitions for editors: [`types/ui.d.luau`](../../types/ui.d.luau).
 | `AvatarProps` | from the JSON schema | A person's round badge: initials on a colour picked by `seed`, ringed See `describe_op`. |
 | `ButtonProps` | from the JSON schema | A button that sends its `action`. With `menu`, it opens its children See `describe_op`. |
 | `ChoiceProps` | from the JSON schema | A labelled choice among `options`, picked from a list under it. See `describe_op`. |
+| `ClipProps` | from the JSON schema | One thing on a lane, drawn by its `variant`. See `describe_op`. |
 | `ColorProps` | from the JSON schema | A labelled colour: a swatch that opens red, green and blue sliders. See `describe_op`. |
 | `ColumnProps` | from the JSON schema | Children stacked top to bottom, close together. See `describe_op`. |
 | `DialogProps` | from the JSON schema | A modal card centred over a dim backdrop; its children are its body. See `describe_op`. |
@@ -94,6 +98,7 @@ Definitions for editors: [`types/ui.d.luau`](../../types/ui.d.luau).
 | `HintProps` | from the JSON schema | A short instruction in a bubble, as a mode's tools show. See `describe_op`. |
 | `ItemProps` | from the JSON schema | One selectable row of a list or tree. Set `key` for its identity. See `describe_op`. |
 | `LabelProps` | from the JSON schema | Plain text, with an optional icon before it. The Mac key symbols ⌘ and See `describe_op`. |
+| `LaneProps` | from the JSON schema | A row of a timeline: a label at the left and its clips (its children) See `describe_op`. |
 | `ListProps` | from the JSON schema | A bordered, scrolling box of rows (`item`s, its children), with an add See `describe_op`. |
 | `NoteProps` | from the JSON schema | A muted line of explanation. See `describe_op`. |
 | `NumberProps` | from the JSON schema | A labelled number box; edits send numbers to `bind`. See `describe_op`. |
@@ -104,6 +109,7 @@ Definitions for editors: [`types/ui.d.luau`](../../types/ui.d.luau).
 | `SpacerProps` | from the JSON schema | Empty space that grows to fill a row, pushing what follows to its end. See `describe_op`. |
 | `StripProps` | from the JSON schema | A row of tools on a floating panel, or a column with `vertical`. Tools See `describe_op`. |
 | `TextProps` | from the JSON schema | A labelled text box; edits send text to `bind`. See `describe_op`. |
+| `TimelineProps` | from the JSON schema | A ruler and lanes over time, with a playhead. Its children are lanes. See `describe_op`. |
 | `ToggleProps` | from the JSON schema | A labelled on / off switch. See `describe_op`. |
 | `ToolProps` | from the JSON schema | A tool button: an icon, named on hover, lit when `on`, or with no icon See `describe_op`. |
 | `VectorProps` | from the JSON schema | A label over a row of number boxes, one per value (X, Y, Z by default). See `describe_op`. |
@@ -151,6 +157,27 @@ A labelled choice among `options`, picked from a list under it.
 | `labels`? | `{string}?` | What each option shows, in the same order; the options themselves where missing. |
 | `options` | `{string}` |  |
 | `value` | `string` |  |
+
+### `clip`
+
+One thing on a lane, drawn by its `variant`.
+
+| Field | Type | |
+| --- | --- | --- |
+| `action`? | `string?` | Sent when it is pressed. |
+| `anchor`? | `number?` | The frame it hangs off, drawn as a thin link to its start. |
+| `drag`? | `string?` | The bind that gets `{start, end}` (whole frames) while it is dragged along its lane (a preview) and when it is let go (a change). Without it the clip stays put. |
+| `edges`? | `boolean` | A span's ends can be dragged to change `start` or `end` (with `drag`). |
+| `end`? | `number?` | Where a span or graph ends, in frames. |
+| `label`? | `string` | A span's text, clipped to its length. |
+| `max`? | `number?` | The value at a graph's top; the points' highest when missing. |
+| `min`? | `number?` | The value at a graph's bottom; the points' lowest when missing. |
+| `points`? | `{{number}}` | A graph's points, `[frame, value]`, in frame order. |
+| `selected`? | `boolean` | Drawn selected: outlined in the accent. |
+| `start`? | `number` | Where it starts (or stands, for a key or tick), in frames. |
+| `state`? | `ClipState?` | How sure its place is; missing for known. |
+| `tip`? | `string?` | What it is named on hover. |
+| `variant`? | `ClipVariant` |  |
 
 ### `color`
 
@@ -235,6 +262,17 @@ Plain text, with an optional icon before it. The Mac key symbols ⌘ and ⇧ in 
 | `tone`? | `LabelTone` |  |
 | `wrap`? | `boolean` | Wraps at its container's width (default); else one clipped line. |
 
+### `lane`
+
+A row of a timeline: a label at the left and its clips (its children) along time. Drawn on its own, it is a bare row of clips at 1 px a frame.
+
+| Field | Type | |
+| --- | --- | --- |
+| `action`? | `string?` | Sent when its label is clicked. |
+| `icon`? | `string?` | A kit icon name ([`crate::Icon::named`]) before the label. |
+| `label`? | `string` | The name at the lane's left. |
+| `selected`? | `boolean` | Drawn as the selected lane: its label lit. |
+
 ### `list`
 
 A bordered, scrolling box of rows (`item`s, its children), with an add and a remove button under it when `add` is given.
@@ -291,6 +329,8 @@ A titled group in a panel (Inspector, World).
 
 | Field | Type | |
 | --- | --- | --- |
+| `action`? | `string?` | Sent when the heading of a folding section is clicked. |
+| `fold`? | `boolean?` | A fold arrow before the title: open (body shown) when true, closed (body hidden) when false, no arrow when missing. |
 | `meta`? | `string?` | Short text at the heading's right: a count, a unit. |
 | `title` | `string` |  |
 
@@ -331,7 +371,20 @@ A labelled text box; edits send text to `bind`.
 | `bind` | `string` |  |
 | `commit`? | `Commit` |  |
 | `label` | `string` |  |
+| `lines`? | `number?` | Lines of a taller box under the label, full width, that wraps the text (words of a voice line, a card); a short field beside the label when missing. |
 | `value`? | `string` |  |
+
+### `timeline`
+
+A ruler and lanes over time, with a playhead. Its children are lanes. It fills its parent's width; `extent` frames fit across it.
+
+| Field | Type | |
+| --- | --- | --- |
+| `bind`? | `string?` | The playhead's value: dragging on the ruler or an empty part of a lane sends the frame (a whole number) as a preview while dragged and as a change when let go. Without it the playhead cannot be moved. |
+| `extent`? | `number?` | How many frames fit across the timeline's width; `frames` when missing. |
+| `fps`? | `number` | Frames per second, for the ruler's times (m:ss); 60 when missing. |
+| `frame`? | `number` | Where the playhead stands, in frames; none is drawn when negative. |
+| `frames`? | `number` | The length, in frames. The playhead stays within it. |
 
 ### `toggle`
 

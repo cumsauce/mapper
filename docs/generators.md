@@ -11,7 +11,7 @@ they call for heavy loops is generic and lives in `src/geom/`.
 ## Model
 
 - A **generator kind** is an entity kind a plugin declares in `plugin.json`:
-  `generators: [{script, kinds, per_entity, kind_docs, validate, exports}]`. Its
+  `generators: [{script, kinds, per_entity, shards, kind_docs, validate, exports}]`. Its
   entities are stored as `{"type": "<id>", ...fields}`, the JSON the typed
   city kinds used, so old maps keep loading.
 - `kind_docs.<kind>` is `{about, schema, example, solid, far, links}`. `about`, `schema`
@@ -66,6 +66,16 @@ they call for heavy loops is generic and lives in `src/geom/`.
   (`ctx.get`, `ctx.entities` of other kinds, `ctx.near`) are recorded and checked before a
   cached result is reused, so a repeat lowering costs a hash of the inputs.
   Stale entities of one generator share one Luau state, so modules load once.
+- A whole-map generator declared `"shards": true` runs as 8 parts side by
+  side (`SHARDS`, fixed so the output is the same on any machine), each in its
+  own Luau VM, and `ctx.shard()` gives a part its `index, count`. Every part
+  runs the whole script: it works out what all of them need (the city's road
+  network, solved in about 2% of the build) and then draws its share. Their
+  outputs are joined in shard order and cached as one result. Whatever goes
+  out once (warnings, named data) comes from one part only, by convention
+  the first. The city's `roads.luau` draws every eighth road and node per part;
+  each part still dresses every road in order with a placer that draws
+  nothing (`Placer.dry`), since a road's props make room for those before it.
 
 ## Luau API for generators
 

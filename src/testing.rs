@@ -65,12 +65,11 @@ pub fn run_one(source: &str, name: &str, modules: &BTreeMap<String, String>) -> 
     );
     let mut project = Project::new("test");
     let mut touched = BTreeSet::new();
-    crate::script::run_op(
+    crate::script::run_test(
         &mut project,
         &op,
         modules,
         &serde_json::json!({ "name": name }),
-        0,
         &mut touched,
     )
     .map_err(|e| renumber(&e))
@@ -160,7 +159,16 @@ fn run_file(
             continue;
         }
         outcome.ran += 1;
-        if let Err(message) = run_one(source, &name, modules) {
+        let started = std::time::Instant::now();
+        let result = run_one(source, &name, modules);
+        let took = started.elapsed();
+        if took.as_secs() >= 5 {
+            eprintln!(
+                "slow plugin test {file}/{name}: {:.1} s",
+                took.as_secs_f32()
+            );
+        }
+        if let Err(message) = result {
             outcome.failed.push(Failure {
                 file: file.to_owned(),
                 name,

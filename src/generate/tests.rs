@@ -61,8 +61,8 @@ fn lowered(project: &Project) -> (usize, serde_json::Value) {
 fn repeat_lowering_comes_from_the_cache() {
     let mut project = town("cache_test_", 4);
     let (cold_runs, cold) = lowered(&project);
-    // One road run, one per building.
-    assert_eq!(cold_runs, 5);
+    // The roads as their shards, and one run per building.
+    assert_eq!(cold_runs, crate::generate::SHARDS as usize + 4);
     // A repeat runs no generator (a count, not a timing, so load cannot
     // fail it) and gives the same result.
     let (warm_runs, warm) = lowered(&project);

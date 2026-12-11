@@ -1788,6 +1788,7 @@
     },
     {
       "script": "roads.luau",
+      "shards": true,
       "exports": [
         {
           "file": "lanes.json",

@@ -13,10 +13,16 @@ return function(ctx)
 	local timing = require("road/timing")
 	local crossing = require("road/crossing")
 	local net = network.new(ctx)
+	-- Run as shards side by side (`shards` in plugin.json): each solves the
+	-- network and draws its share of it; the first also publishes the
+	-- network's warnings, transit and game data.
+	network.build(net, ctx)
+	if ctx.shard() ~= 1 then
+		return
+	end
 	for _, warning in net.warnings do
 		ctx.out.warn(warning)
 	end
-	network.build(net, ctx)
 	local stops = transit.stops(net)
 	transit.draw(net, ctx, stops)
 	local all = lanes.lanes(net)

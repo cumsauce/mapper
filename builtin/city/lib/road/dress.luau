@@ -156,8 +156,10 @@ function M.dress(net, ctx, index, openings, placer)
 	local edge = half + profile.sidewalk
 	local P = ax.point
 	-- Piers, moved along where one would land on a road below.
+	-- A dry placer (another shard draws this road) needs only what makes room
+	-- on the network: no piers or barriers, and with `stops` bus stops alone.
 	local every = props.spacing(profile, "pier_column")
-	if every then
+	if every and not placer.dry then
 		local s = from + math.min(every / 2, (to - from) / 2)
 		local n = 0
 		while s < to and n < 2000 do
@@ -219,7 +221,7 @@ function M.dress(net, ctx, index, openings, placer)
 		end
 		-- Barriers along raised edges, round any slip lane.
 		local piece = props.spacing(profile, "barrier")
-		if piece then
+		if piece and not placer.dry then
 			local count = math.min(math.ceil((to - from) / math.max(piece, 0.5)), 5000)
 			local function s_of(k)
 				return from + (((to - from) * k) / count)
@@ -256,7 +258,7 @@ function M.dress(net, ctx, index, openings, placer)
 		end
 		for order, kind in KINDS do
 			local every = props.spacing(profile, kind)
-			if not every then
+			if not every or (placer.stops and kind ~= "bus_stop") then
 				continue
 			end
 			local set = profile.props[kind]

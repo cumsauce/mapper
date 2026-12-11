@@ -40,6 +40,25 @@ use std::{
 };
 
 const TIME: Duration = Duration::from_secs(60);
+
+/// How many parts a sharded generator runs as: fixed, so its output is the
+/// same on any machine, and enough to fill most machines' cores.
+pub const SHARDS: u32 = 8;
+
+/// One run of a generator: of one entity (`only`, for per-entity ones) and
+/// one part of the work (`shard`: index from 1, and count).
+#[derive(Clone, Copy)]
+pub(crate) struct Job<'a> {
+    pub only: Option<&'a Entity>,
+    pub shard: (u32, u32),
+}
+
+impl Job<'_> {
+    pub(crate) const WHOLE: Self = Job {
+        only: None,
+        shard: (1, 1),
+    };
+}
 const MEMORY: usize = 1 << 30;
 
 /// A plugin's script for some entity kinds.
@@ -53,6 +72,8 @@ pub struct Generator {
     /// Whether each entity builds on its own (`per_entity` in the manifest):
     /// it then runs, and is cached, once per entity.
     pub per_entity: bool,
+    /// Whether it runs as [`SHARDS`] parts side by side (`shards`).
+    pub shards: bool,
     /// What each kind is, its schema, example and solidity (`kind_docs`).
     pub docs: BTreeMap<String, KindDoc>,
     /// Source of the `validate` script: `function(kind, data)` returning
@@ -132,7 +153,16 @@ pub fn generate(project: &Project) -> Output {
 
 #[cfg(test)]
 pub(crate) fn run(project: &Project, generator: &Generator) -> Result<Output, String> {
-    run_each(project, generator, &[None])
+    if generator.shards {
+        let parts: Vec<Job> = (1..=SHARDS)
+            .map(|i| Job {
+                only: None,
+                shard: (i, SHARDS),
+            })
+            .collect();
+        return cache::joined(run_each(project, generator, &parts)).map(|(made, _)| made);
+    }
+    run_each(project, generator, &[Job::WHOLE])
         .pop()
         .expect("one run")
         .map(|(made, _)| made)
@@ -148,7 +178,7 @@ pub(crate) fn run(project: &Project, generator: &Generator) -> Result<Output, St
 fn run_spread<'a>(
     project: &'a Project,
     generator: &Generator,
-    each: &[Option<&'a Entity>],
+    each: &[Job<'a>],
 ) -> Vec<Result<(Output, cache::Reads), String>> {
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
     if each.len() < 2 || threads < 2 {
@@ -157,7 +187,7 @@ fn run_spread<'a>(
     // Several batches a core, so one slow entity does not hold the rest up,
     // and few enough that setting up a VM stays a small part.
     let size = each.len().div_ceil(threads * 3).max(1);
-    let batches: Vec<&[Option<&Entity>]> = each.chunks(size).collect();
+    let batches: Vec<&[Job]> = each.chunks(size).collect();
     #[cfg(test)]
     let asker = std::thread::current().id();
     // The plugins in use may be this thread's own (an operation's project).
@@ -194,7 +224,7 @@ fn run_spread<'a>(
 fn run_each<'a>(
     project: &'a Project,
     generator: &Generator,
-    each: &[Option<&'a Entity>],
+    each: &[Job<'a>],
 ) -> Vec<Result<(Output, cache::Reads), String>> {
     let fail = |e: mlua::Error| format!("{e}");
     let mut results = Vec::new();
@@ -211,6 +241,7 @@ fn run_each<'a>(
     let out = Rc::new(RefCell::new(Output::default()));
     let reads = Rc::new(RefCell::new(cache::Reads::default()));
     let only = Rc::new(std::cell::Cell::new(None));
+    let shard = Rc::new(std::cell::Cell::new((1, 1)));
     let setup = lua.set_memory_limit(MEMORY).and_then(|_| {
         lua.scope(|scope| {
             let ctx = api::install(
@@ -219,6 +250,7 @@ fn run_each<'a>(
                 api::Input {
                     project,
                     only: only.clone(),
+                    shard: shard.clone(),
                     own: &generator.kinds,
                     reads: reads.clone(),
                 },
@@ -230,7 +262,8 @@ fn run_each<'a>(
             for one in each {
                 #[cfg(test)]
                 RUNS.set(RUNS.get() + 1);
-                only.set(*one);
+                only.set(one.only);
+                shard.set(one.shard);
                 started.set(Instant::now());
                 let ran = main.call::<()>(ctx.clone());
                 let made = out.take();

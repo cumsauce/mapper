@@ -131,6 +131,11 @@ pub struct GeneratorDecl {
     /// Each entity builds on its own, so it runs (and is cached) per entity.
     #[serde(default)]
     pub per_entity: bool,
+    /// The script splits its work: it runs [`crate::generate::SHARDS`] times
+    /// side by side, `ctx.shard()` giving each run its `index, count`, and
+    /// their outputs are joined in shard order and cached as one.
+    #[serde(default)]
+    pub shards: bool,
     /// What each kind is, for `describe_op`, checks and export.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub kind_docs: BTreeMap<String, KindDoc>,

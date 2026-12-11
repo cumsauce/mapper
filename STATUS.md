@@ -103,8 +103,10 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
   - Roads meet their intersection plates at its height (a vertical curve
     at the setback left a ~9 cm step showing terrain across the mouth);
     st-z70-2 ends at 7.292 by a plate at 7.288.
-  - Open: the full plugin suite can time out the cloverleaf test under
-    heavy machine load (it passes alone; 20 s script limit).
+  - The cloverleaf test no longer times out under load: plugin tests run
+    under their own 300 s limit (`script::run_test`), not one op's 20 s,
+    and the runner names any test over 5 s (cloverleaf 8.9 s, a draped
+    lot 9.2 s in a parallel release run).
 - KTX2 textures (Dec 10, 2026): linked models may use KTX2 textures as
   Modeler's `game` export writes them (BC7/BC5/BC4, zstd). The window's
   Bevy build has `ktx2`, `zstd_rust` and `jpeg`; `view_map` decodes KTX2
@@ -621,7 +623,7 @@ climbing, lamp brightness and large-map frame rate in play.
   `view_map` already had a free `camera`.
 - Route failures now name the obstacle that cuts the route first (`blocks the
   route: ...`), then the rest (`also stopped: ...`). The change is in the
-  sibling Modeler's `scene_queries::walk::leg` and is uncommitted there.
+  sibling Modeler's `scene_queries::walk::leg`, committed there as 91bc8c1e.
 
 ## Speed: where Rust would help (Dec 10, 2026)
 
@@ -637,9 +639,14 @@ Measured on a 36-block city with 381 buildings (release build):
   every core, a Luau VM per batch (`generate::run_spread`, with the
   caller's plugins in use on each worker): the city's full build went from
   3.5 s to 1.7 s, the same output as a serial run (cache test).
-- Roads are one job (the network). Splitting it needs the network solved
-  first (crossings, setbacks), then each road dressed on its own: a
-  plugin change, as two generator phases.
+- Done (Dec 11): roads run as 8 shards side by side (`"shards": true` on a
+  generator, `ctx.shard()`; `docs/generators.md`). Each shard solves the
+  network (~2% of the build) and draws every eighth road and node; it
+  dry-dresses only the earlier roads that chain to its own, so props make
+  room exactly as in a serial run. `spacing.keep` now files kept props in
+  5 m cells (it scanned every prop kept on the network, quadratic). The
+  `speed` benchmark (5,932 entities, same count): cold 2.13 s before, 1.83 s
+  serial with the cells, 0.75 s sharded.
 - Luau-spawned tasks are not needed: a VM is single-threaded, a task would
   copy its inputs into another VM, and results would arrive in any order.
   Parallelism belongs where jobs are already independent (per-entity runs,
@@ -667,4 +674,6 @@ resuming. Record the next verified outcome and any specific blockers here.
   keeps only the chunks it touched. Old files read fine and convert on edit.
 - `save_map { compact: true }` squashes history, keeping 50 edits for undo.
 - Tests in `src/collab.rs` cover growth per edit, old-format reads and squashing.
-  Not yet measured on a long real session; not installed.
+- Measured (Dec 11, release, headless): 800 m terrain 375 KB; plus a 5x5
+  hilly `city_grid` 1.53 MB; each `terrain_sculpt` then adds about 14 KB
+  (100 sculpts: 3.10 MB); `save_map {compact: true}` gives 1.42 MB.

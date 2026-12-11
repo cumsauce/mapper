@@ -4,7 +4,7 @@
 //! it read through `ctx.entities` and `ctx.get` is recorded and checked again
 //! before a cached output is reused. A repeat `lower` of an unchanged map costs
 //! about a hash of its inputs.
-use super::{Generator, Output, run_spread};
+use super::{Generator, Job, Output, SHARDS, run_spread};
 use crate::{Entity, EntityKind, Project};
 use std::{
     collections::{BTreeSet, HashMap, hash_map::DefaultHasher},
@@ -66,6 +66,13 @@ impl Reads {
 
     pub(super) fn near(&mut self, kind: &str, area: [f64; 4]) {
         self.near.insert((kind.to_owned(), area.map(f64::to_bits)));
+    }
+
+    /// What another run read, added to these.
+    pub(super) fn extend(&mut self, other: Reads) {
+        self.kinds.extend(other.kinds);
+        self.ids.extend(other.ids);
+        self.near.extend(other.near);
     }
 
     pub(super) fn id(&mut self, id: &str) {
@@ -228,20 +235,37 @@ pub(super) fn generate(inputs: &Inputs, generator: &Generator, script: u64, tota
         }
         h.finish()
     };
-    let jobs: Vec<(u64, Option<&Entity>)> = if generator.per_entity {
-        mine.iter().map(|e| (key(&[e]), Some(*e))).collect()
+    let jobs: Vec<(u64, Job)> = if generator.per_entity {
+        mine.iter()
+            .map(|e| {
+                let job = Job {
+                    only: Some(*e),
+                    shard: (1, 1),
+                };
+                (key(&[e]), job)
+            })
+            .collect()
     } else {
-        vec![(key(&mine), None)]
+        vec![(key(&mine), Job::WHOLE)]
     };
     let known: Vec<Option<Arc<Output>>> = jobs.iter().map(|(k, _)| lookup(inputs, *k)).collect();
-    let stale: Vec<Option<&Entity>> = jobs
+    let stale: Vec<Job> = jobs
         .iter()
         .zip(&known)
         .filter(|(_, k)| k.is_none())
-        .map(|((_, e), _)| *e)
+        .map(|((_, job), _)| *job)
         .collect();
     let mut fresh = if stale.is_empty() {
         Vec::new()
+    } else if generator.shards {
+        // One job, run as parts side by side and joined back into one.
+        let parts: Vec<Job> = (1..=SHARDS)
+            .map(|i| Job {
+                only: None,
+                shard: (i, SHARDS),
+            })
+            .collect();
+        vec![joined(run_spread(inputs.project, generator, &parts))]
     } else {
         run_spread(inputs.project, generator, &stale)
     }
@@ -275,6 +299,21 @@ pub(super) fn generate(inputs: &Inputs, generator: &Generator, script: u64, tota
             )),
         }
     }
+}
+
+/// A sharded run's parts as one output, in shard order: the first error
+/// fails it all.
+pub(super) fn joined(
+    parts: Vec<Result<(Output, Reads), String>>,
+) -> Result<(Output, Reads), String> {
+    let mut total = Output::default();
+    let mut read = Reads::default();
+    for part in parts {
+        let (made, reads) = part?;
+        add(&mut total, &made);
+        read.extend(reads);
+    }
+    Ok((total, read))
 }
 
 /// The cached output under `key`, if what it read is unchanged.

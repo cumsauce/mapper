@@ -109,6 +109,7 @@ impl Plugin {
                     entry: entry_source,
                     modules: modules.clone(),
                     per_entity: decl.per_entity,
+                    shards: decl.shards,
                     docs: decl.kind_docs.clone(),
                     validator: decl.validate.as_deref().and_then(entry),
                     exports: decl.exports.clone(),

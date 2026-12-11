@@ -290,6 +290,8 @@ export type Ctx = {
 	near: (kind: string, area: {number}) -> {Entity},
 	--- One entity, or nil.
 	get: (id: string) -> Entity?,
+	--- Which part of its work a generator declared with `shards` does: `index, count`, index from 1. Every part runs the whole script side by side; each builds its share and the outputs are joined in shard order. `1, 1` for any other generator.
+	shard: () -> (number, number),
 	--- A repeatable seed from a name.
 	seed: (name: string) -> number,
 	--- Where the generator puts what it makes.

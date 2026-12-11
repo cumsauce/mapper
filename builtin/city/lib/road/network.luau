@@ -501,7 +501,49 @@ function M.build(net, ctx)
 		near:emit(`{owner.id}#kerb`, owner.name, owner.group, "near")
 		far:emit(owner.id, owner.name, owner.group, "far")
 	end
+	-- A sharded run draws only its share of roads and nodes. A road's props
+	-- make room for those of the roads before it, so a shard also dresses,
+	-- drawing nothing, every earlier road that reaches one of its own through
+	-- a chain of roads whose edges come within a prop's room of each other.
+	-- The first shard dresses the rest for their bus stops alone, which
+	-- always stand, for the network's list of stops.
+	local shard, shards = ctx.shard()
+	local function mine(n)
+		return (n - 1) % shards + 1 == shard
+	end
+	local boxes = {}
 	for index, road in net.roads do
+		local reach = width(road.profile) / 2 + road.profile.sidewalk + 5
+		local box = { math.huge, math.huge, -math.huge, -math.huge }
+		for _, x in road.axis.stations do
+			box = { math.min(box[1], x.p[1] - reach), math.min(box[2], x.p[2] - reach),
+				math.max(box[3], x.p[1] + reach), math.max(box[4], x.p[2] + reach) }
+		end
+		boxes[index] = box
+	end
+	local function meet(a, b)
+		return a[1] <= b[3] and b[1] <= a[3] and a[2] <= b[4] and b[2] <= a[4]
+	end
+	local needed = {}
+	for index = #net.roads, 1, -1 do
+		needed[index] = mine(index)
+		if not needed[index] then
+			for later = index + 1, #net.roads do
+				if needed[later] and meet(boxes[index], boxes[later]) then
+					needed[index] = true
+					break
+				end
+			end
+		end
+	end
+	for index, road in net.roads do
+		if not mine(index) then
+			if needed[index] or shard == 1 then
+				local stops = not needed[index]
+				dress.dress(net, ctx, index, M.openings(net, index), props.Placer.dry(ctx, stops))
+			end
+			continue
+		end
 		local drawing = draw.new()
 		local near, far = kerb.levels(drawing)
 		local openings = M.openings(net, index)
@@ -520,7 +562,10 @@ function M.build(net, ctx)
 		emit(drawing, near, far, road.entity, road.id, road.profile.weather, road.profile.grain)
 		dress.furnish(ctx, road, openings)
 	end
-	for _, id in net.order do
+	for n, id in net.order do
+		if not mine(n) then
+			continue
+		end
 		local node = net.nodes[id]
 		local drawing = draw.new()
 		local near, far = kerb.levels(drawing)

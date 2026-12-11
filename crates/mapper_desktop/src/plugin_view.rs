@@ -388,6 +388,7 @@ pub(super) fn control(
             bind,
             value: shown(value),
             commit,
+            ..Default::default()
         }),
     }
 }
@@ -564,7 +565,7 @@ fn sections_of(
             made.push(
                 Element::of(props::Section {
                     title: section.title.clone(),
-                    meta: None,
+                    ..Default::default()
                 })
                 .children(items),
             );

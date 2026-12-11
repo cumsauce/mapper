@@ -156,6 +156,23 @@ function Placer.new(ctx, drawing)
 	}, Placer)
 end
 
+-- Does nothing it is asked, drawing included: for a road another shard
+-- draws, dressed only for what it leaves on the network (room taken, stops).
+local function nothing() end
+local NOTHING = setmetatable({}, {
+	__index = function()
+		return nothing
+	end,
+})
+-- With `stops`, it dresses only bus stops (for net.bus_stops).
+function Placer.dry(ctx, stops)
+	return setmetatable({ ctx = ctx, drawing = NOTHING, dry = true, stops = stops }, {
+		__index = function()
+			return nothing
+		end,
+	})
+end
+
 function Placer:model(owner, profile, kind, id, base, facing, tall, rise)
 	local prop = profile.props and profile.props[kind]
 	if not prop then

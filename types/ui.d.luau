@@ -122,6 +122,42 @@ export type ChoiceProps = {
 	options: {string},
 	value: string,
 }
+--- One thing on a lane, drawn by its `variant`.
+export type ClipProps = {
+	--- Sent when it is pressed.
+	action: string?,
+	--- The frame it hangs off, drawn as a thin link to its start.
+	anchor: number?,
+	--- The bind that gets `{start, end}` (whole frames) while it is dragged
+	--- along its lane (a preview) and when it is let go (a change). Without
+	--- it the clip stays put.
+	drag: string?,
+	--- A span's ends can be dragged to change `start` or `end` (with `drag`).
+	edges: boolean?,
+	--- Where a span or graph ends, in frames.
+	end: number?,
+	--- A span's text, clipped to its length.
+	label: string?,
+	--- The value at a graph's top; the points' highest when missing.
+	max: number?,
+	--- The value at a graph's bottom; the points' lowest when missing.
+	min: number?,
+	--- A graph's points, `[frame, value]`, in frame order.
+	points: {{number}}?,
+	--- Drawn selected: outlined in the accent.
+	selected: boolean?,
+	--- Where it starts (or stands, for a key or tick), in frames.
+	start: number?,
+	--- How sure its place is; missing for known.
+	state: ClipState?,
+	--- What it is named on hover.
+	tip: string?,
+	variant: ClipVariant?,
+}
+--- How sure a clip's place is. Missing means known.
+export type ClipState = "estimate" | "pending" | "stale"
+--- How a clip is drawn.
+export type ClipVariant = "span" | "key" | "tick" | "graph"
 export type ColliderShape = {
 	size: {number},
 	type: "box",
@@ -346,9 +382,21 @@ export type LabelProps = {
 	wrap: boolean?,
 }
 --- How large a label is.
-export type LabelSize = "small" | "body" | "title"
+export type LabelSize = "small" | "body" | "title" | "mono"
 --- How strongly a label reads.
 export type LabelTone = "fg" | "dim" | "faint" | "bad" | "accent"
+--- A row of a timeline: a label at the left and its clips (its children)
+--- along time. Drawn on its own, it is a bare row of clips at 1 px a frame.
+export type LaneProps = {
+	--- Sent when its label is clicked.
+	action: string?,
+	--- A kit icon name ([`crate::Icon::named`]) before the label.
+	icon: string?,
+	--- The name at the lane's left.
+	label: string?,
+	--- Drawn as the selected lane: its label lit.
+	selected: boolean?,
+}
 --- Which Bevy light a `light` entity becomes. Spot, directional and rect
 --- lights shine along the entity's local -Z axis. `intensity` is lumens,
 --- except for directional lights (lux). Directional lights ignore `range`.
@@ -408,6 +456,11 @@ export type PopoverProps = {
 export type RowProps = {}
 --- A titled group in a panel (Inspector, World).
 export type SectionProps = {
+	--- Sent when the heading of a folding section is clicked.
+	action: string?,
+	--- A fold arrow before the title: open (body shown) when true, closed
+	--- (body hidden) when false, no arrow when missing.
+	fold: boolean?,
 	--- Short text at the heading's right: a count, a unit.
 	meta: string?,
 	title: string,
@@ -463,7 +516,28 @@ export type TextProps = {
 	bind: string,
 	commit: Commit?,
 	label: string,
+	--- Lines of a taller box under the label, full width, that wraps the
+	--- text (words of a voice line, a card); a short field beside the label
+	--- when missing.
+	lines: number?,
 	value: string?,
+}
+--- A ruler and lanes over time, with a playhead. Its children are lanes.
+--- It fills its parent's width; `extent` frames fit across it.
+export type TimelineProps = {
+	--- The playhead's value: dragging on the ruler or an empty part of a
+	--- lane sends the frame (a whole number) as a preview while dragged and
+	--- as a change when let go. Without it the playhead cannot be moved.
+	bind: string?,
+	--- How many frames fit across the timeline's width; `frames` when
+	--- missing.
+	extent: number?,
+	--- Frames per second, for the ruler's times (m:ss); 60 when missing.
+	fps: number?,
+	--- Where the playhead stands, in frames; none is drawn when negative.
+	frame: number?,
+	--- The length, in frames. The playhead stays within it.
+	frames: number?,
 }
 --- A labelled on / off switch.
 export type ToggleProps = {
@@ -521,6 +595,8 @@ declare ui: {
 	button: (props: ButtonProps & Children) -> Element,
 	--- A labelled choice among `options`, picked from a list under it.
 	choice: (props: ChoiceProps & Children) -> Element,
+	--- One thing on a lane, drawn by its `variant`.
+	clip: (props: ClipProps & Children) -> Element,
 	--- A labelled colour: a swatch that opens red, green and blue sliders.
 	color: (props: ColorProps & Children) -> Element,
 	--- Children stacked top to bottom, close together.
@@ -535,6 +611,8 @@ declare ui: {
 	item: (props: ItemProps & Children) -> Element,
 	--- Plain text, with an optional icon before it. The Mac key symbols ⌘ and
 	label: (props: LabelProps & Children) -> Element,
+	--- A row of a timeline: a label at the left and its clips (its children)
+	lane: (props: LaneProps & Children) -> Element,
 	--- A bordered, scrolling box of rows (`item`s, its children), with an add
 	list: (props: ListProps & Children) -> Element,
 	--- A muted line of explanation.
@@ -555,6 +633,8 @@ declare ui: {
 	strip: (props: StripProps & Children) -> Element,
 	--- A labelled text box; edits send text to `bind`.
 	text: (props: TextProps & Children) -> Element,
+	--- A ruler and lanes over time, with a playhead. Its children are lanes.
+	timeline: (props: TimelineProps & Children) -> Element,
 	--- A labelled on / off switch.
 	toggle: (props: ToggleProps & Children) -> Element,
 	--- A tool button: an icon, named on hover, lit when `on`, or with no icon

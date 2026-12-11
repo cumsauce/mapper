@@ -16,6 +16,9 @@ mod senses;
 pub(crate) use senses::{LUAU as SENSES, SHAPES};
 
 const TIME: Duration = Duration::from_secs(20);
+/// A plugin test runs many ops in one script, often on a loaded machine
+/// running every test file at once: it gets longer than one op.
+const TEST_TIME: Duration = Duration::from_secs(300);
 const MEMORY: usize = 256 << 20;
 
 /// Whole numbers become integers, which counts and indices need.
@@ -204,6 +207,7 @@ pub fn run(
         modules,
         run_id,
         touched,
+        TIME,
     )
     .map(|_| ())
     .map_err(|e| format!("script: {e}"))
@@ -227,6 +231,29 @@ pub fn run_op(
         modules,
         None,
         touched,
+        TIME,
+    )
+    .map(|_| ())
+    .map_err(|e| message(&e))
+}
+
+/// Runs a plugin test written as an op, with [`TEST_TIME`] to finish.
+pub fn run_test(
+    project: &mut Project,
+    source: &str,
+    modules: &BTreeMap<String, String>,
+    args: &serde_json::Value,
+    touched: &mut BTreeSet<String>,
+) -> Result<(), String> {
+    execute(
+        project,
+        Program::Op(source),
+        args,
+        0,
+        modules,
+        None,
+        touched,
+        TEST_TIME,
     )
     .map(|_| ())
     .map_err(|e| message(&e))
@@ -256,6 +283,7 @@ pub fn run_hook(
         modules,
         None,
         touched,
+        TIME,
     )
     .map_err(|e| message(&e))?;
     match found {
@@ -291,6 +319,7 @@ pub fn run_report(
         modules,
         None,
         &mut touched,
+        TIME,
     )
     .map_err(|e| message(&e))
 }
@@ -309,6 +338,7 @@ fn message(error: &mlua::Error) -> String {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn execute(
     project: &mut Project,
     program: Program,
@@ -317,12 +347,13 @@ fn execute(
     modules: &BTreeMap<String, String>,
     run_id: Option<&str>,
     touched: &mut BTreeSet<String>,
+    time: Duration,
 ) -> mlua::Result<serde_json::Value> {
     let lua = Lua::new();
     lua.set_memory_limit(MEMORY)?;
     let started = Instant::now();
     lua.set_interrupt(move |_| {
-        if started.elapsed() > TIME {
+        if started.elapsed() > time {
             Err(mlua::Error::runtime("the script ran for too long"))
         } else {
             Ok(VmState::Continue)

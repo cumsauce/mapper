@@ -27,8 +27,14 @@ M.ROOM = {
 	speed_sign = { 0.1, 0.4 },
 }
 
+-- Kept items are filed in square cells this wide, so a check looks only at
+-- the cells near it, not at everything kept so far.
+local CELL = 5
+
 function M.new()
-	local kept = {}
+	local cells = {}
+	-- The widest room kept, so a check knows how many cells to look across.
+	local widest = 0
 	local s = {}
 	function s.keep(kind, p, size, force)
 		local room = M.ROOM[kind]
@@ -38,15 +44,30 @@ function M.new()
 		if not room then
 			return true
 		end
-		for _, o in if force then {} else kept do
-			local apart = v.length(v.sub(p, o.p))
-			for layer = 1, 2 do
-				if room[layer] > 0 and o.room[layer] > 0 and apart < room[layer] + o.room[layer] then
-					return false
+		local cx, cz = math.floor(p[1] / CELL), math.floor(p[2] / CELL)
+		if not force then
+			local r = math.ceil((math.max(room[1], room[2]) + widest) / CELL)
+			for i = cx - r, cx + r do
+				for j = cz - r, cz + r do
+					for _, o in cells[i * 65536 + j] or {} do
+						local apart = v.length(v.sub(p, o.p))
+						for layer = 1, 2 do
+							if room[layer] > 0 and o.room[layer] > 0 and apart < room[layer] + o.room[layer] then
+								return false
+							end
+						end
+					end
 				end
 			end
 		end
-		kept[#kept + 1] = { p = p, room = room }
+		local key = cx * 65536 + cz
+		local cell = cells[key]
+		if not cell then
+			cell = {}
+			cells[key] = cell
+		end
+		cell[#cell + 1] = { p = p, room = room }
+		widest = math.max(widest, room[1], room[2])
 		return true
 	end
 	return s

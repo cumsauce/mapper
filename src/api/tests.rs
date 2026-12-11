@@ -136,6 +136,7 @@ for _, m in {{ {} }} do if d[m] ~= nil then table.insert(found, "Draw:" .. m) en
         entry: format!("return function(ctx)\n{}\nend", walker(&extra)),
         modules: Default::default(),
         per_entity: false,
+        shards: false,
         docs: Default::default(),
         validator: None,
         exports: Vec::new(),
