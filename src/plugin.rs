@@ -42,6 +42,11 @@ pub struct Manifest {
     /// as the map opens.
     #[serde(default = "first_schema")]
     pub schema: u32,
+    /// Data files (`keep_clear.json`) whose keys are entity kinds that other
+    /// plugins define. A key no plugin in use defines is reported as a
+    /// problem, as the file would otherwise do nothing without a word.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub kind_data: Vec<String>,
     #[serde(default)]
     pub tools: Vec<Tool>,
     /// Where the editor offers the tools: buttons, strips, sections, menus.

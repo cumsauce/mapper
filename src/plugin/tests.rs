@@ -690,3 +690,19 @@ fn a_migrate_hook_rewrites_old_entities_and_proposals() {
         assert_eq!(data["width"], 3);
     });
 }
+
+/// A kind-keyed data file that names a kind nobody defines is a problem.
+#[test]
+fn kind_data_naming_an_undefined_kind_is_a_problem() {
+    let (_h, reader) = throwaway(
+        "reader",
+        json!({"kind_data": ["clear.json"], "generators": [{"script": "g.luau", "kinds": ["seen"]}]}),
+        &[
+            ("g.luau", "return function(ctx) end"),
+            ("clear.json", r#"{"seen": {}, "ghost": {}}"#),
+        ],
+    );
+    let active = registry::Active::new(vec![std::sync::Arc::new(reader)]);
+    assert!(active.problems.iter().any(|p| p.contains("`ghost`")));
+    assert!(!active.problems.iter().any(|p| p.contains("`seen`")));
+}

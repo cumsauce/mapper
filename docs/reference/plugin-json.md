@@ -16,6 +16,7 @@ Every field of a plugin's manifest. Types are written as Luau types: `{T}` is a 
 | `hooks`? | `Hooks` | Scripts run after core edits, so the plugin can tidy what they leave. |
 | `icon`? | `string?` | A PNG or SVG file in the plugin folder, shown in Settings. |
 | `id` | `string` | Names the install folder and is what projects record. |
+| `kind_data`? | `{string}` | Data files (`keep_clear.json`) whose keys are entity kinds that other plugins define. A key no plugin in use defines is reported as a problem, as the file would otherwise do nothing without a word. |
 | `name` | `string` |  |
 | `ops`? | `{OpDecl}` | Shaping ops this plugin adds, run with `shape_map` like core ones. |
 | `reports`? | `{ReportDecl}` | Read-only reports on the map in this plugin's terms, run with `plugin_report`. |

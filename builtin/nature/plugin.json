@@ -7,6 +7,10 @@
   "depends": [
     "std"
   ],
+  "kind_data": [
+    "keep_clear.json",
+    "stand_on.json"
+  ],
   "generators": [
     {
       "script": "planting.luau",

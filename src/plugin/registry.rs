@@ -449,6 +449,23 @@ impl Active {
                 }
             }
         }
+        // A kind-keyed data file naming a kind no plugin in use defines.
+        let defined: std::collections::BTreeSet<String> = plugins
+            .iter()
+            .flat_map(|p| p.manifest.generators.iter().flat_map(|g| g.kinds.clone()))
+            .collect();
+        for plugin in &plugins {
+            for name in &plugin.manifest.kind_data {
+                for key in data.get(name).into_iter().flat_map(|d| d.keys()) {
+                    if !defined.contains(key) {
+                        problems.push(format!(
+                            "plugin `{}`: `{name}` names kind `{key}`, which no plugin in use defines",
+                            plugin.id()
+                        ));
+                    }
+                }
+            }
+        }
         // Data files are read by generators too: a change runs them again.
         let data_hash = {
             use std::hash::{Hash, Hasher};
