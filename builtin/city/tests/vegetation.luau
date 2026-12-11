@@ -110,14 +110,6 @@ return {
 		end
 	end,
 
-	plants_false_plants_nothing = function()
-		places.block(50)
-		places.fill("park", { plants = false })
-		local count = #map.list("planting")
-		assert(count == 0, `{count} plantings with plants false`)
-		assert(#plants() == 0, "plants without plantings")
-	end,
-
 	a_filled_park_gets_trees_and_bushes_off_its_paths = function()
 		places.block(50)
 		places.fill("park")

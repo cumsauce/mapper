@@ -761,8 +761,7 @@ street; the paths' walks keep them off the paths) and house yards (in
 `houses` and `suburb`: a tree or two and bushes in the front yard, a hedge
 along the street up to the driveway, bushes and a small tree in the back
 garden; per block one `Yard planting` with a part per yard and one `Hedges`
-with a part per hedge). `plants: false` leaves them out, and a park's ground scatters plain
-trees as before; `city_grid` passes `plants` on. A street or ground tree
+with a part per hedge). A street or ground tree
 (`props.tree`) takes a catalogue style with `plant`:
 `"props": {"tree": {"plant": "conifer"}}`.
 

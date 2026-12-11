@@ -217,13 +217,6 @@
         ],
         "description": "Grounds follow the terrain (default true)."
       },
-      "plants": {
-        "type": [
-          "boolean",
-          "null"
-        ],
-        "description": "Parks and house yards get plantings, as in `city_fill` (default true)."
-      },
       "garages": {
         "type": [
           "boolean",

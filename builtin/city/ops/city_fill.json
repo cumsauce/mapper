@@ -131,14 +131,6 @@
           "null"
         ],
         "description": "For suburb: how far the terrain levelling under new streets eases back. Default 6."
-      },
-      "plants": {
-        "type": [
-          "boolean",
-          "null"
-        ],
-        "description": "Parks and house yards get `planting` entities (default true): clumped trees and bushes in a park, a tree or two and bushes in front and back yards and a hedge along the street; false leaves them out (a park's ground scatters plain trees as before).",
-        "default": true
       }
     },
     "required": [

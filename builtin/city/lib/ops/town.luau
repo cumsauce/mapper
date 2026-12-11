@@ -98,7 +98,6 @@ return function(args, centre)
 			terrain = args.terrain,
 			level = args.level,
 			drape = args.drape,
-			plants = args.plants,
 			garages = args.garages,
 			water_level = args.water_level,
 			margin = args.margin,

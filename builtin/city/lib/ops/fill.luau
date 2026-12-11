@@ -9,9 +9,9 @@
 -- (lib/lot/drape). Plaza, waterfront and suburb lay out a block in their own
 -- modules (lib/lot/<district>), through the helpers `F` below. Every building
 -- gets an `address` on the street it fronts (lib/lot/address); plazas,
--- promenades and park paths carry `walks` for the walk graph. Unless
--- `plants` is false, parks and house yards get `planting` entities (trees,
--- bushes, hedges; see planting.luau) instead of a ground's scattered trees.
+-- promenades and park paths carry `walks` for the walk graph. Parks and house
+-- yards get `planting` entities (trees, bushes, hedges; see nature's
+-- planting.luau).
 --   {"op": "city_fill", "id": "old-town", "district": "midtown"}
 local v = require("@std/vec")
 local net = require("ops/net")
@@ -110,7 +110,7 @@ local SURFACE = {
 	midtown = { "paving", 0 },
 	houses = { "grass", 0 },
 	industrial = { "gravel", 0 },
-	park = { "grass", 9 },
+	park = { "grass", 0 },
 	parking = { "parking", 0 },
 }
 
@@ -224,7 +224,6 @@ return function(args)
 		net.fail("no block there: blocks are ground fully enclosed by roads")
 	end
 	local draping = args.drape ~= false
-	local planting = args.plants ~= false
 	local land = terrain_of(args)
 	local streets = args.streets or net.paths()
 	-- The streets as drawn (graded over crests and sags): their lanes'
@@ -466,15 +465,13 @@ return function(args)
 			elseif back > 6 and math.random() < 0.3 then
 				things[#things + 1] = { kind = "clothesline", at = point(lot.width - 2.4, from + back / 2), facing = plan.degrees(lot.along) }
 			end
-			add(ground(garden, 0.12, "grass", 1.2, if planting then 0 else 7, 0, false, { items = net.list(things) }), "Garden", 0)
-			if planting then
-				table.insert(yards, rect(0.8, lot.width - 0.8, from + 1, lot.depth - 0.8))
-			end
+			add(ground(garden, 0.12, "grass", 1.2, 0, 0, false, { items = net.list(things) }), "Garden", 0)
+			table.insert(yards, rect(0.8, lot.width - 0.8, from + 1, lot.depth - 0.8))
 		end
 		-- A tree or two and bushes in the front yard, a hedge along the
 		-- street up to the driveway.
 		-- The hedge stops short of the mailbox.
-		if planting and setback >= 3 and drive_x > 5 then
+		if setback >= 3 and drive_x > 5 then
 			table.insert(yards, rect(0.5, drive_x - 1.4, 0.6, setback - 0.5))
 			table.insert(hedges, { point(0.3, 0.6), point(drive_x - 1.4, 0.6) })
 		end
@@ -491,7 +488,6 @@ return function(args)
 		frame = frame,
 		height = height,
 		plant = plant,
-		planting = planting,
 	}
 	-- The block's own ground, which buildings sit on. `opts`: lift over the
 	-- street, drape_lift over the terrain when draped, items, and sink =
@@ -551,11 +547,8 @@ return function(args)
 		end
 		local base, trees = SURFACE[district][1], SURFACE[district][2]
 		local cars = if base == "parking" then 0.55 else 0
-		if district == "park" and planting then
-			trees = 0
-		end
 		local block = F.base(ring, base, trees, cars)
-		if district == "park" and planting then
+		if district == "park" then
 			-- Trees and bushes in clumps, thinning toward the street; the
 			-- paths' walks keep them off the paths.
 			plant({ outline = ring, mix = "park", edge = 6, clumps = 0.5 }, "Park planting")
