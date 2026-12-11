@@ -10,7 +10,7 @@
 --       red-brown over each span, with BUS lettered every LETTERING meters.
 local marks = require("road/marks")
 local pgeo = require("road/profile_geo")
-local font = require("font")
+local font = require("@std/font")
 
 local M = {}
 

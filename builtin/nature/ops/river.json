@@ -1,0 +1,39 @@
+{
+  "params_schema": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "description": "The water's entity ID."
+      },
+      "terrain": {
+        "type": "string"
+      },
+      "points": {
+        "type": "array",
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3
+        }
+      },
+      "width": {
+        "type": "number"
+      },
+      "depth": {
+        "type": "number",
+        "description": "Meters from the surface to the bed."
+      }
+    },
+    "required": [
+      "id",
+      "terrain",
+      "points",
+      "width",
+      "depth"
+    ]
+  }
+}

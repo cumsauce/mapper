@@ -1,6 +1,6 @@
 -- Buildings round one: their footprints, which give way where two
 -- overlap, and whether a point lies on or inside another's outline.
-local v = require("vec")
+local v = require("@std/vec")
 
 -- How near another building's outline a wall is to stand against it: two
 -- cornices' overhangs and a little, so trims in a narrow gap never meet.

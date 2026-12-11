@@ -6,7 +6,7 @@
 --   steps.STEEP                         the grade (rise per meter) a walk climbs as steps
 --   steps.draw(d, walks, plan, height)  plan(q) turns a local [x, z] into a world plan
 --       point, height(p) gives the ground's drawn height at one
-local vec = require("vec")
+local vec = require("@std/vec")
 
 local M = {}
 

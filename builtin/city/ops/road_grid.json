@@ -1,0 +1,179 @@
+{
+  "params_schema": {
+    "type": "object",
+    "required": [
+      "id"
+    ],
+    "properties": {
+      "id": {
+        "type": "string",
+        "description": "Roads are `id-x<coordinate>` (north-south) and `id-z<coordinate>` (east-west)."
+      },
+      "center": {
+        "type": [
+          "array",
+          "null"
+        ],
+        "items": {
+          "type": "number"
+        },
+        "minItems": 2,
+        "maxItems": 2,
+        "description": "World `[x, z]` of the middle of the grid. Default `[0, 0]`."
+      },
+      "lines": {
+        "type": [
+          "array",
+          "null"
+        ],
+        "items": {
+          "type": "integer",
+          "minimum": 2
+        },
+        "minItems": 2,
+        "maxItems": 2,
+        "description": "How many lines run north-south and east-west. Default `[5, 5]`."
+      },
+      "spacing": {
+        "$ref": "schemas/size_xz.json",
+        "description": "Meters between lines: one number or `[x, z]`. Default 90."
+      },
+      "xs": {
+        "type": [
+          "array",
+          "null"
+        ],
+        "items": {
+          "type": "number"
+        },
+        "description": "Exact x of each north-south line, instead of `center`, `lines` and `spacing`."
+      },
+      "zs": {
+        "type": [
+          "array",
+          "null"
+        ],
+        "items": {
+          "type": "number"
+        },
+        "description": "Exact z of each east-west line."
+      },
+      "overhang": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "Meters the lines run past the outer ones. Default 40."
+      },
+      "terrain": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "A terrain to follow and to level under the roads."
+      },
+      "height": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "Street height with no terrain. Default 0."
+      },
+      "max_grade": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "Steepest grade, rise over run. Default 0.07."
+      },
+      "preset": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Road preset of the streets. Default `street`."
+      },
+      "main_preset": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Preset of the `main_x` and `main_z` lines. Default `avenue`."
+      },
+      "main_x": {
+        "type": [
+          "array",
+          "null"
+        ],
+        "items": {
+          "type": "number"
+        },
+        "description": "x of north-south lines to make main roads."
+      },
+      "main_z": {
+        "type": [
+          "array",
+          "null"
+        ],
+        "items": {
+          "type": "number"
+        },
+        "description": "z of east-west lines to make main roads."
+      },
+      "profile": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "description": "Road profile fields to change on every road."
+      },
+      "junction": {
+        "enum": [
+          "none",
+          "signals",
+          "stop",
+          null
+        ],
+        "description": "How crossings inside the outer lines are governed. Default `none`."
+      },
+      "roundabouts": {
+        "$ref": "schemas/points_xz.json",
+        "description": "Inside crossings (`[x, z]`) made roundabouts."
+      },
+      "island_radius": {
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "conform": {
+        "type": [
+          "boolean",
+          "null"
+        ],
+        "description": "Level the terrain under the roads (default true with a `terrain`)."
+      },
+      "margin": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "How far the levelling eases back. Default 6."
+      },
+      "bridge": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "Meters a road may stand above the ground and still have it filled up under it; higher is a bridge, the ground left alone. Default 3; raise it for embankments across hollows."
+      },
+      "tunnel": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "Meters a road may lie under the ground and still have it cut down to it; deeper, it tunnels and the ground is opened only at its mouths. Default 6; raise it to cut through hills instead of tunnelling."
+      }
+    }
+  }
+}

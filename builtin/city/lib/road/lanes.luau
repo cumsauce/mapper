@@ -11,7 +11,7 @@
 --   lanes.turn(from, to) -> "through" | "u_turn" | "right" | "left"
 --   lanes.hermite(p, dp, q, dq, n) -> {V3}  a cubic from p heading dp to q
 --                          heading dq, n points without the first
-local vec = require("vec")
+local vec = require("@std/vec")
 local util = require("road/util")
 local presets = require("road/presets")
 local ax = require("road/axis")

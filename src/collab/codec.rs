@@ -43,7 +43,14 @@ pub(super) fn fingerprint(bytes: &[u8]) -> u64 {
         (h ^ u64::from(*b)).wrapping_mul(0x100000001b3)
     })
 }
-pub(super) fn decode_project(mut value: Value) -> Result<Project> {
+pub(super) fn decode_project(value: Value) -> Result<Project> {
+    let project = decode_unchecked(value)?;
+    project.validate().map_err(|e| e.to_string())?;
+    Ok(project)
+}
+/// The project its fields hold, read but not checked: a map saved with an
+/// older plugin schema may not pass until it is migrated.
+pub(super) fn decode_unchecked(mut value: Value) -> Result<Project> {
     let root = value.as_object_mut().ok_or("invalid project")?;
     root.insert("revision".into(), Value::from(0));
     if let Some(entities) = root.get_mut("entities").and_then(Value::as_object_mut) {
@@ -57,7 +64,6 @@ pub(super) fn decode_project(mut value: Value) -> Result<Project> {
         let bytes = serde_json::to_vec(&*entity).map_err(|e| e.to_string())?;
         entity.revision = fingerprint(&bytes);
     }
-    project.validate().map_err(|e| e.to_string())?;
     Ok(project)
 }
 pub(super) fn fields(project: &Project) -> Result<BTreeMap<String, Value>> {

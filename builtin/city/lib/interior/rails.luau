@@ -1,6 +1,6 @@
 -- Placeholder handrails along the open sides of the stairs and the openings
 -- they leave in the floors.
-local v = require("vec")
+local v = require("@std/vec")
 local C = require("interior/consts")
 local S = require("interior/solids")
 

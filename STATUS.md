@@ -6,6 +6,41 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
 
 ## Current checkpoint
 
+- Plugin system review, all items (Dec 11, 2026).
+  - Four preinstalled plugins: `std` (vec, spacing, drape, font, art and
+    its `.glb` models), `city` (roads, buildings, grounds; depends on std
+    and nature), `nature` (plantings, rivers, mixes) and `stunt`.
+  - Per-kind layout: `kinds/<kind>.json|.md|.luau`, `ops/<id>.json|.md|.luau`,
+    `schemas/` shared through `$ref` (`src/plugin/layout.rs`). City's
+    plugin.json went from 5,155 lines to about 200; `validate.luau` became one
+    validator per kind.
+  - `depends` and `require("@id/...")`; one shared `require`
+    (`script::install_require`). Missing dependencies leave a plugin out.
+  - Kind, op and report clashes are problems (`Active::problems`): shown in
+    `list_plugins`, logged, and refused by `enable`; `plugin/op` reaches
+    either. Data files merge last-wins (installed over preinstalled), and a
+    bad one is a problem, as is an installed plugin that fails to read.
+  - Nature learns what to keep clear of from data (`keep_clear.json`,
+    `stand_on.json`, `water.json`, `mixes.json`), never city's code; ground
+    stays in city (docs/nature.md).
+  - Tools can point at an op (`fill_blocks` runs `city_fill`).
+  - `assets.mesh` reads a plugin's `.glb` (`src/plugin/assets.rs`);
+    `scripts/art-to-luau.py` and the Luau art data are gone, and installs
+    copy `.md` and `.glb` (16 MB).
+  - The generator cache keys on the modules a generator reaches
+    (`generate/reach.rs`) and the data files.
+  - Kerb stones are drawn only by `stone.course`.
+  - `mapper --test-plugin <folder> [filter]` runs any plugin's tests.
+  - Plugin `schema` and `hooks.migrate`: maps record the schemas they were
+    saved with (`Project.schemas`) and migrate on open, as one undoable edit.
+
+  Checked: all workspace tests (212 plugin tests across the four plugins),
+  clippy (three earlier warnings), `scripts/check-luau.sh`, and
+  `mapper --test-plugin` on each plugin. The installed app built a 360 m
+  `city/city_grid` town headless with no plugin problems. Open: its audit
+  flags yard fence posts (`lot.luau` `place.block`, `#6a5844`) overlapping
+  their own faces on sloped lots; that code is unchanged here.
+
 - Towers, house types and block interiors (Dec 11, 2026).
   - Downtown towers are composed as base, shaft and top: masonry with
     piers, glass curtain walls, or stepped setbacks, with a mechanical floor
@@ -31,8 +66,8 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
 
 - Generic art dresses the city (Dec 11, 2026). Fourteen stand-in models were
   made in Modeler: rooftop, facade and lot pieces, flat colours, under 600
-  triangles each, in `art/city/`. `scripts/art-to-luau.py` turns them into
-  `builtin/city/lib/art/`, and `lib/art` places them as pieces.
+  triangles each, now in `builtin/std/art/`, read by `assets.mesh`; `@std/art` places them
+  as pieces.
   - Flat roofs with `clutter` get stair huts, water tanks, condensers,
     vents and dishes instead of grey boxes.
   - The new `facade.fittings` adds balconies, window units, a shop sign and

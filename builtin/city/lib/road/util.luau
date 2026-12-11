@@ -12,7 +12,7 @@
 --   util.array(t)                  t, or for an empty t a host array that reaches JSON as []
 --   util.fmt1(x)                   one decimal place
 --   util.maxf(list, key)           the item with the greatest key: the last of equal maxima
-local vec = require("vec")
+local vec = require("@std/vec")
 
 local M = {}
 

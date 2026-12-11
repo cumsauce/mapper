@@ -1,0 +1,58 @@
+{
+  "type": "array",
+  "items": {
+    "type": "object",
+    "description": "Something repeated along a road: a prefab or a model, facing the road.",
+    "required": [
+      "spacing"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "prefab": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The group to repeat. Give this or `asset`."
+      },
+      "asset": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "A project-relative glTF to repeat."
+      },
+      "pivot": {
+        "type": [
+          "array",
+          "null"
+        ],
+        "items": {
+          "type": "number"
+        },
+        "minItems": 3,
+        "maxItems": 3,
+        "description": "The prefab's origin; the bottom center of its group when absent."
+      },
+      "spacing": {
+        "type": "number",
+        "description": "Meters between copies."
+      },
+      "offset": {
+        "type": "number",
+        "description": "Meters outward from the curb."
+      },
+      "side": {
+        "enum": [
+          "left",
+          "right",
+          "both"
+        ]
+      },
+      "yaw": {
+        "type": "number",
+        "description": "Extra turn in radians; at 0 local +Z faces the road."
+      }
+    }
+  }
+}

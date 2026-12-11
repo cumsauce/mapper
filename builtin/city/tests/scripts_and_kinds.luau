@@ -73,7 +73,6 @@ return {
 			{ type = "road_node", control = "roundabout", island_radius = 10 },
 			{ type = "building", footprint = tri, interior = {} },
 			{ type = "ground", outline = outline, trees = 0 },
-			{ type = "stunt", piece = { shape = "corkscrew", width = 6, length = 40, radius = 5, turns = -1 } },
 		}
 		for i, kind in good do
 			local err = plugin.check(kind)
@@ -103,10 +102,6 @@ return {
 			{ type = "building", footprint = tri, interior = { plans = { { rooms = { { 20000, 0 } } } } } },
 			{ type = "ground", outline = outline, trees = 1 },
 			{ type = "ground", outline = outline, cars = 2 },
-			{ type = "stunt", piece = { shape = "loop", width = 6, radius = 0.1 } },
-			{ type = "stunt", piece = { shape = "corkscrew", width = 6, length = 40, radius = 5, turns = 0.1 } },
-			{ type = "stunt", piece = { shape = "kicker", width = 6 } },
-			{ type = "stunt", piece = { shape = "ramp", width = 6 } },
 		}
 		for i, kind in bad do
 			assert(plugin.check(kind) ~= nil, `bad kind {i} ({kind.type}) accepted`)
@@ -116,9 +111,5 @@ return {
 		assert(building.facade.floors == 4, `floors {building.facade.floors}`)
 		assert(type(building.facade.slots) == "table" and next(building.facade.slots) == nil, "slots not empty")
 		assert(building.interior == nil, "an interior was filled in")
-		map.put({ id = "s", kind = { type = "stunt", piece = { shape = "loop", width = 6, radius = 8 } } })
-		local piece = map.get("s").kind.piece
-		assert(piece.material == "#c8553d", `material {piece.material}`)
-		assert(piece.shift == nil, "a shift was filled in")
 	end,
 }

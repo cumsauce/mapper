@@ -62,7 +62,12 @@ fn city_ops_are_listed_with_their_arguments() {
         } else {
             &described
         };
-        assert_eq!(about["plugin"], "city", "{op}");
+        let owner = if matches!(op, "river" | "plant") {
+            "nature"
+        } else {
+            "city"
+        };
+        assert_eq!(about["plugin"], owner, "{op}");
         assert!(!about["description"].as_str().unwrap().is_empty(), "{op}");
         assert!(about["op_schema"]["properties"]["op"].is_object(), "{op}");
     }

@@ -6,7 +6,7 @@
 --   bulb.fits(node, leg) -> boolean  a one-road turnaround wider than its road
 --   bulb.setback(node, leg)          where the road meets the bulb's curb
 --   bulb.draw(net, node, drawing)
-local vec = require("vec")
+local vec = require("@std/vec")
 local util = require("road/util")
 local kb = require("road/kerb")
 local DEPTH = 0.4

@@ -57,7 +57,7 @@ return {
 
 	quay_pieces_meet_mitred_at_a_bend = function()
 		places.bent_waterfront()
-		local v = require("vec")
+		local v = require("@std/vec")
 		local models = require("lot/models")
 		local items = {}
 		for _, e in map.list("ground") do
@@ -134,7 +134,7 @@ return {
 		places.water("inlet", { { -4, -1, 5 }, { 4, -1, 5 }, { 4, -1, 35 }, { -4, -1, 35 } })
 		places.water("pool", places.circle(10))
 		places.fill("waterfront")
-		local v = require("vec")
+		local v = require("@std/vec")
 		local waters = {}
 		for _, e in map.list("ground") do
 			if e.kind.surface == "water" then
@@ -258,7 +258,7 @@ return {
 		map.shape({ op = "road", id = "z-50", points = { { -50, 0, -80 }, { -50, 0, 80 } } })
 		map.shape({ op = "road", id = "z50", points = { { 50, 0, -80 }, { 50, 0, 80 } } })
 		places.fill("waterfront", { water_level = -2, level = false, drape = false })
-		local v = require("vec")
+		local v = require("@std/vec")
 		local shore = terrain.contour("land", -2)
 		local function to_shore(p)
 			local best = math.huge

@@ -404,6 +404,11 @@ pub struct Project {
     pub definitions: Option<definitions::Definitions>,
     #[serde(default)]
     pub world: World,
+    /// The schema each plugin's data was in when the map was last saved, by
+    /// plugin ID. A plugin it lacks (every one, in older maps) is at 1. See
+    /// `plugin::migrate`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub schemas: BTreeMap<String, u32>,
 }
 impl Project {
     pub fn new(name: impl Into<String>) -> Self {
@@ -414,6 +419,7 @@ impl Project {
             entities: BTreeMap::new(),
             definitions: None,
             world: World::default(),
+            schemas: BTreeMap::new(),
         }
     }
     pub fn validate(&self) -> Result<(), Error> {

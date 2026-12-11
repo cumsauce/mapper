@@ -1,0 +1,26 @@
+{
+  "park": [
+    { "style": "round", "weight": 3, "spacing": 10 },
+    { "style": "conifer", "weight": 1, "spacing": 8 },
+    { "style": "bush", "weight": 3, "spacing": 3 }
+  ],
+  "yard": [
+    { "style": "round", "weight": 1, "spacing": 7, "size": [0.6, 0.9] },
+    { "style": "bush", "weight": 3, "spacing": 2.5 }
+  ],
+  "garden": [
+    { "style": "round", "weight": 1, "spacing": 8, "size": [0.6, 0.9] },
+    { "style": "bush", "weight": 3, "spacing": 2.5 },
+    { "style": "grass", "weight": 2, "spacing": 1.2 }
+  ],
+  "hedge": [
+    { "style": "hedge", "size": [1, 1] }
+  ],
+  "avenue": [
+    { "style": "round", "spacing": 12, "size": [0.95, 1.05] }
+  ],
+  "palms": [
+    { "style": "palm", "weight": 3, "spacing": 8 },
+    { "style": "bush", "weight": 2, "spacing": 2.5 }
+  ]
+}

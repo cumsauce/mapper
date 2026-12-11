@@ -1,0 +1,42 @@
+{
+  "params_schema": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "at": {
+        "type": "array",
+        "items": {
+          "type": "number"
+        },
+        "minItems": 2,
+        "maxItems": 3,
+        "description": "World `[x, z]` or `[x, y, z]` near the road; the height is the road's."
+      },
+      "control": {
+        "enum": [
+          "none",
+          "signals",
+          "stop",
+          "roundabout",
+          "turnaround"
+        ],
+        "description": "How the new intersection is governed. Default none."
+      },
+      "snap": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "Control points this near the cut go. Default 1.",
+        "minimum": 0,
+        "maximum": 50
+      }
+    },
+    "required": [
+      "id",
+      "at"
+    ]
+  }
+}

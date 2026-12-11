@@ -2,7 +2,7 @@
 -- by the room's use or else by its size. A box is kept only if it stands
 -- inside the floor, leaves doorways and stairs clear and every place that
 -- could be walked to before can still be walked to.
-local v = require("vec")
+local v = require("@std/vec")
 local C = require("interior/consts")
 local shape = require("interior/shape")
 local grid = require("interior/grid")

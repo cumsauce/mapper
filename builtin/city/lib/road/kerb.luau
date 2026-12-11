@@ -19,7 +19,8 @@ Functions:
       from now on kerb stones drawn "into" d go into `near` and a plain
       kerb strip into `far`, for the caller to emit at those levels of detail.
   kerb.kerb(d, material, rails: {Rail}, weather, seed)
-      kerb stones along the rails, chipped and shifted by age.
+      kerb stones along the rails, chipped and shifted by age: the
+      generic `stone.course` native, plus the plain far level when split.
   kerb.plain(d, material, rails: {Rail})
       a plain kerb along the rails: its face and top, two quads a rail.
   kerb.paved(d, profile, seed, stations: {Station}, {edge, far}, side, outer: bool,
@@ -33,8 +34,8 @@ Functions:
   kerb.fringe(d, {top, side}, line: {Edge}, weather, seed)
       an edge's side face, left ragged by age.
 
-Constants: kerb.KERB = 0.15 (stone width), kerb.STONE = 1.2 (stone
-length), kerb.DEPTH = 0.4 (deck thickness seen from the side
+Constants: kerb.KERB = 0.15 (stone width; the stone length, 1.2 m, is
+`stone.course`'s), kerb.DEPTH = 0.4 (deck thickness seen from the side
 `DEPTH` of road/mod.rs).
 ]]
 local axis = require("road/axis")
@@ -44,22 +45,12 @@ local M = {}
 local point = axis.point
 
 local KERB = 0.15
-local STONE = 1.2
 local DEPTH = 0.4
 M.KERB = KERB
-M.STONE = STONE
 M.DEPTH = DEPTH
 
 local function mix(a, b, t)
 	return { a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t }
-end
-
-local function mix32(a, b, t)
-	return {
-		(a[1] + ((b[1] - a[1]) * t)),
-		(a[2] + ((b[2] - a[2]) * t)),
-		(a[3] + ((b[3] - a[3]) * t)),
-	}
 end
 
 local function clamp(v, lo, hi)
@@ -100,94 +91,8 @@ function M.kerb(d, material, rails, weather, seed)
 		M.plain(split.far, material, rails)
 		d = split.near
 	end
-	if stone then
-		-- The same, natively: it is most of a network's vertices.
-		stone.course(d, material, rails, weather, seed)
-		return
-	end
-	local count = #rails
-	if count == 0 then
-		return
-	end
-	local first, last = rails[1], rails[count]
-	-- Where to cut: the rails, the joints, and often enough to show chips.
-	local cuts = {}
-	for _, r in rails do
-		table.insert(cuts, r.s)
-	end
-	local stone = math.ceil(first.s / STONE)
-	while (stone * STONE) < last.s do
-		local joint = stone * STONE
-		table.insert(cuts, joint - 0.015)
-		table.insert(cuts, joint)
-		table.insert(cuts, joint + 0.015)
-		stone += 1
-	end
-	if weather > 0 then
-		local steps = math.max(math.floor((last.s - first.s) / 0.25), 0)
-		for k = 1, steps - 1 do
-			table.insert(cuts, first.s + (k * 0.25))
-		end
-	end
-	local kept = {}
-	for _, s in cuts do
-		if s >= first.s and s <= last.s then
-			table.insert(kept, s)
-		end
-	end
-	table.sort(kept)
-	cuts = {}
-	for _, s in kept do
-		local n = #cuts
-		if n == 0 or math.abs(s - cuts[n]) >= 0.004 then
-			table.insert(cuts, s)
-		end
-	end
-	-- Zero-based.
-	local rail = 0
-	local section = {}
-	for _, s in cuts do
-		while rail + 2 < count and rails[rail + 2].s < s do
-			rail += 1
-		end
-		local a, b = rails[rail + 1], rails[math.min(rail + 1, count - 1) + 1]
-		local t = clamp((s - a.s) / math.max(b.s - a.s, 1e-4), 0, 1)
-		local foot, top, back = mix32(a.foot, b.foot, t), mix32(a.top, b.top, t), mix32(a.back, b.back, t)
-		local across = { (back[1] - top[1]) / KERB, (back[2] - top[2]) / KERB, (back[3] - top[3]) / KERB }
-		local joint = math.abs((math.round(s / STONE) * STONE) - s) < 0.006
-		local bump = noise({ s, 0.5 }, { 0.22, 1 }, seed)
-		local worn = ((weather * 0.09) * math.max(bump - 0.62, 0)) * 2.5
-		local chip = (0.012 + worn) + (if joint then 0.02 else 0)
-		chip = math.min(chip, math.max((top[2] - foot[2]) - 0.035, 0))
-		local shift = (weather * 0.02) * (noise({ s, 7.5 }, { 0.9, 1 }, seed) - 0.5)
-		local lift = (weather * 0.012) * noise({ math.floor(s / STONE), 3 }, { 1, 1 }, seed)
-		local function at(p, over, up)
-			return {
-				(p[1] + (across[1] * over)),
-				((p[2] + (across[2] * over)) + up),
-				(p[3] + (across[3] * over)),
-			}
-		end
-		table.insert(section, {
-			at(foot, shift, 0),
-			at(top, shift, lift - chip),
-			at(top, shift + chip, lift),
-			at(back, 0, lift),
-		})
-	end
-	local r = rails[1]
-	local road = { r.top[1] - r.back[1], r.top[3] - r.back[3] }
-	local towards = {
-		{ road[1], 0, road[2] },
-		{ road[1], KERB, road[2] },
-		{ 0, 1, 0 },
-	}
-	for k = 1, #section - 1 do
-		local w0, w1 = section[k], section[k + 1]
-		for i = 1, 3 do
-			d:quad(material, { w0[i], w1[i], w1[i + 1], w0[i + 1] }, towards[i])
-		end
-	end
+	-- The geometry is the generic native: kerbs are most of a network's vertices.
+	stone.course(d, material, rails, weather, seed)
 end
 
 function M.paved(d, profile, seed, stations, range, side, outer, dips)

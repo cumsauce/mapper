@@ -39,7 +39,7 @@ Definitions for editors: [`types/script.d.luau`](../../types/script.d.luau).
 | --- | --- | --- |
 | `plugin.data` | `(name: string) -> {[string]: any}` | The merged object of the plugins' JSON data file `name` (such as `roads.json`), or empty. |
 | `plugin.report` | `(id: string, args: {[string]: any}?) -> any` | What a plugin report (as `plugin_report` runs it) tells of the map as it stands. |
-| `plugin.check` | `(kind: {type: string, [string]: any}) -> string?` | Why an entity kind does not fit its plugin's schema and `validate.luau`, or nil when it fits. |
+| `plugin.check` | `(kind: {type: string, [string]: any}) -> string?` | Why an entity kind does not fit its plugin's schema and validator, or nil when it fits. |
 
 ### `generated`
 
@@ -91,6 +91,12 @@ Definitions for editors: [`types/script.d.luau`](../../types/script.d.luau).
 | `geo.boolean` | `(a: {Ring}, b: {Ring}, op: "union" \| "difference" \| "intersection") -> {Ring}` | The union, difference (a less b) or intersection of two sets of rings: outer rings counter-clockwise, holes clockwise. |
 | `geo.offset` | `(rings: {Ring}, by: number, join: ("round" \| "miter" \| "square")?) -> {Ring}` | Rings grown by `by` meters (shrunk when negative), corners round unless `join` says: outer rings counter-clockwise, holes clockwise. |
 | `geo.fill` | `(ring: Ring, holes: {Ring}?) -> {{number}}` | Triangles filling a ring less its holes, as one-based indices into the ring's corners followed by each hole's. |
+
+### `assets`
+
+| Name | Type | |
+| --- | --- | --- |
+| `assets.mesh` | `(path: string) -> AssetMesh` | The triangles of a glTF binary (`.glb`) a plugin ships, by path (`@std/art/x.glb`), grouped by flat colour; coplanar faces are kept 4 mm apart and faces under the base dropped. |
 
 ### `curve`
 
@@ -150,6 +156,8 @@ Definitions for editors: [`types/script.d.luau`](../../types/script.d.luau).
 | `StreamHeights` | `{ origin: Vec2, spacing: number, width: number, depth: number, values: {number}, weight: number? }` | A heightfield as `terrain.samples` gives it; its field's strength is the slope times `weight` (default 10, so a 10% slope counts as much as one element). |
 | `StreamLine` | `{ points: {Vec2}, level: number, major: boolean }` | One traced line: its level (1 coarsest) and family. |
 | `StreamCrossing` | `{ a: number, b: number, at: Vec2, along_a: number, along_b: number }` | Where lines `a` and `b` (indices into `lines`) cross, and how far along each. |
+| `AssetMesh` | `{ min: {number}, max: {number}, parts: {AssetPart} }` | A model in its own frame (meters, Y up): its extent `min` to `max` ({x, y, z}) and its triangles by colour. |
+| `AssetPart` | `{ color: string, points: {number} }` | Triangles of one colour (`#rrggbb`, sRGB): `points` is a flat x, y, z list, nine numbers a triangle, counter-clockwise seen from outside. |
 | `Station` | `{ s: number, p: Vec2, y: number, d: Vec2, tilt: number, lift: number }` | A point of an alignment: distance along it, plan point, height, direction, bank and lift. |
 | `Curve` | `{ stations: {Station}, length: number, min_radius: number, pi: {number} }` | An alignment from `curve.new`; pass it back to the other `curve` functions. |
 | `GridSpec` | `{ width: number, depth: number, cell: number, edge: number, clear: number, margin: number, segments: {{Vec2}}?, boxes: {{number}}?, starts: {Vec2}?, targets: {Vec2}?, bounds: boolean? }` | A plan of `width` by `depth` meters in cells; walls as `segments`, blocks as `boxes` `[x0, z0, x1, z1]`. |
@@ -179,6 +187,12 @@ Definitions for editors: [`types/script.d.luau`](../../types/script.d.luau).
 A plugin generator's entry returns `function(ctx)`, run when the map lowers its plugin kinds. It reads the map through `ctx` and adds what it makes through `ctx.out` and `draw`; it cannot change the map. Globals are read-only; `require` reaches only the plugin's `lib`.
 
 Definitions for editors: [`types/generator.d.luau`](../../types/generator.d.luau).
+
+### `plugin`
+
+| Name | Type | |
+| --- | --- | --- |
+| `plugin.data` | `(name: string) -> {[string]: any}` | The merged object of the plugins' JSON data file `name` (such as `keep_clear.json`), or empty. A generator's cached results are kept only while the data files stay the same. |
 
 ### `draw`
 
@@ -271,6 +285,12 @@ Definitions for editors: [`types/generator.d.luau`](../../types/generator.d.luau
 | `json.decode` | `(text: string) -> any` | The value JSON `text` holds; an error if it is not JSON. |
 | `json.encode` | `(value: any) -> string` | `value` as compact JSON text. |
 
+### `assets`
+
+| Name | Type | |
+| --- | --- | --- |
+| `assets.mesh` | `(path: string) -> AssetMesh` | The triangles of a glTF binary (`.glb`) a plugin ships, by path (`@std/art/x.glb`), grouped by flat colour; coplanar faces are kept 4 mm apart and faces under the base dropped. |
+
 ### `curve`
 
 | Name | Type | |
@@ -312,6 +332,8 @@ Definitions for editors: [`types/generator.d.luau`](../../types/generator.d.luau
 | `StreamHeights` | `{ origin: Vec2, spacing: number, width: number, depth: number, values: {number}, weight: number? }` | A heightfield as `terrain.samples` gives it; its field's strength is the slope times `weight` (default 10, so a 10% slope counts as much as one element). |
 | `StreamLine` | `{ points: {Vec2}, level: number, major: boolean }` | One traced line: its level (1 coarsest) and family. |
 | `StreamCrossing` | `{ a: number, b: number, at: Vec2, along_a: number, along_b: number }` | Where lines `a` and `b` (indices into `lines`) cross, and how far along each. |
+| `AssetMesh` | `{ min: {number}, max: {number}, parts: {AssetPart} }` | A model in its own frame (meters, Y up): its extent `min` to `max` ({x, y, z}) and its triangles by colour. |
+| `AssetPart` | `{ color: string, points: {number} }` | Triangles of one colour (`#rrggbb`, sRGB): `points` is a flat x, y, z list, nine numbers a triangle, counter-clockwise seen from outside. |
 | `Station` | `{ s: number, p: Vec2, y: number, d: Vec2, tilt: number, lift: number }` | A point of an alignment: distance along it, plan point, height, direction, bank and lift. |
 | `Curve` | `{ stations: {Station}, length: number, min_radius: number, pi: {number} }` | An alignment from `curve.new`; pass it back to the other `curve` functions. |
 | `GridSpec` | `{ width: number, depth: number, cell: number, edge: number, clear: number, margin: number, segments: {{Vec2}}?, boxes: {{number}}?, starts: {Vec2}?, targets: {Vec2}?, bounds: boolean? }` | A plan of `width` by `depth` meters in cells; walls as `segments`, blocks as `boxes` `[x0, z0, x1, z1]`. |

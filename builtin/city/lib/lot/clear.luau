@@ -10,7 +10,7 @@
 --   clear.rejoin(nodes)                  rejoins the road at those still there
 local edit = require("ops/edit")
 local net = require("ops/net")
-local v = require("vec")
+local v = require("@std/vec")
 
 -- Drops the joined road's via point at `at` when it lies on the straight
 -- line between its neighbours: the join adds it, the road never had it.

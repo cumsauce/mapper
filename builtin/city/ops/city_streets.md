@@ -1,0 +1,1 @@
+A whole town whose streets bend, ring a centre and follow the land: streets as `road_streets`, the terrain levelled under them, then every block filled as `city_grid` fills its own (towers round `centre`, then midtown, then the `edge` mix; waterfront beside water). Running it again with the same `id` replaces the buildings and grounds, not the streets.

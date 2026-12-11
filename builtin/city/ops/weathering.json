@@ -1,0 +1,20 @@
+{
+  "params_schema": {
+    "type": "object",
+    "properties": {
+      "amount": {
+        "type": "number"
+      },
+      "ids": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Roads and buildings to change. Default all of them."
+      }
+    },
+    "required": [
+      "amount"
+    ]
+  }
+}

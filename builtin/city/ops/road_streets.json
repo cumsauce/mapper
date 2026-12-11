@@ -1,0 +1,197 @@
+{
+  "params_schema": {
+    "type": "object",
+    "required": [
+      "id"
+    ],
+    "properties": {
+      "id": {
+        "type": "string",
+        "description": "Streets are `id-s<n>` (pieces `id-s<n>-<k>`)."
+      },
+      "center": {
+        "type": [
+          "array",
+          "null"
+        ],
+        "items": {
+          "type": "number"
+        },
+        "minItems": 2,
+        "maxItems": 2,
+        "description": "World `[x, z]` of the middle of the area. Default `[0, 0]`."
+      },
+      "size": {
+        "$ref": "schemas/size_xz.json",
+        "description": "The area's width and depth round `center`: one number or `[x, z]`. Default 600."
+      },
+      "area": {
+        "$ref": "schemas/points_xz.json",
+        "description": "A plan ring `[[x, z], ...]` to lay streets in, instead of `center` and `size`."
+      },
+      "avoid": {
+        "$ref": "schemas/street_avoid.json"
+      },
+      "elements": {
+        "$ref": "schemas/street_elements.json"
+      },
+      "angle": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "With no `elements`, the grid's direction in degrees. Default 0."
+      },
+      "noise": {
+        "$ref": "schemas/street_noise.json"
+      },
+      "levels": {
+        "$ref": "schemas/street_levels.json"
+      },
+      "seeds": {
+        "$ref": "schemas/points_xz.json",
+        "description": "Where the first streets start. Default the middle of the area and each element's `at`."
+      },
+      "follow": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "With `terrain`, how strongly streets follow its contours: a slope of 1/follow counts as much as one element. Default 10; 0 ignores the land."
+      },
+      "water": {
+        "type": [
+          "boolean",
+          "null"
+        ],
+        "description": "Keep streets off water grounds and run them along their shores. Default true."
+      },
+      "shore_reach": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "Meters from a shore its pull reaches. Default 60."
+      },
+      "lookahead": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "How far a street that stops short looks on for one to end on. Default 40."
+      },
+      "min_length": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "Shorter streets are dropped. Default 30."
+      },
+      "stub": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "Dead-end tails shorter than this past a street's last crossing are cut. Default 25."
+      },
+      "simplify": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "Meters a street may stray from its traced line when simplified. Default 2."
+      },
+      "radius": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "Curve radius at each bend, meters. Default 20."
+      },
+      "terrain": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "A terrain to follow and to level under the roads."
+      },
+      "height": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "Street height with no terrain. Default 0."
+      },
+      "max_grade": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "Steepest grade, rise over run. Default 0.07."
+      },
+      "preset": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Road preset of the streets. Default `street`."
+      },
+      "main_preset": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Preset of the `main_x` and `main_z` lines. Default `avenue`."
+      },
+      "profile": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "description": "Road profile fields to change on every road."
+      },
+      "conform": {
+        "type": [
+          "boolean",
+          "null"
+        ],
+        "description": "Level the terrain under the roads (default true with a `terrain`)."
+      },
+      "margin": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "How far the levelling eases back. Default 6."
+      },
+      "bridge": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "Meters a road may stand above the ground and still have it filled up under it; higher is a bridge, the ground left alone. Default 3; raise it for embankments across hollows."
+      },
+      "tunnel": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "Meters a street may lie under the ground before it tunnels rather than cutting the hill away. Default 1000: town streets cut into hills."
+      },
+      "max_block": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "Cross every block larger than this many m² with a street across its long way until none is. Default none."
+      },
+      "min_gap": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "The shortest stretch of street between two crossings; at a pair nearer, the finer street goes. Default 40."
+      }
+    }
+  }
+}

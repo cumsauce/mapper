@@ -1,15 +1,15 @@
--- Plantings: seeded, spaced, clear of roads and buildings, seated on the
--- ground, swappable for prefabs, and written by city_fill.
+-- City and the nature plugin's plantings: plants keep clear of roads,
+-- buildings and paths as city's keep_clear.json declares, city's mixes and
+-- water.json, and plantings written by city_fill. Plantings on their own are
+-- tested in builtin/nature/tests.
 local t = require("test/common")
 local places = require("test/places")
 local presets = require("road/presets")
 
-local SQUARE = { { -30, 0, -20 }, { 30, 0, -20 }, { 30, 0, 20 }, { -30, 0, 20 } }
 local MIX = {
 	{ style = "round", weight = 1, spacing = 8 },
 	{ style = "bush", weight = 2, spacing = 3 },
 }
-local SPACING = { round = 8, bush = 3 }
 
 local function planting(id, kind, extra)
 	local e = { id = id, kind = kind }
@@ -35,10 +35,6 @@ local function plan(p)
 	return { p.at[1], p.at[3] }
 end
 
-local function apart(a, b)
-	return math.sqrt((a.at[1] - b.at[1]) ^ 2 + (a.at[3] - b.at[3]) ^ 2)
-end
-
 -- Every road's drawn axis and half width with its sidewalks.
 local function road_bands()
 	local out = {}
@@ -62,46 +58,41 @@ local function off_roads(list, bands, context)
 end
 
 return {
-	the_same_seed_gives_the_same_plants = function()
-		planting("a", { outline = SQUARE, species = MIX, seed = 5 })
-		planting("b", { outline = SQUARE, species = MIX, seed = 5 }, { transform = { translation = { 200, 0, 0 } } })
-		planting("c", { outline = SQUARE, species = MIX, seed = 6 }, { transform = { translation = { 0, 0, 200 } } })
-		t.no_warnings()
-		local a, b, c = plants("a"), plants("b"), plants("c")
-		assert(#a >= 20 and #a <= 400, `{#a} plants in 2400 m²`)
-		assert(#a == #b, `{#a} and {#b} plants for one seed`)
-		for i, p in a do
-			local q = b[i]
-			assert(math.abs(q.at[1] - 200 - p.at[1]) < 1e-3 and math.abs(q.at[3] - p.at[3]) < 1e-3, `plant {i} moved`)
-			assert(q.style == p.style and math.abs(q.scale - p.scale) < 1e-6, `plant {i} changed`)
-		end
-		local same = #c == #a
-		if same then
-			for i, p in a do
-				same = same and math.abs(c[i].at[1] - p.at[1]) < 1e-3
+	nothing_grows_on_a_turnaround_or_in_water_or_parking = function()
+		map.shape({ op = "road", id = "r", points = { { -80, 0, 0 }, { 0, 0, 0 } } })
+		local road = map.get(t.network().roads[1].id)
+		local node = map.get(road.kind.to)
+		node.kind.control = "turnaround"
+		map.put(node)
+		local water = { { 20, 0, -40 }, { 45, 0, -40 }, { 45, 0, -10 }, { 20, 0, -10 } }
+		local parking = { { 20, 0, 10 }, { 45, 0, 10 }, { 45, 0, 40 }, { 20, 0, 40 } }
+		map.put({ id = "pond", kind = { type = "ground", outline = water, surface = "water" } })
+		map.put({ id = "lot", kind = { type = "ground", outline = parking, surface = "parking" } })
+		local outline = { { -50, 0, -45 }, { 50, 0, -45 }, { 50, 0, 45 }, { -50, 0, 45 } }
+		planting("p", { outline = outline, species = MIX, seed = 1 })
+		local list = plants("p")
+		assert(#list > 20, `{#list} plants`)
+		off_roads(list, road_bands(), "planting")
+		local bulb = { node.transform.translation[1], node.transform.translation[3] }
+		for _, p in list do
+			local q = plan(p)
+			assert(math.sqrt((q[1] - bulb[1]) ^ 2 + (q[2] - bulb[2]) ^ 2) > 13, `a {p.style} in the turnaround at {t.show(p.at)}`)
+			for _, ring in { water, parking } do
+				local flat = {}
+				for i, c in ring do
+					flat[i] = { c[1], c[3] }
+				end
+				assert(not geo.inside(q, flat), `a {p.style} in water or parking at {t.show(p.at)}`)
 			end
 		end
-		assert(not same, "another seed planted the same")
-		-- Both styles grow, each inside the outline.
-		local seen = {}
-		for _, p in a do
-			seen[p.style] = true
-			assert(math.abs(p.at[1]) <= 30 and math.abs(p.at[3]) <= 20, `a plant outside at {t.show(p.at)}`)
-		end
-		assert(seen.round and seen.bush, t.show(seen))
 	end,
 
-	plants_keep_their_spacing = function()
-		planting("a", { outline = SQUARE, species = MIX, seed = 2 })
-		local list = plants("a")
-		assert(#list > 10, `{#list} plants`)
-		for i = 1, #list do
-			for j = i + 1, #list do
-				local p, q = list[i], list[j]
-				local least = (SPACING[p.style] + SPACING[q.style]) / 2
-				assert(apart(p, q) >= least - 1e-3, `a {p.style} and a {q.style} {apart(p, q)} m apart`)
-			end
-		end
+	a_river_fills_with_a_water_ground = function()
+		map.shape({ op = "terrain_create", id = "land", center = { 0, 0, 0 }, size = { 200, 200 }, spacing = 4 })
+		map.shape({ op = "river", id = "water", terrain = "land", width = 14, depth = 3, points = { { 0, -1, -95 }, { 0, -1, 95 } } })
+		local water = map.get("water")
+		assert(water and water.kind.type == "ground" and water.kind.surface == "water", t.show(water and water.kind))
+		assert(#water.kind.outline == 4, `{#water.kind.outline} corners`)
 	end,
 
 	nothing_grows_on_a_road_or_in_a_building = function()
@@ -119,51 +110,7 @@ return {
 		end
 	end,
 
-	a_prefab_replaces_the_placeholder = function()
-		map.put({ id = "shrub", group = "shrub", kind = { type = "brush", operation = "add", size = { 1, 1, 1 } } })
-		planting("p", { outline = SQUARE, species = { { style = "bush", spacing = 5, prefab = "shrub" } } })
-		t.no_warnings()
-		local list = plants("p")
-		assert(#list > 5, `{#list} plants`)
-		for _, p in list do
-			assert(p.model == "shrub", `model {p.model}`)
-		end
-		local copies = 0
-		for _, e in generated.entities() do
-			if t.starts(e.id, "p#plant") and string.find(e.id, "/shrub", 1, true) then
-				copies += 1
-			end
-		end
-		assert(copies == #list, `{copies} copies of the shrub group for {#list} plants`)
-	end,
-
-	a_line_plants_a_slot_per_spacing_along_it = function()
-		planting("h", { points = { { 0, 0, 5 }, { 20, 0, 5 } }, mix = "hedge", jitter = 0 })
-		local list = plants("h")
-		assert(#list == 20, `{#list} hedge sections on 20 m`)
-		for _, p in list do
-			assert(p.style == "hedge", p.style)
-			assert(math.abs(p.heading - 90) < 1e-3, `heading {p.heading}`)
-			assert(math.abs(p.at[3] - 5) < 1e-3, `off the line at {t.show(p.at)}`)
-		end
-	end,
-
-	plants_stand_on_the_terrain = function()
-		map.shape({ op = "terrain_create", id = "land", center = { 0, 0, 0 }, size = { 120, 120 }, spacing = 4 })
-		map.shape({ op = "terrain_noise", id = "land", amount = 6, feature = 30, seed = 2 })
-		planting("p", { outline = SQUARE, species = MIX, seed = 3 })
-		local list = plants("p")
-		assert(#list > 10, `{#list} plants`)
-		for _, p in list do
-			local ground = terrain.ground(p.at[1], p.at[3])
-			assert(ground and math.abs(p.at[2] - (ground - 0.05)) < 0.01, `a plant at {p.at[2]} over ground {ground}`)
-		end
-	end,
-
-	a_hidden_planting_or_plants_false_plants_nothing = function()
-		planting("p", { outline = SQUARE, species = MIX }, { hidden = true })
-		assert(#plants("p") == 0, `{#plants("p")} plants from a hidden planting`)
-		t.clear()
+	plants_false_plants_nothing = function()
 		places.block(50)
 		places.fill("park", { plants = false })
 		local count = #map.list("planting")

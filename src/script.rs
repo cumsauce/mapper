@@ -130,7 +130,7 @@ pub(crate) const LUAU: &[crate::api::Luau] = &[
     crate::api::luau(
         "plugin.check",
         "(kind: {type: string, [string]: any}) -> string?",
-        "Why an entity kind does not fit its plugin's schema and `validate.luau`, or nil when it fits.",
+        "Why an entity kind does not fit its plugin's schema and validator, or nil when it fits.",
     ),
     crate::api::luau(
         "require",
@@ -243,6 +243,118 @@ pub fn run_op(
     )
     .map(|_| ())
     .map_err(|e| message(&e))
+}
+
+/// The modules a script reaches and those loaded so far.
+struct Requires {
+    modules: BTreeMap<String, String>,
+    loaded: mlua::Table,
+    /// The `require` of the modules under each `@plugin/` prefix.
+    by_prefix: std::cell::RefCell<BTreeMap<String, mlua::Function>>,
+}
+
+/// Sets `require` for a script reaching `modules` (see
+/// [`crate::plugin::registry::Active::modules`]): a name is a module of the
+/// script's own plugin (`road/axis`) or another's (`@city/road/axis`). A
+/// module loaded as `@city/...` reaches its own plugin's modules by their
+/// plain names, so a dependency's code runs as it does in its plugin.
+pub(crate) fn install_require(lua: &Lua, modules: &BTreeMap<String, String>) -> mlua::Result<()> {
+    let state = std::rc::Rc::new(Requires {
+        modules: modules.clone(),
+        loaded: lua.create_table()?,
+        by_prefix: Default::default(),
+    });
+    let root = requirer(lua, &state, String::new())?;
+    lua.globals().set("require", root)
+}
+
+/// The `require` of the modules under `prefix` (`@city/`, or none).
+fn requirer(
+    lua: &Lua,
+    state: &std::rc::Rc<Requires>,
+    prefix: String,
+) -> mlua::Result<mlua::Function> {
+    let state = state.clone();
+    lua.create_function(move |lua, name: String| {
+        let full = if name.starts_with('@') {
+            name
+        } else {
+            format!("{prefix}{name}")
+        };
+        let known: Value = state.loaded.get(full.as_str())?;
+        if !known.is_nil() {
+            return Ok(known);
+        }
+        let source = state.modules.get(&full).ok_or_else(|| {
+            let hint = full
+                .strip_prefix('@')
+                .and_then(|rest| rest.split_once('/'))
+                .map(|(plugin, _)| {
+                    format!(" (is `{plugin}` in use, and among the plugin's `depends`?)")
+                })
+                .unwrap_or_default();
+            mlua::Error::runtime(format!("no module `{full}`{hint}"))
+        })?;
+        let mut chunk = lua.load(source.as_str()).set_name(full.as_str());
+        // A dependency's module gets its own `require`, for its plain names.
+        if let Some((plugin, _)) = full.strip_prefix('@').and_then(|r| r.split_once('/')) {
+            let own = format!("@{plugin}/");
+            let existing = state.by_prefix.borrow().get(&own).cloned();
+            let require = match existing {
+                Some(f) => f,
+                None => {
+                    let made = requirer(lua, &state, own.clone())?;
+                    state.by_prefix.borrow_mut().insert(own, made.clone());
+                    made
+                }
+            };
+            let env = lua.create_table()?;
+            env.set("require", require)?;
+            let meta = lua.create_table()?;
+            meta.set("__index", lua.globals())?;
+            env.set_metatable(Some(meta))?;
+            chunk = chunk.set_environment(env);
+        }
+        let made: Value = chunk.eval()?;
+        state.loaded.set(full, made.clone())?;
+        Ok(made)
+    })
+}
+
+/// Runs a plugin's `migrate` hook on one entity (as JSON) of a map saved
+/// with schema `from`: the entity as the next schema stores it, or none to
+/// keep it. Sandboxed with no map, like a validator.
+pub fn run_migration(
+    source: &str,
+    modules: &BTreeMap<String, String>,
+    entity: &serde_json::Value,
+    from: u32,
+) -> Result<Option<serde_json::Value>, String> {
+    let lua = Lua::new();
+    lua.set_memory_limit(MEMORY).map_err(|e| e.to_string())?;
+    let run = || -> mlua::Result<Option<serde_json::Value>> {
+        crate::geom::install(&lua)?;
+        json::install(&lua)?;
+        let geo = crate::geom::geo(&lua)?;
+        lua.globals().set("geo", geo)?;
+        install_require(&lua, modules)?;
+        lua.sandbox(true)?;
+        let started = Instant::now();
+        lua.set_interrupt(move |_| {
+            if started.elapsed() > TIME {
+                Err(mlua::Error::runtime("the migration ran for too long"))
+            } else {
+                Ok(mlua::VmState::Continue)
+            }
+        });
+        let function: mlua::Function = lua.load(source).set_name("migrate").eval()?;
+        let found: Value = function.call((give(&lua, entity)?, from))?;
+        if found.is_nil() {
+            return Ok(None);
+        }
+        read(&lua, found).map(Some)
+    };
+    run().map_err(|e| message(&e))
 }
 
 /// Runs a plugin test written as an op, with [`TEST_TIME`] to finish.
@@ -617,23 +729,8 @@ fn execute(
         crate::geom::terrain::install(&lua, scope, &state)?;
         senses::install(scope, &state, &root, &map)?;
         let globals = lua.globals();
-        let loaded = lua.create_table()?;
-        let modules = modules.clone();
-        globals.set(
-            "require",
-            lua.create_function(move |lua, name: String| {
-                let known: Value = loaded.get(name.as_str())?;
-                if !known.is_nil() {
-                    return Ok(known);
-                }
-                let source = modules
-                    .get(&name)
-                    .ok_or_else(|| mlua::Error::runtime(format!("no module `{name}`")))?;
-                let made: Value = lua.load(source).set_name(name.as_str()).eval()?;
-                loaded.set(name, made.clone())?;
-                Ok(made)
-            })?,
-        )?;
+        install_require(&lua, modules)?;
+        crate::plugin::assets::install(&lua, crate::plugin::assets::from_active())?;
         globals.set("map", map)?;
         globals.set("run", run_id)?;
         globals.set("selection", crate::shaping::selection())?;

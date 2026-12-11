@@ -7,7 +7,7 @@
 --   local water = require("lot/water")
 --   water.draw(d, ring, world, uv_of, seed)   ring {Vec2}, world {Vec3} at the same index;
 --                                             uv_of(p) gives the open water's UVs
-local vec = require("vec")
+local vec = require("@std/vec")
 
 local M = {}
 

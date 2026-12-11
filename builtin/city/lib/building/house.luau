@@ -18,9 +18,9 @@
 --       point beneath it.
 --
 -- Faces stand 0.01 m off the house wall, so none lies in its plane.
-local v = require("vec")
+local v = require("@std/vec")
 local place = require("lot/place")
-local art = require("art")
+local art = require("@std/art")
 
 local M = {}
 

@@ -5,7 +5,7 @@
 local network = require("road/network")
 local presets = require("road/presets")
 local ax = require("road/axis")
-local v = require("vec")
+local v = require("@std/vec")
 
 local function at(p, y)
 	return { p[1], y, p[2] }

@@ -8,7 +8,7 @@
 --   local ramp_gap = require("road/ramp_gap")
 --   ramp_gap.gap(host, ramp, slip) -> {a, b} or nil
 --       host, ramp: network roads; slip: the ramp's slip or branch on host
-local vec = require("vec")
+local vec = require("@std/vec")
 local util = require("road/util")
 local ax = require("road/axis")
 local pgeo = require("road/profile_geo")

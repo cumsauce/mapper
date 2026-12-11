@@ -136,7 +136,7 @@ end
 -- Meters from the promenade's back to the quay, every meter along it clear
 -- of the side streets. At least four.
 function places.promenade_widths()
-	local v = require("vec")
+	local v = require("@std/vec")
 	local quays, outline = {}, nil
 	for _, e in map.list("ground") do
 		if e.group == "d" and e.kind.surface == "plaza" then

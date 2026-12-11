@@ -1,7 +1,7 @@
 -- Plan geometry of an interior on any footprint, in [u, v] meters: the solid
 -- stretches of walls and their parts inside an outline, whether a rectangle
 -- fits, how far a line runs inside, and floor pieces around openings.
-local v = require("vec")
+local v = require("@std/vec")
 local C = require("interior/consts")
 local M = {}
 

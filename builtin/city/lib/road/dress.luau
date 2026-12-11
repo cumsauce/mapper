@@ -10,7 +10,7 @@
 --   dress.destination(net, ramp) -> what an exit ramp's signs read
 --   dress.furnish(ctx, road, openings)
 --   dress.ground(p) -> height or nil              terrain.ground for a V2
-local vec = require("vec")
+local vec = require("@std/vec")
 local util = require("road/util")
 local presets = require("road/presets")
 local ax = require("road/axis")
@@ -28,7 +28,7 @@ local SPREAD = { bench = 0.9, bus_stop = 1.6 }
 local TUNNEL = 6
 local BORE = 5
 
-local spacing = require("spacing")
+local spacing = require("@std/spacing")
 
 local M = {}
 

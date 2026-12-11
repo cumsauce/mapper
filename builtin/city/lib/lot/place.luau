@@ -1,8 +1,8 @@
 -- What lots place: boxes, and the map's model or a placeholder for the two
 -- kinds a ground uses (`tree`, `parked_car`). Places props on grounds.
-local vec = require("vec")
+local vec = require("@std/vec")
 local props_lib = require("props")
-local species = require("plants/species")
+local species = require("@nature/plants/species")
 
 local M = {}
 

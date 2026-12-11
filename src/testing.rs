@@ -179,6 +179,24 @@ fn run_file(
     outcome
 }
 
+/// Runs the tests in `tests` (a plugin's `tests/` folder) of `plugin`, with
+/// `active` in use, keeping those whose `file/name` contains `only` when
+/// given. Tests `require` the plugin's modules, its dependencies' as
+/// `@dep/...`, and the helpers of `tests/lib/` as `test/<name>`.
+pub fn test_plugin(
+    plugin: Arc<registry::Plugin>,
+    tests: &std::path::Path,
+    active: Arc<Active>,
+    only: Option<&str>,
+) -> Outcome {
+    let files = read_folder(tests);
+    if files.is_empty() {
+        return Outcome::default();
+    }
+    let modules = with_helpers(&active.modules(plugin.id()), tests);
+    run(&files, &modules, Some(active), only)
+}
+
 /// A plugin's modules with its test helpers added: each `tests/lib/x.luau`
 /// is `require("test/x")`.
 pub fn with_helpers(
@@ -225,14 +243,10 @@ mod tests {
         let mut failed = Vec::new();
         for plugin in crate::plugin::registry::preinstalled() {
             let tests = root.join(plugin.id()).join("tests");
-            let files = read_folder(&tests);
-            if files.is_empty() {
-                continue;
-            }
-            let modules = with_helpers(&plugin.modules(), &tests);
-            // Only the plugin itself is in use, whatever the process has open.
-            let alone = Arc::new(Active::new(vec![plugin.clone()]));
-            let outcome = run(&files, &modules, Some(alone), only.as_deref());
+            // Only the plugin and what it depends on are in use, whatever
+            // the process has open.
+            let alone = Arc::new(Active::for_test(plugin.clone()));
+            let outcome = test_plugin(plugin.clone(), &tests, alone, only.as_deref());
             ran += outcome.ran;
             failed.extend(
                 outcome

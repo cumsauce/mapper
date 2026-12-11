@@ -1,0 +1,18 @@
+{
+  "id": "stunt",
+  "name": "Stunts",
+  "version": "0.1.0",
+  "about": "Stunt pieces for driving games: kickers, ramps, loops, corkscrews and half pipes.",
+  "depends": [
+    "std"
+  ],
+  "generators": [
+    {
+      "script": "stunt.luau",
+      "per_entity": true,
+      "kinds": [
+        "stunt"
+      ]
+    }
+  ]
+}

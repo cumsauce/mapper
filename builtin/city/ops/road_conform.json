@@ -1,0 +1,33 @@
+{
+  "params_schema": {
+    "type": "object",
+    "properties": {
+      "terrain": {
+        "type": "string"
+      },
+      "margin": {
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "bridge": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "Meters a road may stand above the ground and still have it filled up under it; higher is a bridge, the ground left alone. Default 3; raise it for embankments across hollows."
+      },
+      "tunnel": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "Meters a road may lie under the ground and still have it cut down to it; deeper, it tunnels and the ground is opened only at its mouths. Default 6; raise it to cut through hills instead of tunnelling."
+      }
+    },
+    "required": [
+      "terrain"
+    ]
+  }
+}

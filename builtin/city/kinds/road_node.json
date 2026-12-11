@@ -1,0 +1,57 @@
+{
+  "schema": {
+    "type": "object",
+    "properties": {
+      "corner_radius": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 50,
+        "description": "Curb radius here, in place of the roads' own.",
+        "default": null
+      },
+      "control": {
+        "enum": [
+          "none",
+          "signals",
+          "stop",
+          "roundabout",
+          "turnaround"
+        ],
+        "description": "How the intersection is governed. turnaround: a round bulb at a dead end.",
+        "default": "none"
+      },
+      "island_radius": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "minimum": 2,
+        "maximum": 100,
+        "description": "Radius of a roundabout's central island. Default 8.",
+        "default": null
+      },
+      "bulb_radius": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "minimum": 4,
+        "maximum": 50,
+        "default": null,
+        "description": "Radius of a turnaround's bulb to its curb. Default 10."
+      }
+    }
+  },
+  "solid": true,
+  "far": {
+    "from_m": 250,
+    "error_m": 0.6,
+    "smallest_m": 1.5
+  },
+  "example": {
+    "control": "signals"
+  }
+}

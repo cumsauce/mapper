@@ -12,7 +12,7 @@
 --                                           two rows and an aisle
 --   aisles.frame(ring) -> along, into, origin   the lot's grain (longest side)
 --   aisles.walks(ring, blocked, doors, fronts) -> {Walk}?   plan points, nil if none
-local v = require("vec")
+local v = require("@std/vec")
 
 local M = {}
 

@@ -179,7 +179,9 @@ impl Bound {
             id: self.path.clone(),
             kind: self.kind,
             label: self.label.clone(),
+            about: String::new(),
             default: Value::Null,
+            optional: false,
             min: self.min,
             max: self.max,
             options: self.options.clone(),
@@ -214,8 +216,20 @@ pub struct Tool {
     pub name: String,
     #[serde(default)]
     pub about: String,
-    /// A `.luau` file in the plugin folder.
-    pub script: String,
+    /// A `.luau` file in the plugin folder. Give `script` or `op`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub script: Option<String>,
+    /// An op of this plugin the tool runs instead of a script (`city_fill`,
+    /// or `city/city_fill`), as `shape_map` would with the tool's settings.
+    /// Its settings are the op's `params_schema` properties (see
+    /// [`params_from_schema`]), less `id` and `seed`, which the run fills.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub op: Option<String>,
+    /// For an `op` tool: what its settings start at, over the schema's own
+    /// `default`s.
+    #[serde(default, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub defaults: serde_json::Map<String, Value>,
+    /// Its settings. An `op` tool's come from the op; leave them out.
     #[serde(default)]
     pub params: Vec<Param>,
     /// Where the editor offers the tool, when `contributes` does not place it:
@@ -257,14 +271,21 @@ pub enum Place {
     Menu,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Param {
     pub id: String,
     #[serde(rename = "type")]
     pub kind: ParamKind,
     pub label: String,
+    /// What it does, shown as the control's tooltip.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub about: String,
+    /// `null` for an `optional` setting left unset.
     pub default: Value,
+    /// It may be unset (`null`): the tool's args then leave it out.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub optional: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -287,6 +308,9 @@ pub enum ParamKind {
 
 impl Param {
     pub fn check(&self, value: &Value) -> Result<(), String> {
+        if self.optional && value.is_null() {
+            return Ok(());
+        }
         let ranged =
             |n: f64| self.min.is_none_or(|min| n >= min) && self.max.is_none_or(|max| n <= max);
         let fits = match self.kind {
@@ -320,6 +344,9 @@ impl Param {
     /// A value typed into a control, checked like any other.
     pub fn parse(&self, text: &str) -> Result<Value, String> {
         let text = text.trim();
+        if self.optional && text.is_empty() {
+            return Ok(Value::Null);
+        }
         let number = |t: &str| {
             t.trim()
                 .parse::<f64>()
@@ -342,6 +369,179 @@ impl Param {
         self.check(&value)?;
         Ok(value)
     }
+}
+
+/// Arguments an `op` tool's run fills itself when the op takes them: `id`
+/// is the run's name, `seed` a draw from the run's seed.
+pub const RUN_ARGS: [&str; 2] = ["id", "seed"];
+
+/// The settings a JSON Schema object's properties make, in property order:
+/// `number`/`integer` (with `minimum`/`maximum`), `boolean`, `string`, a
+/// string `enum` (a choice) and an array of exactly 2 numbers (a point).
+/// Other properties have no setting and are left out. `title` (else the
+/// name) labels a setting, `description` is its `about`. A valid `default`
+/// is kept; a required property without one starts at zero, the empty
+/// string or the first option, and any other is `optional`, unset.
+/// `null` in a `type` list or an `enum` is allowed and otherwise ignored.
+pub fn params_from_schema(schema: &Value) -> Vec<Param> {
+    let Some(properties) = schema.get("properties").and_then(Value::as_object) else {
+        return Vec::new();
+    };
+    let required: BTreeSet<&str> = schema
+        .get("required")
+        .and_then(Value::as_array)
+        .map(|r| r.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+    properties
+        .iter()
+        .filter_map(|(id, property)| param_of(id, property, required.contains(id.as_str())))
+        .collect()
+}
+
+fn param_of(id: &str, property: &Value, required: bool) -> Option<Param> {
+    let types: Vec<&str> = match property.get("type") {
+        Some(Value::String(t)) => vec![t.as_str()],
+        Some(Value::Array(list)) => list.iter().filter_map(Value::as_str).collect(),
+        _ => Vec::new(),
+    };
+    let types: Vec<&str> = types.into_iter().filter(|t| *t != "null").collect();
+    let number = |key: &str| property.get(key).and_then(Value::as_f64);
+    let mut options = Vec::new();
+    let kind = if let Some(values) = property.get("enum") {
+        let values = values.as_array()?;
+        if !values.iter().all(|v| v.is_string() || v.is_null())
+            || types.iter().any(|t| *t != "string")
+        {
+            return None;
+        }
+        options = values
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect();
+        if options.is_empty() {
+            return None;
+        }
+        ParamKind::Choice
+    } else {
+        match types.as_slice() {
+            ["number"] => ParamKind::Number,
+            ["integer"] => ParamKind::Integer,
+            ["boolean"] => ParamKind::Boolean,
+            ["string"] => ParamKind::String,
+            ["array"] => {
+                let items = property.get("items").and_then(|i| i.get("type"));
+                let numeric = items.is_some_and(|t| t == "number" || t == "integer");
+                if !(numeric && number("minItems") == Some(2.) && number("maxItems") == Some(2.)) {
+                    return None;
+                }
+                ParamKind::Point
+            }
+            _ => return None,
+        }
+    };
+    let ranged = matches!(kind, ParamKind::Number | ParamKind::Integer);
+    let text = |key: &str| property.get(key).and_then(Value::as_str);
+    let mut param = Param {
+        id: id.to_owned(),
+        kind,
+        label: text("title").map_or_else(|| label_of(id), str::to_owned),
+        about: text("description").unwrap_or_default().to_owned(),
+        default: Value::Null,
+        optional: false,
+        min: number("minimum").filter(|_| ranged),
+        max: number("maximum").filter(|_| ranged),
+        options,
+    };
+    let given = property
+        .get("default")
+        .filter(|d| !d.is_null() && param.check(d).is_ok());
+    match given {
+        Some(default) => param.default = default.clone(),
+        None if required => param.default = zero(&param),
+        None => param.optional = true,
+    }
+    param.check(&param.default).is_ok().then_some(param)
+}
+
+/// Where a required setting with no default starts.
+fn zero(param: &Param) -> Value {
+    let low = param.min.unwrap_or(f64::MIN);
+    let high = param.max.unwrap_or(f64::MAX);
+    match param.kind {
+        ParamKind::Number => serde_json::json!(0f64.clamp(low, high.max(low))),
+        ParamKind::Integer => {
+            serde_json::json!(0f64.clamp(low.ceil(), high.floor().max(low.ceil())) as i64)
+        }
+        ParamKind::Boolean => Value::Bool(false),
+        ParamKind::String => Value::String(String::new()),
+        ParamKind::Choice => Value::String(param.options[0].clone()),
+        ParamKind::Point => serde_json::json!([0., 0.]),
+    }
+}
+
+/// `water_level` → `Water level`.
+fn label_of(id: &str) -> String {
+    let words = id.replace(['_', '-'], " ");
+    let mut chars = words.chars();
+    chars
+        .next()
+        .map(|c| c.to_uppercase().chain(chars).collect())
+        .unwrap_or_default()
+}
+
+/// The op an `op` tool of `plugin` names, without the plugin: `fill` for
+/// `fill` or `<plugin>/fill`. A tool runs only its own plugin's ops.
+pub fn own_op<'a>(op: &'a str, plugin: &str) -> Result<&'a str, String> {
+    match op.split_once('/') {
+        None => Ok(op),
+        Some((p, name)) if p == plugin => Ok(name),
+        Some(_) => Err(format!("op `{op}` is not an op of this plugin")),
+    }
+}
+
+/// Checks that each tool has a `script` or an `op`, not both, and gives each
+/// `op` tool its settings from the op's `params_schema` (`schema_of` finds
+/// an op of the plugin by id), with its `defaults` applied. Run it on a
+/// manifest before checking its settings and `contributes`; running it again
+/// changes nothing.
+pub fn derive_params<'a>(
+    plugin: &str,
+    tools: &mut [Tool],
+    schema_of: impl Fn(&str) -> Option<&'a Value>,
+) -> Result<(), String> {
+    for tool in tools {
+        let at = |e: String| format!("tool `{}`: {e}", tool.id);
+        let op = match (&tool.script, &tool.op) {
+            (Some(_), None) if tool.defaults.is_empty() => continue,
+            (Some(_), None) => return Err(at("`defaults` is for an `op` tool".into())),
+            (None, Some(op)) => op.clone(),
+            _ => return Err(at("give a `script` or an `op`".into())),
+        };
+        let name = own_op(&op, plugin).map_err(at)?;
+        let schema = schema_of(name).ok_or_else(|| at(format!("no op `{op}`")))?;
+        let mut params: Vec<Param> = params_from_schema(schema)
+            .into_iter()
+            .filter(|p| !RUN_ARGS.contains(&p.id.as_str()))
+            .collect();
+        for (key, value) in &tool.defaults {
+            let param = params
+                .iter_mut()
+                .find(|p| &p.id == key)
+                .ok_or_else(|| at(format!("`defaults` names `{key}`, not a setting of `{op}`")))?;
+            param
+                .check(value)
+                .map_err(|e| at(format!("defaults: {e}")))?;
+            param.default = value.clone();
+        }
+        if !tool.params.is_empty() && tool.params != params {
+            return Err(at(
+                "an `op` tool's settings come from its op: leave out `params`".into(),
+            ));
+        }
+        tool.params = params;
+    }
+    Ok(())
 }
 
 pub(crate) fn plain_id(id: &str) -> bool {
@@ -457,4 +657,126 @@ pub fn check(all_tools: &[Tool], c: &Contributes) -> Result<(), String> {
         known("a menu entry", &item.tool)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn schema() -> Value {
+        json!({
+            "type": "object",
+            "properties": {
+                "id": {"type": "string"},
+                "seed": {"type": "integer", "minimum": 0},
+                "district": {"enum": ["downtown", "midtown"], "description": "What fills it."},
+                "count": {"type": "integer", "minimum": 2, "maximum": 9},
+                "spacing": {"type": "number", "minimum": 40, "default": 90, "title": "Spacing (m)"},
+                "level": {"type": ["boolean", "null"], "default": true},
+                "lit": {"type": "number"},
+                "shore": {"enum": ["quay", "beach", null]},
+                "near": {"type": ["array", "null"], "items": {"type": "number"},
+                         "minItems": 2, "maxItems": 2},
+                "within": {"type": "array", "items": {"type": "number"},
+                           "minItems": 4, "maxItems": 4},
+                "lines": {"type": "array", "items": {"type": "integer"}},
+                "style": {"type": "object"},
+                "mixed": {"enum": ["a", 1]},
+                "name": {"type": "string"}
+            },
+            "required": ["id", "district", "count"]
+        })
+    }
+
+    fn find<'a>(params: &'a [Param], id: &str) -> &'a Param {
+        params.iter().find(|p| p.id == id).unwrap()
+    }
+
+    #[test]
+    fn schema_properties_become_settings() {
+        let params = params_from_schema(&schema());
+        let ids: Vec<&str> = params.iter().map(|p| p.id.as_str()).collect();
+        // Arrays other than points, objects and mixed enums have no setting.
+        for skipped in ["within", "lines", "style", "mixed"] {
+            assert!(!ids.contains(&skipped), "{skipped}");
+        }
+        let district = find(&params, "district");
+        assert_eq!(district.kind, ParamKind::Choice);
+        assert_eq!(district.options, ["downtown", "midtown"]);
+        assert_eq!(district.default, "downtown");
+        assert_eq!(district.about, "What fills it.");
+        assert!(!district.optional);
+        let count = find(&params, "count");
+        assert_eq!(count.kind, ParamKind::Integer);
+        assert_eq!((count.min, count.max), (Some(2.), Some(9.)));
+        assert_eq!(count.default, 2);
+        let spacing = find(&params, "spacing");
+        assert_eq!(spacing.kind, ParamKind::Number);
+        assert_eq!(spacing.label, "Spacing (m)");
+        assert_eq!(spacing.default, 90);
+        assert_eq!(find(&params, "level").default, true);
+        assert_eq!(find(&params, "id").default, "");
+        let lit = find(&params, "lit");
+        assert!(lit.optional && lit.default.is_null());
+        assert!(lit.check(&Value::Null).is_ok());
+        assert_eq!(lit.parse(" ").unwrap(), Value::Null);
+        let shore = find(&params, "shore");
+        assert_eq!(shore.options, ["quay", "beach"]);
+        assert!(shore.optional);
+        let near = find(&params, "near");
+        assert_eq!(near.kind, ParamKind::Point);
+        assert_eq!(near.label, "Near");
+        assert_eq!(find(&params, "name").kind, ParamKind::String);
+        assert!(params.iter().all(|p| p.check(&p.default).is_ok()));
+        assert!(params_from_schema(&Value::Null).is_empty());
+    }
+
+    #[test]
+    fn a_required_setting_with_no_default_is_not_optional() {
+        let params = params_from_schema(&schema());
+        assert!(find(&params, "count").check(&Value::Null).is_err());
+    }
+
+    fn tool(extra: Value) -> Tool {
+        let mut fields = json!({"id": "t", "name": "T"});
+        fields
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        serde_json::from_value(fields).unwrap()
+    }
+
+    #[test]
+    fn an_op_tool_takes_its_settings_from_the_op() {
+        let schema = schema();
+        let of = |op: &str| (op == "fill").then_some(&schema);
+        let mut tools = [tool(
+            json!({"op": "city/fill", "defaults": {"district": "midtown"}}),
+        )];
+        derive_params("city", &mut tools, of).unwrap();
+        let params = tools[0].params.clone();
+        // The run fills `id` and `seed`.
+        assert!(params.iter().all(|p| !RUN_ARGS.contains(&p.id.as_str())));
+        assert_eq!(find(&params, "district").default, "midtown");
+        // Again changes nothing.
+        derive_params("city", &mut tools, of).unwrap();
+        assert_eq!(tools[0].params, params);
+        let refused = |extra: Value| derive_params("city", &mut [tool(extra)], of).unwrap_err();
+        assert!(refused(json!({"op": "other/fill"})).contains("not an op of this plugin"));
+        assert!(refused(json!({"op": "nope"})).contains("no op"));
+        assert!(refused(json!({})).contains("`script` or an `op`"));
+        assert!(refused(json!({"op": "fill", "script": "t.luau"})).contains("`script` or an `op`"));
+        assert!(refused(json!({"op": "fill", "defaults": {"x": 1}})).contains("`x`"));
+        assert!(refused(json!({"op": "fill", "defaults": {"count": 1}})).contains("count"));
+        assert!(
+            refused(json!({"script": "t.luau", "defaults": {"count": 3}})).contains("defaults")
+        );
+        let declared = json!({"op": "fill", "params": [
+            {"id": "n", "type": "integer", "label": "N", "default": 1}]});
+        assert!(refused(declared).contains("leave out `params`"));
+        let mut script = [tool(json!({"script": "t.luau"}))];
+        derive_params("city", &mut script, of).unwrap();
+        assert!(script[0].params.is_empty());
+    }
 }

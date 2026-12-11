@@ -18,9 +18,12 @@ fn shipped_scripts_compile() {
 #[test]
 fn shipped_generators_load_and_run_on_nothing() {
     let project = Project::new("empty");
-    for generator in crate::plugin::registry::preinstalled()
-        .iter()
-        .flat_map(|p| p.generators())
+    for generator in
+        crate::plugin::registry::Active::new(crate::plugin::registry::preinstalled().to_vec())
+            .generators()
+            .map(|(g, _)| g.clone())
+            .collect::<Vec<_>>()
+            .iter()
     {
         let made = run(&project, generator).unwrap_or_else(|e| panic!("{}: {e}", generator.plugin));
         assert!(made.entities.is_empty());
@@ -81,9 +84,12 @@ fn repeat_lowering_comes_from_the_cache() {
     assert_ne!(edited, warm);
     let fresh = &project;
     let mut uncached = Vec::new();
-    for generator in crate::plugin::registry::preinstalled()
-        .iter()
-        .flat_map(|p| p.generators())
+    for generator in
+        crate::plugin::registry::Active::new(crate::plugin::registry::preinstalled().to_vec())
+            .generators()
+            .map(|(g, _)| g.clone())
+            .collect::<Vec<_>>()
+            .iter()
     {
         if fresh
             .entities
@@ -136,9 +142,12 @@ fn speed() {
     };
     println!("cold  {:?}", time());
     println!("warm  {:?}", time());
-    for generator in crate::plugin::registry::preinstalled()
-        .iter()
-        .flat_map(|p| p.generators())
+    for generator in
+        crate::plugin::registry::Active::new(crate::plugin::registry::preinstalled().to_vec())
+            .generators()
+            .map(|(g, _)| g.clone())
+            .collect::<Vec<_>>()
+            .iter()
     {
         let started = Instant::now();
         let made = run(&editor.project, generator).map(|m| m.entities.len());

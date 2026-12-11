@@ -1,0 +1,62 @@
+{
+  "type": "object",
+  "properties": {
+    "prefab": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "A group in the map to copy. Its origin sits on the ground with +Z toward the road; a barrier runs along X, a pier column is 1 m tall.",
+      "default": null
+    },
+    "asset": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Or a linked glTF, made the same way.",
+      "default": null
+    },
+    "spacing": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0.5,
+      "maximum": 1000,
+      "description": "Meters between copies.",
+      "default": null
+    },
+    "along": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "number"
+      },
+      "minItems": 2,
+      "maxItems": 2,
+      "description": "Only between these meters along the road.",
+      "default": null
+    },
+    "off": {
+      "type": "boolean",
+      "default": false,
+      "description": "Leave this kind out."
+    },
+    "plant": {
+      "enum": [
+        "round",
+        "conifer",
+        "palm",
+        "bush",
+        "hedge",
+        "grass"
+      ],
+      "description": "For `tree`: draw this placeholder from the plant catalogue (as a `planting` species style) instead of the plain tree."
+    }
+  },
+  "additionalProperties": false,
+  "description": "What to put in one of a road's prop slots."
+}

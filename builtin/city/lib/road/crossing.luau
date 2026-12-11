@@ -9,7 +9,7 @@
 --       and `#1` (its two colours), drawn raised
 --   crossing.barriers(net, node) -> each approach's barrier: where it stands
 --   crossing.data(net) -> the `crossings` game data
-local vec = require("vec")
+local vec = require("@std/vec")
 local place = require("road/place")
 local props = require("props")
 

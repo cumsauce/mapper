@@ -6,7 +6,7 @@
 -- each drawn once as a piece (`city/jetty/bay`, `city/jetty/pile`) and
 -- placed, scaled to fit, so export stores them once. Walks on it are its
 -- ground's (city_fill puts them in the promenade's `walks` with a `deck`).
-local vec = require("vec")
+local vec = require("@std/vec")
 
 local PLANK = "#8a6a48"
 local TIMBER = "#5e4630"

@@ -9,7 +9,7 @@ local furniture = require("interior/furniture")
 local grid = require("interior/grid")
 local walks = require("interior/walks")
 local data = require("building/data")
-local v = require("vec")
+local v = require("@std/vec")
 local M = {}
 
 local function fix1(x)

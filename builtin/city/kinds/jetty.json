@@ -1,0 +1,123 @@
+{
+  "schema": {
+    "type": "object",
+    "properties": {
+      "points": {
+        "type": "array",
+        "minItems": 2,
+        "maxItems": 50,
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "description": "Local `[x, z]` points along the deck's middle, from the shore end out."
+      },
+      "width": {
+        "type": "number",
+        "minimum": 0.8,
+        "maximum": 20,
+        "default": 2.4,
+        "description": "Meters wide."
+      },
+      "deck": {
+        "type": "number",
+        "minimum": -1000,
+        "maximum": 1000,
+        "default": 0.6,
+        "description": "The local height of the deck's top: level with the promenade it leaves from."
+      },
+      "spacing": {
+        "type": "number",
+        "minimum": 1,
+        "maximum": 20,
+        "default": 3,
+        "description": "Meters between rows of piles."
+      },
+      "depth": {
+        "type": "number",
+        "minimum": 0.5,
+        "maximum": 100,
+        "default": 4,
+        "description": "Meters the piles reach under the deck where no terrain is under them; over a terrain they go 0.6 m into it."
+      },
+      "fingers": {
+        "type": "array",
+        "maxItems": 200,
+        "default": [],
+        "description": "Finger piers square to the jetty, for berths.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "at": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1000,
+              "description": "Meters along the jetty from its first point."
+            },
+            "length": {
+              "type": "number",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 8,
+              "description": "Meters out from the jetty's side."
+            },
+            "side": {
+              "enum": [
+                "left",
+                "right",
+                "both"
+              ],
+              "default": "both",
+              "description": "Which side, looking out along the jetty."
+            },
+            "width": {
+              "type": "number",
+              "minimum": 0.6,
+              "maximum": 10,
+              "default": 1.2,
+              "description": "Meters wide."
+            }
+          },
+          "required": [
+            "at"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "points"
+    ]
+  },
+  "solid": true,
+  "example": {
+    "points": [
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        20
+      ]
+    ],
+    "width": 2.4,
+    "deck": 0.6,
+    "fingers": [
+      {
+        "at": 8,
+        "length": 6,
+        "side": "both"
+      },
+      {
+        "at": 14,
+        "length": 6,
+        "side": "both"
+      }
+    ]
+  }
+}

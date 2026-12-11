@@ -7,7 +7,7 @@
 -- parks them nose to the kerb, 2.5 m bays. Bays keep clear of crosswalks and
 -- stop lines, of a turn lane that takes the parking lane, of ramps' ways in
 -- and of bus and tram stops. `access` is on the traffic lane nearest the bay.
-local vec = require("vec")
+local vec = require("@std/vec")
 local ax = require("road/axis")
 local pgeo = require("road/profile_geo")
 local place = require("road/place")

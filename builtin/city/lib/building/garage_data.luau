@@ -4,7 +4,7 @@
 -- straight links that stay on the deck, and the ramps' own paths (see the
 -- layout fields in building/garage_layouts). Also the helix tower that
 -- stands outside the plan, checked against the other buildings.
-local v = require("vec")
+local v = require("@std/vec")
 local data = require("building/data")
 local layouts = require("building/garage_layouts")
 local presets = require("road/presets")

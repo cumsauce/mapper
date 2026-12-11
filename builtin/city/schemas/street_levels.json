@@ -1,0 +1,18 @@
+{
+  "type": [
+    "array",
+    "null"
+  ],
+  "items": {
+    "type": "object",
+    "properties": {
+      "spacing": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "spacing"
+    ]
+  },
+  "description": "Street spacings, coarsest first: level 1 are main streets (`main_preset`), the rest `preset`. Default `[{spacing: 150}, {spacing: 75}]`."
+}

@@ -1,6 +1,6 @@
 -- A building's far level of detail, and its plinth, blind where a
 -- neighbour stands against the wall.
-local v = require("vec")
+local v = require("@std/vec")
 local plinth = require("building/plinth")
 local near = require("building/near")
 local outline = require("building/outline")

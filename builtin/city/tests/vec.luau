@@ -1,4 +1,4 @@
-local v = require("vec")
+local v = require("@std/vec")
 
 return {
 	arithmetic = function()

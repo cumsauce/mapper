@@ -1,0 +1,57 @@
+{
+  "params_schema": {
+    "type": "object",
+    "properties": {
+      "node": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "A road_node ID, or give `at`."
+      },
+      "at": {
+        "type": [
+          "array",
+          "null"
+        ],
+        "items": {
+          "type": "number"
+        },
+        "minItems": 2,
+        "maxItems": 2,
+        "description": "World `[x, z]` nearest the intersection."
+      },
+      "control": {
+        "enum": [
+          "none",
+          "signals",
+          "stop",
+          "roundabout",
+          "turnaround"
+        ],
+        "description": "How an intersection is governed."
+      },
+      "island_radius": {
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "corner_radius": {
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "bulb_radius": {
+        "type": "number",
+        "minimum": 4,
+        "maximum": 50,
+        "description": "Radius of a turnaround's bulb, to the curb. Default 10."
+      }
+    },
+    "required": [
+      "control"
+    ]
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "params_schema": {
+    "type": "object",
+    "properties": {
+      "ids": {
+        "type": [
+          "array",
+          "null"
+        ],
+        "items": {
+          "type": "string"
+        },
+        "description": "Road IDs to remove."
+      },
+      "at": {
+        "type": [
+          "array",
+          "null"
+        ],
+        "items": {
+          "type": "number"
+        },
+        "minItems": 2,
+        "maxItems": 2,
+        "description": "Or a world `[x, z]`: the road nearest it."
+      }
+    }
+  }
+}

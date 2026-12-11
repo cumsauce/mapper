@@ -1,0 +1,6 @@
+{
+  "river": {
+    "kind": { "type": "ground", "surface": "water", "fence": 0, "trees": 0, "cars": 0 },
+    "outline": "outline"
+  }
+}

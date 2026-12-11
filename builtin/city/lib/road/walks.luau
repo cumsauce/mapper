@@ -13,7 +13,7 @@
 --   walks.line(road, side) -> offset, up    a sidewalk's centre line (side -1 or 1)
 --   walks.mouths(net) -> by road index, where a ramp with sidewalks meets its
 --                        host and where its inner sidewalk stops
-local vec = require("vec")
+local vec = require("@std/vec")
 local util = require("road/util")
 local ax = require("road/axis")
 local pgeo = require("road/profile_geo")

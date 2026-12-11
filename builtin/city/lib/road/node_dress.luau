@@ -4,7 +4,7 @@
 --   node_dress.corners(net, node, placer)
 --   node_dress.guard(net, ctx, node, placer)
 --   node_dress.controls(net, ctx, node, drawing)
-local vec = require("vec")
+local vec = require("@std/vec")
 local util = require("road/util")
 local presets = require("road/presets")
 local network = require("road/network")

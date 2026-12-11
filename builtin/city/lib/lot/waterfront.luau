@@ -28,9 +28,9 @@
 --   require("lot/waterfront").side(ring, waters, level)
 --       -> { dir, line, inside } or nil: the way to the water, the offset
 --          along it where the land ends, and whether the water reaches in
-local v = require("vec")
+local v = require("@std/vec")
 local plan = require("lot/plan")
-local spacing = require("spacing")
+local spacing = require("@std/spacing")
 local shore = require("lot/shore")
 local net = require("ops/net")
 local landing = require("lot/landing")

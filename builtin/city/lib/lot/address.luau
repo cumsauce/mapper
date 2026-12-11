@@ -8,7 +8,7 @@
 -- fill.
 --   require("lot/address")(made, fronts)
 --       made: the entities a fill makes; fronts: building ID -> plan [x, z]
-local v = require("vec")
+local v = require("@std/vec")
 local net = require("ops/net")
 local edit = require("ops/edit")
 

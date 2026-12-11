@@ -1,7 +1,7 @@
 -- A building kind's `plinth`: a wall from the floor down that many meters
 -- round the footprint, so a building seated at its front on a slope stands
 -- on it rather than in the air.
-local v = require("vec")
+local v = require("@std/vec")
 
 local M = {}
 

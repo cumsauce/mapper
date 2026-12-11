@@ -53,7 +53,10 @@ impl CollabDocument {
         after: Project,
     ) -> Result<Transaction> {
         after.validate().map_err(|e| e.to_string())?;
-        self.project_at_heads(&base)?;
+        // The base need not pass: a migration replaces data that no longer does.
+        let heads = parse_heads(&base)?;
+        self.check_heads(&heads)?;
+        self.project_at_unchecked(&heads)?;
         let a = self.raw_fields(&parse_heads(&base)?)?;
         let b = fields(&after)?;
         let keys: BTreeSet<_> = a.keys().chain(b.keys()).cloned().collect();
@@ -94,7 +97,8 @@ impl CollabDocument {
         }
         let heads = parse_heads(&tx.base)?;
         self.check_heads(&heads)?;
-        self.project_at(&heads)?;
+        // Only the result must pass; see `replace_project`.
+        self.project_at_unchecked(&heads)?;
         let now = self.doc.get_heads();
         let current_fields = self.raw_fields(&now)?;
         let mut keys = BTreeSet::new();

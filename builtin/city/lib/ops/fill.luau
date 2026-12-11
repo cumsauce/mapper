@@ -13,12 +13,12 @@
 -- `plants` is false, parks and house yards get `planting` entities (trees,
 -- bushes, hedges; see planting.luau) instead of a ground's scattered trees.
 --   {"op": "city_fill", "id": "old-town", "district": "midtown"}
-local v = require("vec")
+local v = require("@std/vec")
 local net = require("ops/net")
 local house_lib = require("lot/house")
 local backs = require("lot/backs")
 local plan = require("lot/plan")
-local drape = require("lot/drape")
+local drape = require("@std/drape")
 local clear = require("lot/clear")
 local address = require("lot/address")
 local aisles = require("lot/aisles")

@@ -17,7 +17,7 @@
 -- `profile.bus_stops` meters (default 400; 0 for none). Tram stops: every
 -- `profile.tram_stops` meters on a tram road (default 400; 0 for none), at
 -- least one on each road long enough. Stops placed here get a shelter.
-local vec = require("vec")
+local vec = require("@std/vec")
 local util = require("road/util")
 local ax = require("road/axis")
 local pgeo = require("road/profile_geo")

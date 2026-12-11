@@ -1,0 +1,16 @@
+{
+  "type": [
+    "array",
+    "null"
+  ],
+  "items": {
+    "type": "array",
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      }
+    }
+  },
+  "description": "Plan rings streets stay out of (a park, a castle). Water grounds are avoided anyway."
+}

@@ -1,0 +1,81 @@
+{
+  "params_schema": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "points": {
+        "type": "array",
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3
+        }
+      },
+      "name": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "What its segments are called, on exit signs among other places. Default `Road`."
+      },
+      "preset": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "`alley`, `street` (default), `avenue`, `boulevard`, `highway`, `dirt`, `track`, `race`, `cobble`, `rail`, `tram`, `footpath` or `pedestrian`."
+      },
+      "profile": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "description": "Road profile fields to change from the preset."
+      },
+      "radius": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "Curve radius at the middle points. Default 30."
+      },
+      "spiral": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "Clothoid length easing each curve. Default 12."
+      },
+      "furniture": {
+        "$ref": "schemas/furniture.json"
+      },
+      "snap": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "Join what lies this many meters away. Default 3."
+      },
+      "drape": {
+        "type": "boolean",
+        "description": "Take the points' heights from the terrain."
+      },
+      "max_grade": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "Steepest rise over run between points, cutting crests and filling dips to hold it. Omit to follow the ground however steep."
+      }
+    },
+    "required": [
+      "id",
+      "points"
+    ]
+  }
+}

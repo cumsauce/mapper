@@ -1,6 +1,6 @@
 -- Roofs of a building.
-local v = require("vec")
-local art = require("art")
+local v = require("@std/vec")
+local art = require("@std/art")
 local M = {}
 
 -- A gable or hip roof over four corners, its ridge along the longer way.

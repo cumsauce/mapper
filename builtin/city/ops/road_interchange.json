@@ -1,0 +1,49 @@
+{
+  "params_schema": {
+    "type": "object",
+    "properties": {
+      "kind": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "`diamond` (default), with intersections on `cross`, or `cloverleaf`, joining two highways without any."
+      },
+      "loop_radius": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "A cloverleaf's loop radius. Default 45."
+      },
+      "id": {
+        "type": "string"
+      },
+      "highway": {
+        "type": "string"
+      },
+      "cross": {
+        "type": "string"
+      },
+      "reach": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "Meters along the highway from the crossing to each ramp's merge. Default: long enough for a ramp grade of 6%, at least 150 and as far as the highway allows."
+      },
+      "spread": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "Meters along the cross road to where the ramps meet it. Default: 40, less where the cross road is short."
+      }
+    },
+    "required": [
+      "id",
+      "highway",
+      "cross"
+    ]
+  }
+}

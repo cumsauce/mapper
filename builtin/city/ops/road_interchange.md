@@ -1,0 +1,1 @@
+An interchange where `cross` passes over or under `highway`. A cloverleaf's loops each join by a lane that runs on to the next loop's exit (one weaving lane). Exit signs read the road each exit leads to: name it with `road`'s `name`, or set a ramp's `merge.sign`.

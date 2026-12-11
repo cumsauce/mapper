@@ -25,7 +25,7 @@
 --   net.fitting(points, most, spiral)
 --                                the largest curve radius up to `most` that fits every bend
 --   net.list(t)                  t, or nil when empty (Luau cannot tell [] from {})
-local v = require("vec")
+local v = require("@std/vec")
 local util = require("road/util")
 local query = require("ops/query")
 

@@ -15,8 +15,8 @@
 --   plan.middle(ring), plan.grain(ring) -> along, into   the centre and the longest side's frame
 --   plan.clip(ring, dir, offset, keep_below) -> ring, cuts
 --                                 the part with dot(p, dir) <= offset (or >=), and where it was cut
-local v = require("vec")
-local drape = require("lot/drape")
+local v = require("@std/vec")
+local drape = require("@std/drape")
 
 local M = {}
 

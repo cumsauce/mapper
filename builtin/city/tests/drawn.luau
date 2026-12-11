@@ -1,4 +1,4 @@
--- What buildings, stunts and road markings draw.
+-- What buildings and road markings draw.
 local t = require("test/network")
 local road = t.road
 
@@ -43,25 +43,11 @@ return {
 		assert(marked > 0, "no surface carries marks")
 	end,
 
-	stunts_and_dirt_roads_build = function()
+	dirt_roads_build = function()
 		map.shape({ op = "road", id = "d", preset = "dirt", points = { { 0, 0, 0 }, { 60, 0, 0 } } })
-		local pieces = {
-			{ shape = "kicker", width = 6, length = 10, height = 3 },
-			{ shape = "loop", width = 6, radius = 8 },
-			{ shape = "corkscrew", width = 6, length = 40, radius = 5, turns = 1 },
-			{ shape = "half_pipe", length = 20, radius = 4, flat = 6 },
-		}
-		for i, piece in pieces do
-			map.put({ id = `s{i - 1}`, name = "Stunt", kind = { type = "stunt", piece = piece } })
-		end
 		local dirt = t.count(generated.meshes(), function(m)
 			return string.sub(m.entity, 1, 1) == "d"
 		end)
 		assert(dirt > 0, "the dirt road draws nothing")
-		for i = 0, 3 do
-			assert(#generated.meshes({ entity = `s{i}` }) > 0, `s{i} draws nothing`)
-		end
-		local top = t.top(generated.meshes({ entity = "s1" }))
-		assert(math.abs(top - 16.3) < 0.5, `loop top at {top}`)
 	end,
 }

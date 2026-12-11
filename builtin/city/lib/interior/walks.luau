@@ -6,7 +6,7 @@
 -- (`geo.flood_trace`), straightened, so no segment cuts a wall. Also each
 -- room's outline, traced round a flood from its point with the doors shut.
 -- All in [u, v] plan meters of the frame; build.luau puts them in the world.
-local v = require("vec")
+local v = require("@std/vec")
 local C = require("interior/consts")
 local shape = require("interior/shape")
 local M = {}

@@ -1,0 +1,8 @@
+{
+  "type": [
+    "string",
+    "null"
+  ],
+  "default": null,
+  "description": "A named list of species used when `species` is empty, from the `mixes.json` data of the plugins in use: nature's woods (dense, more conifers) and meadow (grass, a few bushes), and any other plugin's (with the city plugin: park, yard, garden, hedge, avenue, palms). Left out, or a name no plugin has: woods."
+}

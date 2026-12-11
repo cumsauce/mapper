@@ -1,0 +1,10 @@
+{
+  "ground": {
+    "unless": { "surface": "water" },
+    "outline": "outline",
+    "holes": "holes",
+    "drape": "drape",
+    "lift": { "field": "lift", "or": 0.1 },
+    "ease": { "field": "ease", "or": 3 }
+  }
+}

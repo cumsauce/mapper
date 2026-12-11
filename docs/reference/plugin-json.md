@@ -11,6 +11,7 @@ Every field of a plugin's manifest. Types are written as Luau types: `{T}` is a 
 | `about`? | `string` |  |
 | `api`? | `number` | The registration format (`contributes`) the plugin is written for. |
 | `contributes`? | `Contributes` | Where the editor offers the tools: buttons, strips, sections, menus. |
+| `depends`? | `{string}` | Plugins this one needs in use: their modules are `require("@id/...")` and their kinds and ops are there. A project cannot turn one off while a plugin in use depends on it. |
 | `generators`? | `{GeneratorDecl}` | Scripts that build the entity kinds this plugin defines. |
 | `hooks`? | `Hooks` | Scripts run after core edits, so the plugin can tidy what they leave. |
 | `icon`? | `string?` | A PNG or SVG file in the plugin folder, shown in Settings. |
@@ -18,6 +19,7 @@ Every field of a plugin's manifest. Types are written as Luau types: `{T}` is a 
 | `name` | `string` |  |
 | `ops`? | `{OpDecl}` | Shaping ops this plugin adds, run with `shape_map` like core ones. |
 | `reports`? | `{ReportDecl}` | Read-only reports on the map in this plugin's terms, run with `plugin_report`. |
+| `schema`? | `number` | The version of the data its kinds store. When a map was last saved with an older one, the `migrate` hook brings its entities up to date as the map opens. |
 | `tools`? | `{Tool}` |  |
 | `ui`? | `string?` | A `.luau` file returning the plugin's UI instead: a function per place (toolbar, inspector, world, menus) that returns described UI (see the plugins guide). It runs only in the editor window, when the editor redraws. |
 | `version` | `string` |  |
@@ -97,6 +99,7 @@ A plugin's hooks: `.luau` files in its folder, run in the op sandbox.
 | Field | Type | |
 | --- | --- | --- |
 | `deleted`? | `string?` | Returns `function(deleted: {Entity}, group: string?) -> {ShapeOp}?`, run after every `delete` op with the entities it removed (as they were) and the group it was given. The ops it returns, and its own map edits, belong to the same change. |
+| `migrate`? | `string?` | Returns `function(entity: Entity, from: number) -> Entity?`, run on each entity of the plugin's kinds in a map saved with schema `from` older than the plugin's: it returns the entity as this schema stores it, or nil to keep it. |
 
 ## `KindDoc`
 
@@ -110,6 +113,7 @@ What a plugin says about one of its entity kinds.
 | `links`? | `{string}` | Fields that name other entities by ID (a string or a list of them) whose positions are part of where this one lies, such as a road's end nodes: `ctx.near` counts them in its bounds, and a cached read of it is stale when one of them changes. |
 | `schema`? | `any` | A JSON Schema object for the entity's fields (all but `type`). Every entity written is checked against it, and the `default` of each field left out is filled in when an entity is read. |
 | `solid`? | `boolean` | Solid in a game without colliders of its own: export adds what it builds to the collision mesh. |
+| `validate`? | `string?` | A `.luau` file returning `function(data, kind)` for this kind alone, run instead of the generator's `validate`. A plugin laid out by kind has `kinds/<kind>.luau` here when the file exists. |
 
 ## `MenuItem`
 
@@ -136,11 +140,13 @@ A shaping op written in Luau: `{"op": id, ...args}` runs `script`, which returns
 
 | Field | Type | |
 | --- | --- | --- |
-| `default` | `any` |  |
+| `about`? | `string` | What it does, shown as the control's tooltip. |
+| `default` | `any` | `null` for an `optional` setting left unset. |
 | `id` | `string` |  |
 | `label` | `string` |  |
 | `max`? | `number?` |  |
 | `min`? | `number?` |  |
+| `optional`? | `boolean` | It may be unset (`null`): the tool's args then leave it out. |
 | `options`? | `{string}` |  |
 | `type` | `ParamKind` |  |
 
@@ -191,12 +197,14 @@ A titled group of tool buttons in the Inspector or the World tab.
 | Field | Type | |
 | --- | --- | --- |
 | `about`? | `string` |  |
+| `defaults`? | `{[string]: any}` | For an `op` tool: what its settings start at, over the schema's own `default`s. |
 | `icon`? | `string?` | Its button's icon: the name of an editor icon (`house`, `route`) or a PNG or SVG file in the plugin. |
 | `id` | `string` |  |
 | `name` | `string` |  |
-| `params`? | `{Param}` |  |
+| `op`? | `string?` | An op of this plugin the tool runs instead of a script (`city_fill`, or `city/city_fill`), as `shape_map` would with the tool's settings. Its settings are the op's `params_schema` properties (see [`params_from_schema`]), less `id` and `seed`, which the run fills. |
+| `params`? | `{Param}` | Its settings. An `op` tool's come from the op; leave them out. |
 | `place`? | `Place?` | Where the editor offers the tool, when `contributes` does not place it: the World tab if left out. |
-| `script` | `string` | A `.luau` file in the plugin folder. |
+| `script`? | `string?` | A `.luau` file in the plugin folder. Give `script` or `op`. |
 
 ## `ToolbarEntry`
 

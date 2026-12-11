@@ -4,7 +4,7 @@ local bus = require("road/bus")
 local tram = require("road/tram")
 local bumps = require("road/bumps")
 local pgeo = require("road/profile_geo")
-local font = require("font")
+local font = require("@std/font")
 
 local function road(profile, length)
 	return {

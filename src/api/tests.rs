@@ -139,6 +139,7 @@ for _, m in {{ {} }} do if d[m] ~= nil then table.insert(found, "Draw:" .. m) en
         shards: false,
         docs: Default::default(),
         validator: None,
+        kind_validators: Default::default(),
         exports: Vec::new(),
     };
     let error = match crate::generate::run(&Project::new("t"), &generator) {

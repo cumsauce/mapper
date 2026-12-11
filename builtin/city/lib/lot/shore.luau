@@ -21,7 +21,7 @@
 --       inside more of the water rings than of the islands (clockwise rings)
 --   shore.surface_near(waters, level, p) -> number?
 --       the water's height near p: `level`, else the nearest water ground's
-local v = require("vec")
+local v = require("@std/vec")
 
 local M = {}
 

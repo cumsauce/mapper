@@ -11,7 +11,7 @@ mod transactions;
 
 use crate::Project;
 use automerge::{ActorId, AutoCommit, ChangeHash, ROOT, ReadDoc, transaction::Transactable};
-use codec::{assemble, decode_project, fields, fingerprint, parse_heads};
+use codec::{assemble, decode_unchecked, fields, fingerprint, parse_heads};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -65,6 +65,20 @@ impl CollabDocument {
         result.project()?;
         Ok(result)
     }
+    /// [`Self::load`] without checking the map, for opening one whose
+    /// plugin data has yet to be migrated; see [`Self::project_unchecked`].
+    pub fn load_unchecked(bytes: &[u8]) -> Result<Self> {
+        let mut result = Self {
+            doc: AutoCommit::load(bytes).map_err(|e| e.to_string())?,
+        };
+        result.project_unchecked()?;
+        Ok(result)
+    }
+    /// The project now, read but not checked.
+    pub fn project_unchecked(&mut self) -> Result<Project> {
+        let heads = self.doc.get_heads();
+        self.project_at_unchecked(&heads)
+    }
     pub fn save(&mut self) -> Vec<u8> {
         self.doc.save()
     }
@@ -109,8 +123,13 @@ impl CollabDocument {
         Ok(raw)
     }
     fn project_at(&self, heads: &[ChangeHash]) -> Result<Project> {
+        let project = self.project_at_unchecked(heads)?;
+        project.validate().map_err(|e| e.to_string())?;
+        Ok(project)
+    }
+    fn project_at_unchecked(&self, heads: &[ChangeHash]) -> Result<Project> {
         let root = assemble(self.raw_fields(heads)?)?;
-        let mut project = decode_project(root)?;
+        let mut project = decode_unchecked(root)?;
         let mut hashes = heads.iter().map(ToString::to_string).collect::<Vec<_>>();
         hashes.sort();
         project.revision = fingerprint(hashes.join("").as_bytes());

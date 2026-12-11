@@ -1,0 +1,37 @@
+{
+  "type": [
+    "array",
+    "null"
+  ],
+  "minItems": 1,
+  "maxItems": 9,
+  "items": {
+    "type": "object",
+    "properties": {
+      "district": {
+        "enum": [
+          "downtown",
+          "midtown",
+          "houses",
+          "industrial",
+          "park",
+          "parking",
+          "plaza",
+          "waterfront",
+          "suburb"
+        ]
+      },
+      "share": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 1
+      }
+    },
+    "required": [
+      "district",
+      "share"
+    ],
+    "additionalProperties": false
+  },
+  "description": "The districts of the edge blocks and their shares. Default houses 0.4, industrial, park and parking 0.2 each."
+}

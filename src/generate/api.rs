@@ -146,6 +146,11 @@ impl UserData for Draw {
 /// What a generator finds besides the shared natives (see [`crate::api`]).
 pub(crate) const LUAU: &[crate::api::Luau] = &[
     crate::api::luau(
+        "plugin.data",
+        "(name: string) -> {[string]: any}",
+        "The merged object of the plugins' JSON data file `name` (such as `keep_clear.json`), or empty. A generator's cached results are kept only while the data files stay the same.",
+    ),
+    crate::api::luau(
         "draw.new",
         "() -> Draw",
         "A mesh to draw into; `d:emit` turns it into entities.",
@@ -457,23 +462,8 @@ pub(super) fn install<'scope, 'env>(
     )?;
     globals.set("terrain", terrain)?;
 
-    let loaded = lua.create_table()?;
-    let modules = modules.clone();
-    globals.set(
-        "require",
-        lua.create_function(move |lua, name: String| {
-            let known: Value = loaded.get(name.as_str())?;
-            if !known.is_nil() {
-                return Ok(known);
-            }
-            let source = modules
-                .get(&name)
-                .ok_or_else(|| mlua::Error::runtime(format!("no module `{name}`")))?;
-            let made: Value = lua.load(source).set_name(name.as_str()).eval()?;
-            loaded.set(name, made.clone())?;
-            Ok(made)
-        })?,
-    )?;
+    crate::script::install_require(lua, modules)?;
+    crate::plugin::assets::install(lua, crate::plugin::assets::from_active())?;
 
     let ctx = lua.create_table()?;
     ctx.set("shard", lua.create_function(move |_, ()| Ok(shard.get()))?)?;
@@ -609,6 +599,14 @@ pub(super) fn install<'scope, 'env>(
         })?,
     )?;
     ctx.set("out", sink)?;
+    let plugin = lua.create_table()?;
+    plugin.set(
+        "data",
+        lua.create_function(|lua, name: String| {
+            crate::script::give(lua, &crate::plugin::data_file(&name))
+        })?,
+    )?;
+    globals.set("plugin", plugin)?;
     crate::geom::stone::install(lua)?;
     Ok(ctx)
 }

@@ -1,0 +1,1 @@
+Cut road `id` in two at a new intersection on its axis, at its height, nearest `at`. The first piece keeps the ID; the second is named after it (`main-1-1`). Ramps on the road move to the nearer piece.

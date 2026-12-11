@@ -11,7 +11,7 @@
 --
 --   local tram_poles = require("road/tram_poles")
 --   tram_poles.dress(net, node, placer)
-local vec = require("vec")
+local vec = require("@std/vec")
 local util = require("road/util")
 local ax = require("road/axis")
 local pgeo = require("road/profile_geo")

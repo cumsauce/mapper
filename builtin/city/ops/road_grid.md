@@ -1,0 +1,1 @@
+Lay a grid of streets over the ground: lines north-south and east-west, crossing at level intersections whose heights follow the terrain (smoothed over a block and eased to `max_grade`) and stick out `overhang` meters past the outer lines. With a `terrain` it then levels it under the roads. Heights are not draped, so the roads stay one network.

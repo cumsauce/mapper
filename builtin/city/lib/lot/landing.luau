@@ -14,7 +14,7 @@
 --   landing.jetties(F, ring, run, water, waters, level, g, middle)
 --       jetties along a run (F.args.jetties meters apart), their walks in
 --       ground `g`'s walks, joined to the promenade's `middle` walk
-local v = require("vec")
+local v = require("@std/vec")
 local shore = require("lot/shore")
 
 local M = {}

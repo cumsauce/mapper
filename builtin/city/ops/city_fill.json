@@ -1,0 +1,144 @@
+{
+  "params_schema": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "description": "The group everything is put in."
+      },
+      "district": {
+        "enum": [
+          "downtown",
+          "midtown",
+          "houses",
+          "industrial",
+          "park",
+          "parking",
+          "plaza",
+          "waterfront",
+          "suburb"
+        ],
+        "description": "What fills the blocks."
+      },
+      "near": {
+        "type": [
+          "array",
+          "null"
+        ],
+        "items": {
+          "type": "number"
+        },
+        "minItems": 2,
+        "maxItems": 2,
+        "description": "Only the block holding this `[x, z]`."
+      },
+      "within": {
+        "type": [
+          "array",
+          "null"
+        ],
+        "items": {
+          "type": "number"
+        },
+        "minItems": 4,
+        "maxItems": 4,
+        "description": "Only blocks centred in `[min x, min z, max x, max z]`."
+      },
+      "seed": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "lit": {
+        "type": "number",
+        "description": "Share of windows lit, for a night map."
+      },
+      "terrain": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The terrain to sink under the lots. Default: the only terrain on the map."
+      },
+      "level": {
+        "type": [
+          "boolean",
+          "null"
+        ],
+        "description": "Sink the terrain under what is made (default true)."
+      },
+      "drape": {
+        "type": [
+          "boolean",
+          "null"
+        ],
+        "description": "Grounds follow the terrain inside their outlines (default true); false spans them from the streets' drawn heights along their edges."
+      },
+      "garages": {
+        "type": [
+          "boolean",
+          "null"
+        ],
+        "description": "Downtown lots it leaves for parking become car park buildings where large enough (default false)."
+      },
+      "water_level": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "For waterfront: terrain under this height counts as water (its contour, terrain.contour), besides grounds of surface water."
+      },
+      "shore": {
+        "enum": [
+          "quay",
+          "beach",
+          "natural",
+          null
+        ],
+        "description": "For waterfront: how the land meets the water. quay (the default): a stone wall with a railing and bollards. beach: a sand ground shelving from the promenade's edge to 1.5 m under the water 9.5 m out, so the waterline is soft. natural: a grass bank shelving to 0.6 m under it 4.5 m out, no wall. Over a terrain the terrain is graded to a beach or bank. A water ground's own `shore` wins along it."
+      },
+      "jetties": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "minimum": 15,
+        "maximum": 500,
+        "description": "For waterfront: meters between wooden jetties (`jetty` entities) reaching out square to the shore on piles, from a quay, beach or bank. Each is cut short where the water ends or comes within 2 m of the block's edge, and left out under 6 m. Their walks join the promenade's walk. Default none."
+      },
+      "jetty_length": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "minimum": 6,
+        "maximum": 200,
+        "description": "For waterfront with `jetties`: meters each reaches out from the shore at most. Default 15, or 30 for a marina."
+      },
+      "marina": {
+        "type": [
+          "boolean",
+          "null"
+        ],
+        "description": "For waterfront with `jetties`: a marina, finger piers 1.2 m wide off both sides of each jetty every 6 m, up to 8 m long and short enough to keep clear of the next jetty (default false)."
+      },
+      "margin": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "For suburb: how far the terrain levelling under new streets eases back. Default 6."
+      },
+      "plants": {
+        "type": [
+          "boolean",
+          "null"
+        ],
+        "description": "Parks and house yards get `planting` entities (default true): clumped trees and bushes in a park, a tree or two and bushes in front and back yards and a hedge along the street; false leaves them out (a park's ground scatters plain trees as before)."
+      }
+    },
+    "required": [
+      "id",
+      "district"
+    ]
+  }
+}

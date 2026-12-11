@@ -7,9 +7,9 @@
 -- with a short spur to each bench; nothing else stands on them, and the
 -- generator wears trodden lines along them.
 --   require("lot/plaza").layout(F, ring)    F: the helpers lib/ops/fill passes
-local v = require("vec")
+local v = require("@std/vec")
 local plan = require("lot/plan")
-local spacing = require("spacing")
+local spacing = require("@std/spacing")
 
 local M = {}
 

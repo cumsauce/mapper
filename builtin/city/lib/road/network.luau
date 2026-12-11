@@ -11,7 +11,7 @@
 -- A node: {entity, id, p = {x, z}, y, control, ring, island, circles, legs,
 --          bulb (a turnaround's radius), level_crossing (rail meets road)}.
 -- A leg: {road, e (0 start / 1 end), d, half, sidewalk, curb, radius, rail}.
-local vec = require("vec")
+local vec = require("@std/vec")
 local util = require("road/util")
 local presets = require("road/presets")
 local ax = require("road/axis")

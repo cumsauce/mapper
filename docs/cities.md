@@ -3,7 +3,8 @@
 How to build with `shape_map` and `edit_map`. Everything here is an authored
 entity or an operation that writes them; editing one regenerates its geometry,
 in an open window too. Call `describe_op` with `road`, `road_node`, `building`,
-`ground`, `planting` or `instance` for every field. Tool basics are in
+`ground`, `planting` or `instance` for every field (`planting` and the
+`plant` and `river` ops are the [nature](nature.md) plugin's). Tool basics are in
 [the MCP reference](mcp.md).
 
 Roads, buildings, interiors, grounds, jetties and stunts are built by the Luau
@@ -314,10 +315,9 @@ combine.
 ### Generic art
 
 Detail the city draws for itself comes from generic models made in Modeler:
-flat colours, a few hundred triangles each, in `art/city/*.glb`.
-`scripts/art-to-luau.py art/city builtin/city/lib/art` turns them into Luau
-data (`lib/art/<name>.luau`). It nudges faces that would z-fight 4 mm apart.
-`lib/art` draws each model once a run as the piece `art/<name>` and places
+flat colours, a few hundred triangles each, shipped as
+`builtin/std/art/*.glb`. `assets.mesh("@std/art/<name>.glb")` reads one,
+nudging faces that would z-fight 4 mm apart. `@std/art` draws each model once a run as the piece `art/<name>` and places
 copies. They are stand-ins: replace them through a slot or a `props` entry
 in your game, not by editing the art.
 
@@ -741,55 +741,20 @@ there too.
 
 ## Vegetation
 
-A `planting` places plants by rule: over an area (`outline` of local
-`[x, y, z]` corners, less `holes`) or along a line (`points`, `closed` for a
-loop): a grove, a park's trees, a hedge row, an avenue. `parts` adds more
-areas or lines planted by the same rules (every front yard of a block in
-one entity). The quickest way to write one is the `plant` op:
+Plantings (the `planting` kind and the `plant` op) and rivers belong to the
+preinstalled `nature` plugin; see [nature](nature.md) for species, mixes and
+how plants are spaced and seated. City tells nature what plants keep clear
+of in its `keep_clear.json` (roads with their sidewalks and turnaround
+bulbs, building footprints, ground walks, water, parking and paved
+grounds), what they stand on in `stand_on.json` (grounds, draped as drawn),
+how a river's water is written in `water.json` (a ground of surface
+`water`) and adds the mixes `park`, `yard`, `garden`, `hedge`, `avenue` and
+`palms` in `mixes.json`.
 
 ```json
-{"op":"plant","id":"grove","outline":[[0,0],[40,0],[40,30],[0,30]],"mix":"woods","clumps":0.5}
 {"op":"plant","id":"hedge","points":[[0,-5],[20,-5]],"mix":"hedge","jitter":0}
 {"op":"plant","id":"trees","on":"old-town-1","mix":"park","edge":6}
 ```
-
-Points are world `[x, z]` (on the terrain) or `[x, y, z]`; `on` plants over
-a ground's outline. Writing again with the same `id` replaces the planting.
-
-- **Species**: `species` lists `{style, weight, spacing, size, color, yaw,
-  prefab, asset, name}`; left empty, the named `mix` gives them: `park`
-  (round trees, some conifers, bushes), `woods`, `yard`, `garden`, `hedge`,
-  `avenue`, `meadow` or `palms` (lib/plants/species). `style` is the
-  built-in placeholder (`round`, `conifer`, `palm`, `bush`, `hedge`,
-  `grass`), which also sets the default spacing, colour and turn. `size` is
-  a scale range picked per plant. A `prefab` (a group in the map) or `asset`
-  (a linked glTF) replaces the placeholder, its origin on the ground: models
-  built elsewhere (a Modeler tree) drop in this way, as street props do.
-- **Area**: seeded blue noise (dart throwing over a grid): no two plants
-  stand closer than half the sum of their spacings. `density` (0 to 1)
-  spaces them out (spacing over its square root), `edge` thins them over
-  that many meters toward the outline and holes, and `clumps` (0 to 1,
-  `clump_size` meters apart) gathers them in clusters with clearings
-  between, from smooth noise. `seed` varies the layout (default: from the
-  ID); the same seed and outline give the same plants. `limit` caps the
-  count (default 2000).
-- **Line**: a slot every spacing of the species picked there, the first
-  half a spacing in, each nudged up to `jitter` meters along and across;
-  a hedge faces along the line and is stretched to meet the next section.
-- **Clear of the map**: each plant keeps `keep_clear` meters (default 1)
-  plus a quarter of its spacing from what `avoid` names: `roads`
-  (carriageway and sidewalks along the drawn alignment, turnaround bulbs),
-  `buildings` (footprints), `walks` (any ground's walks), `water` and
-  `parking` grounds (the default), and `paved` (paving, asphalt, plaza,
-  gravel and parking grounds).
-- **Seated**: a plant stands 5 cm into the top ground under it (a draped
-  ground as drawn), else on the terrain, else at the planting's own heights.
-  It turns at random (a hedge along its line).
-
-Each placeholder is the piece `city/plant/<style>/<colour>`, drawn once (a
-few dozen triangles) and placed per plant, so export stores it once. The
-generator publishes `plants` game data: `{at, heading, scale, species,
-style, model, owner}` per plant, exported as `<map>.plants.json`.
 
 `city_fill` plants parks (`mix: park`, clumped, thinning 6 m toward the
 street; the paths' walks keep them off the paths) and house yards (in
@@ -803,9 +768,10 @@ trees as before; `city_grid` passes `plants` on. A street or ground tree
 
 ## Rivers and tunnels
 
-- `{"op":"river","id":"water","terrain":"land","points":[...],"width":20,
-  "depth":3}` cuts the bed; point heights are the water surface. A road given
-  heights above the water becomes a bridge. A draped road follows the bed.
+- `river` (a [nature](nature.md#rivers) op) cuts the bed; point heights are
+  the water surface, and city's `water.json` makes the water a ground of
+  surface `water`. A road given heights above the water becomes a bridge. A
+  draped road follows the bed.
 - A road more than 6 m under a terrain is a tunnel. Run `road_conform` to open
   the mouths. Lining, lights and headwalls are generated. The exported
   `.heights` file flags the cells the mouths open, so a game can leave them

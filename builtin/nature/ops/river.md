@@ -1,0 +1,1 @@
+Cut a river through a terrain and fill it with water. Point heights are the water's surface. The water is the entity a plugin in use describes in its `water.json` `river` entry (its kind's fields, and the field its outline goes in); with none, only the bed is cut.

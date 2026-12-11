@@ -107,7 +107,8 @@ impl Server {
         Ok((session.editor.project.clone(), session.heads(), root))
     }
 
-    /// Open a saved Mapper project or create a blank map.
+    /// Open a saved Mapper project or create a blank map. `migrated` lists
+    /// the plugins whose `migrate` hooks rewrote its entities as it opened.
     #[tool]
     fn open_map(&self, Parameters(args): Parameters<OpenMap>) -> Result<CallToolResult, ErrorData> {
         if self.attached().is_some() {
@@ -121,9 +122,11 @@ impl Server {
                 .create(args.name.unwrap_or_else(|| "Untitled".into()))
                 .map_err(problem)?;
         }
-        Ok(CallToolResult::structured(
-            json!({"doc": session.document_id}),
-        ))
+        let mut result = json!({"doc": session.document_id});
+        if !session.migrated.is_empty() {
+            result["migrated"] = json!(session.migrated);
+        }
+        Ok(CallToolResult::structured(result))
     }
 
     /// Save the open map atomically.

@@ -24,6 +24,7 @@ mod cache;
 mod check;
 pub(crate) mod draw;
 mod lower;
+mod reach;
 
 pub(crate) use cache::tag;
 pub use check::{check, normalize};
@@ -79,6 +80,9 @@ pub struct Generator {
     /// Source of the `validate` script: `function(kind, data)` returning
     /// what is wrong, or nil.
     pub validator: Option<String>,
+    /// Sources of the kinds' own validators (`kinds/<kind>.luau`):
+    /// `function(data, kind)`, run instead of `validator` for that kind.
+    pub kind_validators: BTreeMap<String, String>,
     /// Files export writes from what it publishes (`exports`).
     pub exports: Vec<crate::plugin::ExportDecl>,
 }

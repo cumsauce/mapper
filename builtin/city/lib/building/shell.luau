@@ -1,6 +1,6 @@
 -- A building from its footprint, split into floors and window bays
 --.
-local v = require("vec")
+local v = require("@std/vec")
 local C = require("interior/consts")
 local plan_lib = require("interior/plan")
 local interior_build = require("interior/build")
@@ -33,7 +33,7 @@ local touches, within = near.touches, near.within
 M.footprints, M.neighbours, M.yield = near.footprints, near.neighbours, near.yield
 
 -- A request for a copy of a group, facing `outward`.
-local art = require("art")
+local art = require("@std/art")
 
 local function copy(e, prefab, id, place, outward)
 	return {

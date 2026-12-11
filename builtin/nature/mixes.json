@@ -1,0 +1,11 @@
+{
+  "woods": [
+    { "style": "round", "weight": 2, "spacing": 6 },
+    { "style": "conifer", "weight": 3, "spacing": 5 },
+    { "style": "bush", "weight": 2, "spacing": 2.5 }
+  ],
+  "meadow": [
+    { "style": "grass", "weight": 6 },
+    { "style": "bush", "weight": 1, "spacing": 3 }
+  ]
+}

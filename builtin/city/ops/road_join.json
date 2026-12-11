@@ -1,0 +1,31 @@
+{
+  "params_schema": {
+    "type": "object",
+    "properties": {
+      "node": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "A road_node ID, or give `at`."
+      },
+      "at": {
+        "type": [
+          "array",
+          "null"
+        ],
+        "items": {
+          "type": "number"
+        },
+        "minItems": 2,
+        "maxItems": 2,
+        "description": "World `[x, z]` nearest the intersection."
+      },
+      "force": {
+        "type": "boolean",
+        "description": "Join roads with different profiles, keeping the first's.",
+        "default": false
+      }
+    }
+  }
+}

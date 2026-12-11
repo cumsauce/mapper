@@ -1,0 +1,714 @@
+{
+  "schema": {
+    "type": "object",
+    "properties": {
+      "footprint": {
+        "type": "array",
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "minItems": 3,
+        "maxItems": 200,
+        "description": "Local `[x, z]` corners, any simple polygon."
+      },
+      "facade": {
+        "type": "object",
+        "properties": {
+          "floors": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 4
+          },
+          "floor_height": {
+            "type": "number",
+            "minimum": 2,
+            "maximum": 20,
+            "default": 3.2
+          },
+          "ground_height": {
+            "type": "number",
+            "minimum": 2,
+            "maximum": 20,
+            "default": 4
+          },
+          "bay": {
+            "type": "number",
+            "minimum": 0.8,
+            "maximum": 50,
+            "description": "Wanted width of one window bay.",
+            "default": 3
+          },
+          "window_width": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 20,
+            "default": 1.4
+          },
+          "window_height": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 20,
+            "default": 1.7
+          },
+          "sill": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 20,
+            "description": "Window sill above its floor.",
+            "default": 0.9
+          },
+          "recess": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 2,
+            "description": "How far windows sit behind the wall.",
+            "default": 0.2
+          },
+          "shopfront": {
+            "type": "boolean",
+            "default": true,
+            "description": "Wide shop windows on the ground floor."
+          },
+          "parapet": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 10,
+            "description": "Wall above the roof.",
+            "default": 0.8
+          },
+          "wall": {
+            "type": "string",
+            "default": "#b8a28c"
+          },
+          "ground": {
+            "type": "string",
+            "default": "#7d746b"
+          },
+          "trim": {
+            "type": "string",
+            "default": "#d8d2c6"
+          },
+          "glass": {
+            "type": "string",
+            "default": "#35495c"
+          },
+          "door": {
+            "type": "string",
+            "default": "#4a3328"
+          },
+          "roof": {
+            "type": "string",
+            "default": "#55524d"
+          },
+          "window_prefab": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A group placed in each upper window opening instead of flat glass, +Z out, pivot at the middle of the sill.",
+            "default": null
+          },
+          "weather": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "Grime and rain streaks.",
+            "default": 0.35
+          },
+          "roof_shape": {
+            "enum": [
+              "flat",
+              "gable",
+              "hip",
+              "mansard"
+            ],
+            "description": "Gable and hip fit any footprint (from its straight skeleton; four corners keep their old ridge); mansard fits any.",
+            "default": "flat"
+          },
+          "roof_height": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 20,
+            "description": "Ridge above the eaves of a pitched roof.",
+            "default": 2
+          },
+          "lit": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "Share of windows glowing, for night.",
+            "default": 0
+          },
+          "clutter": {
+            "type": "boolean",
+            "default": false,
+            "description": "Plant and vents on a flat roof."
+          },
+          "awning": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Color of awnings over the ground floor.",
+            "default": null
+          },
+          "slots": {
+            "type": "object",
+            "propertyNames": {
+              "enum": [
+                "door",
+                "ground_bay",
+                "balcony",
+                "cornice",
+                "roof"
+              ]
+            },
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "prefab": {
+                  "type": "string",
+                  "default": ""
+                },
+                "every": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Only every nth bay; 0 and 1 mean all.",
+                  "default": 0
+                },
+                "floors": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "description": "Only these floors, first and last, counting the ground as 0.",
+                  "default": null
+                }
+              },
+              "additionalProperties": false
+            },
+            "default": {},
+            "description": "Groups placed on the building by slot: door, ground_bay, balcony, cornice (one a bay) and roof; +Z out, origin at the bottom middle."
+          },
+          "setbacks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "floor": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "The first floor that stands back.",
+                  "default": 0
+                },
+                "inset": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100,
+                  "description": "Meters further in than the floor below.",
+                  "default": 0
+                }
+              },
+              "additionalProperties": false
+            },
+            "maxItems": 20,
+            "description": "Floors from which the walls step back.",
+            "default": []
+          },
+          "bands": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "from": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "First floor, counting the ground as 0.",
+                  "default": 0
+                },
+                "to": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "description": "Last floor; omit to run to the top.",
+                  "default": null
+                },
+                "wall": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "default": null
+                },
+                "window_width": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "maximum": 20,
+                  "default": null
+                },
+                "window_height": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "maximum": 20,
+                  "default": null
+                },
+                "sill": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "maximum": 20,
+                  "default": null
+                }
+              },
+              "additionalProperties": false
+            },
+            "maxItems": 20,
+            "description": "Floor ranges that differ from the rest; later ones win.",
+            "default": []
+          },
+          "pilasters": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 2,
+            "description": "Width of the piers standing out between bays, 0 for none.",
+            "default": 0
+          },
+          "fittings": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Built-in fittings from the generic art (made in Modeler, lib/art): `balcony` and `window_ac` are the share of upper window bays given one (balconies by whole columns, on bays at least 2.9 m wide, unless `slots.balcony` is set), `sign` hangs one blank blade sign by the first shop bay, `lamp` a light by the main door. A flat roof with `clutter` gets a stair hut, a water tank (4 to 14 floors), condensers, vents and a dish instead, unless `slots.roof` is set. `garage_door` makes the main door a garage door; `fire_escape` climbs the back wall.",
+            "properties": {
+              "balcony": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 1
+              },
+              "window_ac": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 1
+              },
+              "sign": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "lamp": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "garage_door": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "The main door is a wide up-and-over garage door (generic art) instead: a garage."
+              },
+              "fire_escape": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "A steel fire escape (generic art) climbs the middle of the wall across from the front, a landing at every upper floor."
+              }
+            },
+            "additionalProperties": false
+          },
+          "front": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "The wall (0-based edge: footprint corner i to i + 1) that gets the main door, when no neighbour stands against it. Default: the longest free wall.",
+            "default": null
+          },
+          "porch": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "A porch on posts at the main door: a deck, posts and a shed roof under the first floor's windows; drawn plain, centred on the door and kept on its wall.",
+            "properties": {
+              "width": {
+                "type": "number",
+                "minimum": 1,
+                "maximum": 40
+              },
+              "depth": {
+                "type": "number",
+                "minimum": 0.8,
+                "maximum": 6
+              },
+              "roof": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Color of its roof; default the building's roof."
+              },
+              "posts": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Color of its posts and deck; default the trim."
+              },
+              "deck": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Color of its deck; default the posts'."
+              }
+            },
+            "additionalProperties": false,
+            "default": null
+          },
+          "chimney": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "A chimney (generic art) on a four-cornered gable or hip roof, by the ridge.",
+            "default": null
+          }
+        },
+        "additionalProperties": false,
+        "default": {}
+      },
+      "interior": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "plans": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "walls": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "from": {
+                        "type": "array",
+                        "items": {
+                          "type": "number",
+                          "exclusiveMinimum": -10000,
+                          "exclusiveMaximum": 10000
+                        },
+                        "minItems": 2,
+                        "maxItems": 2,
+                        "default": [
+                          0,
+                          0
+                        ]
+                      },
+                      "to": {
+                        "type": "array",
+                        "items": {
+                          "type": "number",
+                          "exclusiveMinimum": -10000,
+                          "exclusiveMaximum": 10000
+                        },
+                        "minItems": 2,
+                        "maxItems": 2,
+                        "default": [
+                          0,
+                          0
+                        ]
+                      },
+                      "doors": {
+                        "type": "array",
+                        "items": {
+                          "type": "number"
+                        },
+                        "maxItems": 32,
+                        "description": "Doorway centres, in meters from `from`.",
+                        "default": []
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "maxItems": 200,
+                  "default": []
+                },
+                "stairs": {
+                  "type": "array",
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "number",
+                      "exclusiveMinimum": -10000,
+                      "exclusiveMaximum": 10000
+                    },
+                    "minItems": 2,
+                    "maxItems": 2
+                  },
+                  "maxItems": 8,
+                  "description": "Near-left corner of each stair up to the next floor: 2.6 m wide, running towards +v, entered and left at its near end.",
+                  "default": []
+                },
+                "rooms": {
+                  "type": "array",
+                  "items": {
+                    "oneOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "number",
+                          "exclusiveMinimum": -10000,
+                          "exclusiveMaximum": 10000
+                        },
+                        "minItems": 2,
+                        "maxItems": 2
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "at": {
+                            "type": "array",
+                            "items": {
+                              "type": "number",
+                              "exclusiveMinimum": -10000,
+                              "exclusiveMaximum": 10000
+                            },
+                            "minItems": 2,
+                            "maxItems": 2
+                          },
+                          "use": {
+                            "enum": [
+                              "bedroom",
+                              "kitchen",
+                              "living",
+                              "office",
+                              "bathroom",
+                              "shop",
+                              "storage"
+                            ],
+                            "description": "What the room is for; picks its furniture."
+                          }
+                        },
+                        "required": [
+                          "at"
+                        ],
+                        "additionalProperties": false
+                      }
+                    ]
+                  },
+                  "maxItems": 200,
+                  "description": "A point inside each room that must be reachable, or {at, use}.",
+                  "default": []
+                }
+              },
+              "additionalProperties": false
+            },
+            "maxItems": 100,
+            "description": "By floor from the ground; the last one repeats upwards. None means the built-in layout.",
+            "default": []
+          },
+          "handrails": {
+            "type": "boolean",
+            "default": false,
+            "description": "Handrails along the open sides of the stairs and the openings they leave in the floors."
+          },
+          "furniture": {
+            "type": "boolean",
+            "default": false,
+            "description": "Placeholder furniture against the walls of rooms big enough for it, never blocking a doorway, stair or route."
+          }
+        },
+        "additionalProperties": false,
+        "description": "Makes it hollow and walkable, on any footprint and with setbacks; `{}` uses the built-in layout. Positions are `[u, v]` meters: u along the front (longest) wall from the left end of the footprint's extent seen from outside, v into the building from the front of that extent."
+      },
+      "garage": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "additionalProperties": false,
+        "description": "Makes it an open-deck car park; `{}` uses the defaults. Not with interior; facade.roof_shape stays flat, and facade.wall and trim color the walls round the decks. garage.ramps picks the ramp layout (straight by default).",
+        "properties": {
+          "levels": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 30,
+            "default": null,
+            "description": "Storeys, each with a ramp up to the next deck or the roof deck; omit for facade.floors."
+          },
+          "floor_height": {
+            "type": "number",
+            "minimum": 2.4,
+            "maximum": 6,
+            "default": 3,
+            "description": "Deck to deck; facade.floor_height is not used."
+          },
+          "ramp_width": {
+            "type": "number",
+            "minimum": 3,
+            "maximum": 12,
+            "default": 6,
+            "description": "Width of the ramps, which run 7 m for each meter they climb."
+          },
+          "bay": {
+            "type": "number",
+            "minimum": 2,
+            "maximum": 4,
+            "default": 2.5,
+            "description": "Width of a painted stall; stalls are 5 m deep, in rows facing 6 m aisles."
+          },
+          "deck": {
+            "type": "string",
+            "default": "#8d8b85",
+            "description": "Color of the decks, ramps and columns."
+          },
+          "paint": {
+            "type": "string",
+            "default": "#e6e2d6",
+            "description": "Color of the bay lines."
+          },
+          "ramps": {
+            "enum": [
+              "straight",
+              "switchback",
+              "split",
+              "helix",
+              "auto"
+            ],
+            "default": "straight",
+            "description": "How the ramps climb: straight (one strip, all one way), switchback (two scissor strips, a U-turn at each end), split (split-level halves half a storey apart, short ramps at both ends), helix (a circular ramp tower, inside a back corner or outside against a flat end), or auto (the one that fits the most bays)."
+          },
+          "stair_core": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "front",
+              "back",
+              "side"
+            ],
+            "description": "Where the stair core is tried first: a front corner, a back corner or the middle of a side; auto (the default) tries them in that order. Anywhere, a place with a face on the outline (for a street door) comes first; a core without one is walked to across the ground deck from a pedestrian door in the nearest outer wall."
+          }
+        }
+      },
+      "grade": {
+        "type": [
+          "array",
+          "null"
+        ],
+        "items": {
+          "type": "number"
+        },
+        "maxItems": 200,
+        "description": "The ground's height over the floor at each footprint corner, in order: where a slope stands over a window's or a service door's foot, that opening is left out and the wall is blind. city_fill writes it where the ground rises behind a building; leave it out for none."
+      },
+      "plinth": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 30,
+        "description": "Meters of wall below the floor, round the footprint in the ground floor's color (a garage's in concrete), so a building on a slope stands on a plinth rather than in the air. city_fill writes it on hills; leave it out for none."
+      },
+      "address": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "additionalProperties": false,
+        "description": "The street address, for the game data: the street the building fronts and its number. city_fill writes it; leave it out for none.",
+        "required": [
+          "street",
+          "number"
+        ],
+        "properties": {
+          "street": {
+            "type": "string",
+            "description": "The street's name, else the id of the road the building fronts."
+          },
+          "number": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000,
+            "description": "The house number: odd on one side of the street, even on the other."
+          }
+        }
+      },
+      "service_door": {
+        "type": [
+          "boolean",
+          "null"
+        ],
+        "description": "A plain service door at the back or a side of the ground floor: true for one, false for none; left out, a building with an interior gets one. A garage's stair core has its own street door."
+      }
+    },
+    "required": [
+      "footprint"
+    ]
+  },
+  "solid": true,
+  "far": {
+    "from_m": 200,
+    "error_m": 0.5,
+    "smallest_m": 2
+  },
+  "example": {
+    "footprint": [
+      [
+        -8,
+        -6
+      ],
+      [
+        8,
+        -6
+      ],
+      [
+        8,
+        6
+      ],
+      [
+        -8,
+        6
+      ]
+    ]
+  }
+}

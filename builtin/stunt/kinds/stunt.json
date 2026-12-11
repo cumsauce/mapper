@@ -1,0 +1,198 @@
+{
+  "schema": {
+    "type": "object",
+    "properties": {
+      "piece": {
+        "type": "object",
+        "description": "The piece, by `shape`: kicker, loop, corkscrew or half_pipe. Sizes are 0.5 to 500 m.",
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "shape": {
+                "enum": [
+                  "kicker"
+                ]
+              },
+              "width": {
+                "type": "number",
+                "minimum": 0.5,
+                "maximum": 500
+              },
+              "length": {
+                "type": "number",
+                "minimum": 0.5,
+                "maximum": 500
+              },
+              "height": {
+                "type": "number",
+                "minimum": 0.5,
+                "maximum": 500,
+                "description": "The lip's height."
+              },
+              "material": {
+                "type": "string",
+                "default": "#c8553d"
+              },
+              "trim": {
+                "type": "string",
+                "default": "#3b3d40"
+              }
+            },
+            "required": [
+              "shape",
+              "width",
+              "length",
+              "height"
+            ],
+            "description": "A jump ramp curving up to a lip `height` high."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "shape": {
+                "enum": [
+                  "loop"
+                ]
+              },
+              "width": {
+                "type": "number",
+                "minimum": 0.5,
+                "maximum": 500
+              },
+              "radius": {
+                "type": "number",
+                "minimum": 0.5,
+                "maximum": 500
+              },
+              "shift": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": -100,
+                "maximum": 100,
+                "description": "Meters it moves sideways; default width + 1.",
+                "default": null
+              },
+              "material": {
+                "type": "string",
+                "default": "#c8553d"
+              },
+              "trim": {
+                "type": "string",
+                "default": "#3b3d40"
+              }
+            },
+            "required": [
+              "shape",
+              "width",
+              "radius"
+            ],
+            "description": "A vertical loop."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "shape": {
+                "enum": [
+                  "corkscrew"
+                ]
+              },
+              "width": {
+                "type": "number",
+                "minimum": 0.5,
+                "maximum": 500
+              },
+              "length": {
+                "type": "number",
+                "minimum": 0.5,
+                "maximum": 500
+              },
+              "radius": {
+                "type": "number",
+                "minimum": 0.5,
+                "maximum": 500,
+                "description": "Of the axis above the entry."
+              },
+              "turns": {
+                "type": "number",
+                "minimum": -8,
+                "maximum": 8,
+                "description": "Turns either way, 0.25 to 8 in size."
+              },
+              "material": {
+                "type": "string",
+                "default": "#c8553d"
+              },
+              "trim": {
+                "type": "string",
+                "default": "#3b3d40"
+              }
+            },
+            "required": [
+              "shape",
+              "width",
+              "length",
+              "radius",
+              "turns"
+            ],
+            "description": "A barrel roll about an axis `radius` above the entry."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "shape": {
+                "enum": [
+                  "half_pipe"
+                ]
+              },
+              "length": {
+                "type": "number",
+                "minimum": 0.5,
+                "maximum": 500
+              },
+              "radius": {
+                "type": "number",
+                "minimum": 0.5,
+                "maximum": 500
+              },
+              "flat": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 200,
+                "description": "Floor between the walls."
+              },
+              "material": {
+                "type": "string",
+                "default": "#c8553d"
+              },
+              "trim": {
+                "type": "string",
+                "default": "#3b3d40"
+              }
+            },
+            "required": [
+              "shape",
+              "length",
+              "radius",
+              "flat"
+            ],
+            "description": "Quarter circle walls of `radius` either side of a `flat` floor."
+          }
+        ]
+      }
+    },
+    "required": [
+      "piece"
+    ]
+  },
+  "solid": true,
+  "example": {
+    "piece": {
+      "shape": "loop",
+      "width": 7,
+      "radius": 8
+    }
+  }
+}

@@ -1,8 +1,8 @@
 //! `stone.course(d, material, rails, weather, seed)`: a course of chipped
 //! stones along a line, drawn straight into the mesh builder `d`. They are
 //! most of a big network's vertices (hundreds of thousands of shifted, chipped
-//! corners), so this is Rust; `lib/road/kerb.luau` has the same in Luau, which
-//! runs when this is absent (measured at about twice the cold time).
+//! corners), so this is Rust, and the only copy: plugins
+//! call it with their rails rather than drawing stones themselves.
 //!
 //! `rails` is a list of `{s, foot, top, back}` (V3 points), built in f32 by
 //! the caller: where the stones' face meets the ground, their top edge and

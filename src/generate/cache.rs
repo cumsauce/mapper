@@ -101,10 +101,26 @@ fn entity(h: &mut DefaultHasher, e: &Entity) {
     h.write_u8(0xff);
 }
 
-/// A generator's script and everything it can `require`.
+/// A generator's script and the modules it can `require`: only those its
+/// literal `require`s reach, so an edit to any other module of its plugin
+/// keeps its cached results; every module when it builds a name at run time.
 pub(super) fn script(g: &Generator) -> u64 {
     let mut h = DefaultHasher::new();
-    (&g.entry, &g.modules, &g.kinds, g.per_entity).hash(&mut h);
+    (&g.entry, &g.kinds, g.per_entity).hash(&mut h);
+    match super::reach::reachable(&g.entry, &g.modules) {
+        Some(names) => {
+            h.write_u8(1);
+            names.len().hash(&mut h);
+            for name in &names {
+                // A name not (yet) among the modules hashes as `None`.
+                (name, g.modules.get(name)).hash(&mut h);
+            }
+        }
+        None => {
+            h.write_u8(0);
+            g.modules.hash(&mut h);
+        }
+    }
     h.finish()
 }
 
@@ -383,5 +399,83 @@ mod join_tests {
         let mut l = json!([1]);
         super::join(&mut l, &json!([2, 3]));
         assert_eq!(l, json!([1, 2, 3]));
+    }
+}
+
+#[cfg(test)]
+mod script_tests {
+    use super::{Generator, script};
+    use std::collections::BTreeMap;
+
+    fn generator(entry: &str, modules: &[(&str, &str)]) -> Generator {
+        Generator {
+            plugin: "p".into(),
+            kinds: vec!["k".into()],
+            entry: entry.into(),
+            modules: modules
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect::<BTreeMap<_, _>>(),
+            per_entity: false,
+            shards: false,
+            docs: Default::default(),
+            validator: None,
+            kind_validators: Default::default(),
+            exports: Vec::new(),
+        }
+    }
+
+    const ENTRY: &str = "local a = require(\"a\") -- require('b')\nreturn a";
+
+    #[test]
+    fn only_reachable_modules_key_the_script() {
+        let base = script(&generator(ENTRY, &[("a", "return 1"), ("b", "return 2")]));
+        // `b` is only named in a comment: editing it keeps the key.
+        assert_eq!(
+            base,
+            script(&generator(ENTRY, &[("a", "return 1"), ("b", "return 3")]))
+        );
+        assert_eq!(base, script(&generator(ENTRY, &[("a", "return 1")])));
+        assert_ne!(
+            base,
+            script(&generator(ENTRY, &[("a", "return 9"), ("b", "return 2")]))
+        );
+        assert_ne!(
+            base,
+            script(&generator(
+                "return 0",
+                &[("a", "return 1"), ("b", "return 2")]
+            ))
+        );
+    }
+
+    #[test]
+    fn plain_names_in_other_plugins_resolve_there() {
+        let entry = "require('@city/road')";
+        let road = ("@city/road", "require('vec')");
+        let base = script(&generator(entry, &[road, ("@city/vec", "1"), ("vec", "1")]));
+        assert_eq!(
+            base,
+            script(&generator(entry, &[road, ("@city/vec", "1"), ("vec", "2")]))
+        );
+        assert_ne!(
+            base,
+            script(&generator(entry, &[road, ("@city/vec", "2"), ("vec", "1")]))
+        );
+    }
+
+    #[test]
+    fn built_names_key_every_module() {
+        let entry = "local a = require('a') local t = require('art/' .. name)";
+        assert_ne!(
+            script(&generator(entry, &[("a", "1"), ("art/tree", "1")])),
+            script(&generator(entry, &[("a", "1"), ("art/tree", "2")]))
+        );
+        // Even when the built name sits in a reached module.
+        let m = |tree| [("a", "require(path)"), ("art/tree", tree)];
+        assert_ne!(
+            script(&generator("require('a')", &m("1"))),
+            script(&generator("require('a')", &m("2")))
+        );
     }
 }

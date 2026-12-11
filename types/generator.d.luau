@@ -27,6 +27,10 @@ export type StreamHeights = { origin: Vec2, spacing: number, width: number, dept
 export type StreamLine = { points: {Vec2}, level: number, major: boolean }
 --- Where lines `a` and `b` (indices into `lines`) cross, and how far along each.
 export type StreamCrossing = { a: number, b: number, at: Vec2, along_a: number, along_b: number }
+--- A model in its own frame (meters, Y up): its extent `min` to `max` ({x, y, z}) and its triangles by colour.
+export type AssetMesh = { min: {number}, max: {number}, parts: {AssetPart} }
+--- Triangles of one colour (`#rrggbb`, sRGB): `points` is a flat x, y, z list, nine numbers a triangle, counter-clockwise seen from outside.
+export type AssetPart = { color: string, points: {number} }
 --- A point of an alignment: distance along it, plan point, height, direction, bank and lift.
 export type Station = { s: number, p: Vec2, y: number, d: Vec2, tilt: number, lift: number }
 --- An alignment from `curve.new`; pass it back to the other `curve` functions.
@@ -221,6 +225,10 @@ export type Transform = {
 	translation: {number},
 }
 
+declare plugin: {
+	--- The merged object of the plugins' JSON data file `name` (such as `keep_clear.json`), or empty. A generator's cached results are kept only while the data files stay the same.
+	data: (name: string) -> {[string]: any},
+}
 declare draw: {
 	--- A mesh to draw into; `d:emit` turns it into entities.
 	new: () -> Draw,
@@ -328,6 +336,10 @@ declare json: {
 	decode: (text: string) -> any,
 	--- `value` as compact JSON text.
 	encode: (value: any) -> string,
+}
+declare assets: {
+	--- The triangles of a glTF binary (`.glb`) a plugin ships, by path (`@std/art/x.glb`), grouped by flat colour; coplanar faces are kept 4 mm apart and faces under the base dropped.
+	mesh: (path: string) -> AssetMesh,
 }
 declare curve: {
 	--- An alignment of straights, clothoids and arcs through plan points.

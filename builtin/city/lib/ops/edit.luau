@@ -21,7 +21,7 @@ local presets = require("road/presets")
 local network = require("road/network")
 local ax = require("road/axis")
 local util = require("road/util")
-local v = require("vec")
+local v = require("@std/vec")
 
 local M = {}
 

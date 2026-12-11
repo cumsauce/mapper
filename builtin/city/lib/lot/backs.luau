@@ -18,7 +18,7 @@
 --     F: the helpers lib/ops/fill passes (add, ground, frame)
 --     placed: { {footprint = plan ring, lot = plan.lots entry} }
 --     keep: plan rings to leave alone (lots left as parking), optional
-local v = require("vec")
+local v = require("@std/vec")
 local net = require("ops/net")
 local plan = require("lot/plan")
 

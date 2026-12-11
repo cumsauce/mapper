@@ -1,0 +1,12 @@
+{
+  "type": [
+    "array",
+    "null"
+  ],
+  "items": {
+    "type": "string"
+  },
+  "maxItems": 32,
+  "default": null,
+  "description": "What the map already has that plants keep off: group names the plugins in use declare in their `keep_clear.json` (with the city plugin: roads, buildings, walks, water, parking and paved). Left out, every group a declaration marks default; an empty list avoids nothing. A name no plugin declares avoids nothing."
+}

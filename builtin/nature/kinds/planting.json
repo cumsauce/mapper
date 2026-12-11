@@ -1,0 +1,198 @@
+{
+  "schema": {
+    "type": "object",
+    "properties": {
+      "outline": {
+        "type": "array",
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "minItems": 3,
+        "maxItems": 2000,
+        "description": "The area planted: local `[x, y, z]` corners. Give this or `points`."
+      },
+      "holes": {
+        "$ref": "schemas/holes.json",
+        "description": "Rings inside the outline left bare (local `[x, y, z]` corners)."
+      },
+      "points": {
+        "type": "array",
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "minItems": 2,
+        "maxItems": 2000,
+        "description": "Or the line planted, local `[x, y, z]` points: a hedge row, an avenue."
+      },
+      "closed": {
+        "type": "boolean",
+        "default": false,
+        "description": "The line runs back to its first point (a hedge round a garden)."
+      },
+      "parts": {
+        "type": "array",
+        "maxItems": 2000,
+        "items": {
+          "type": "object",
+          "properties": {
+            "outline": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 3,
+                "maxItems": 3
+              },
+              "minItems": 3,
+              "maxItems": 2000,
+              "description": "An area: local `[x, y, z]` corners."
+            },
+            "holes": {
+              "$ref": "schemas/holes.json",
+              "description": "Rings inside the outline left bare (local `[x, y, z]` corners)."
+            },
+            "points": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 3,
+                "maxItems": 3
+              },
+              "minItems": 2,
+              "maxItems": 2000,
+              "description": "Or a line: local `[x, y, z]` points."
+            },
+            "closed": {
+              "type": "boolean",
+              "default": false,
+              "description": "The line runs back to its first point (a hedge round a garden)."
+            }
+          },
+          "additionalProperties": false
+        },
+        "description": "More areas or lines planted by the same rules, such as every front yard of a block: each an `outline` (and `holes`) or `points` (and `closed`)."
+      },
+      "species": {
+        "$ref": "schemas/species.json"
+      },
+      "mix": {
+        "$ref": "schemas/mix.json"
+      },
+      "density": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 1,
+        "default": 1,
+        "description": "How full it is planted, 1 as close as the spacings allow; thinner ground spaces plants out (spacing over the square root of the density) and along a line leaves slots empty."
+      },
+      "edge": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 200,
+        "default": 0,
+        "description": "Meters over which an area thins out toward its outline and holes, 0 for none."
+      },
+      "clumps": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 1,
+        "default": 0,
+        "description": "How much plants gather in clusters with clearings between, 0 even to 1 strongly clumped."
+      },
+      "clump_size": {
+        "type": "number",
+        "minimum": 2,
+        "maximum": 500,
+        "default": 25,
+        "description": "Meters between clusters."
+      },
+      "jitter": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 20,
+        "default": 0.3,
+        "description": "Along a line: meters each plant is nudged along and across it."
+      },
+      "keep_clear": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 50,
+        "default": 1,
+        "description": "Meters every plant keeps from what it avoids, plus a quarter of its spacing."
+      },
+      "avoid": {
+        "$ref": "schemas/plant_avoid.json"
+      },
+      "seed": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "default": null,
+        "description": "Varies the layout. Default: from the planting's ID."
+      },
+      "limit": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 20000,
+        "default": 2000,
+        "description": "Most plants it places."
+      }
+    }
+  },
+  "solid": false,
+  "example": {
+    "outline": [
+      [
+        -20,
+        0,
+        -15
+      ],
+      [
+        20,
+        0,
+        -15
+      ],
+      [
+        20,
+        0,
+        15
+      ],
+      [
+        -20,
+        0,
+        15
+      ]
+    ],
+    "species": [
+      {
+        "style": "round",
+        "weight": 2,
+        "spacing": 9
+      },
+      {
+        "style": "bush",
+        "weight": 3,
+        "spacing": 2.5
+      }
+    ],
+    "edge": 4,
+    "clumps": 0.4
+  }
+}

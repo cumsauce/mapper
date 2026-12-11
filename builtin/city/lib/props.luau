@@ -4,7 +4,7 @@
 -- `profile` is the road profile table (JSON as the road entity stores it);
 -- fields left out take the defaults (sidewalk 2.5, dressing true,
 -- markings true, ruts 0). profile.props[kind] = {prefab?, asset?, spacing?, off?, plant?};
--- `plant` (tree only) names a style of the plant catalogue (lib/plants/species).
+-- `plant` (tree only) names a style of the plant catalogue (@nature/plants/species).
 --
 --   local props = require("props")
 --   props.KINDS                    -- the 23 prop kind names
@@ -32,10 +32,10 @@
 --   p:barrier(owner, profile, id, ends, facing)       ends = {a, b} (V3 each)
 --   p:pier(owner, profile, id, under, floor, along, across)
 --       under V3, floor number, along V2, across number
-local vec = require("vec")
-local font = require("font")
-local species = require("plants/species")
-local art = require("art")
+local vec = require("@std/vec")
+local font = require("@std/font")
+local species = require("@nature/plants/species")
+local art = require("@std/art")
 
 local add, sub, scale, unit, right = vec.add, vec.sub, vec.scale, vec.unit, vec.right
 

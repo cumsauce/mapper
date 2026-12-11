@@ -11,7 +11,7 @@ use std::{
 pub const MANIFEST: &str = "plugin.json";
 pub const PROJECT_FILE: &str = "mapper.project.json";
 /// All of a plugin's sources together.
-const SIZE: u64 = 4 << 20;
+const SIZE: u64 = 16 << 20;
 /// The largest icon a plugin may ship.
 pub const ICON_SIZE: u64 = 256 << 10;
 /// The registration format this build reads.
@@ -32,6 +32,16 @@ pub struct Manifest {
     /// A PNG or SVG file in the plugin folder, shown in Settings.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
+    /// Plugins this one needs in use: their modules are `require("@id/...")`
+    /// and their kinds and ops are there. A project cannot turn one off while
+    /// a plugin in use depends on it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub depends: Vec<String>,
+    /// The version of the data its kinds store. When a map was last saved
+    /// with an older one, the `migrate` hook brings its entities up to date
+    /// as the map opens.
+    #[serde(default = "first_schema")]
+    pub schema: u32,
     #[serde(default)]
     pub tools: Vec<Tool>,
     /// Where the editor offers the tools: buttons, strips, sections, menus.
@@ -68,16 +78,26 @@ pub struct Hooks {
     /// map edits, belong to the same change.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deleted: Option<String>,
+    /// Returns `function(entity: Entity, from: number) -> Entity?`, run on
+    /// each entity of the plugin's kinds in a map saved with schema `from`
+    /// older than the plugin's: it returns the entity as this schema stores
+    /// it, or nil to keep it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub migrate: Option<String>,
 }
 
 impl Hooks {
     pub fn is_empty(&self) -> bool {
-        self.deleted.is_none()
+        self.deleted.is_none() && self.migrate.is_none()
     }
 }
 
 fn api() -> u32 {
     API
+}
+
+fn first_schema() -> u32 {
+    1
 }
 
 impl Manifest {
@@ -189,6 +209,11 @@ pub struct KindDoc {
     /// is stale when one of them changes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub links: Vec<String>,
+    /// A `.luau` file returning `function(data, kind)` for this kind alone,
+    /// run instead of the generator's `validate`. A plugin laid out by kind
+    /// has `kinds/<kind>.luau` here when the file exists.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub validate: Option<String>,
 }
 
 /// The distant level of detail of what a kind builds. Export draws it past
@@ -219,10 +244,9 @@ fn script_in(folder: &Path, script: &str) -> bool {
 
 /// Reads and checks the plugin in `folder`.
 pub fn read(folder: &Path) -> Result<Manifest, String> {
-    let at = folder.join(MANIFEST);
-    let text = std::fs::read_to_string(&at).map_err(|e| format!("{}: {e}", at.display()))?;
-    let manifest: Manifest =
-        serde_json::from_str(&text).map_err(|e| format!("{}: {e}", at.display()))?;
+    let files = registry::files(folder);
+    let manifest = layout::assemble(&files)
+        .map_err(|e| format!("{}: {e}", folder.join(MANIFEST).display()))?;
     if !plain_id(&manifest.id) {
         return Err("a plugin id is lowercase letters, digits, `-`, `_` and `.`".into());
     }
@@ -238,13 +262,19 @@ pub fn read(folder: &Path) -> Result<Manifest, String> {
     if let Some(script) = manifest.ui.as_ref().filter(|s| !script_in(folder, s)) {
         return Err(format!("ui: no script `{script}`"));
     }
-    if let Some(script) = manifest
-        .hooks
-        .deleted
-        .as_ref()
-        .filter(|s| !script_in(folder, s))
+    if let Some(script) = [&manifest.hooks.deleted, &manifest.hooks.migrate]
+        .into_iter()
+        .flatten()
+        .find(|s| !script_in(folder, s))
     {
         return Err(format!("hooks: no script `{script}`"));
+    }
+    if let Some(id) = manifest
+        .depends
+        .iter()
+        .find(|d| !plain_id(d) || **d == manifest.id)
+    {
+        return Err(format!("depends: `{id}` is not another plugin's id"));
     }
     let mut ops = BTreeSet::new();
     for op in &manifest.ops {
@@ -283,6 +313,9 @@ pub fn read(folder: &Path) -> Result<Manifest, String> {
             if !(doc.schema.is_null() || doc.schema.is_object()) {
                 return Err(format!("kind `{kind}`: schema is an object"));
             }
+            if let Some(script) = doc.validate.as_ref().filter(|s| !script_in(folder, s)) {
+                return Err(format!("kind `{kind}`: no validate script `{script}`"));
+            }
             if let Some(far) = doc.far {
                 let ok = |v: f32| v.is_finite() && v >= 0.;
                 if !(ok(far.from_m) && ok(far.error_m) && ok(far.smallest_m))
@@ -305,8 +338,8 @@ pub fn read(folder: &Path) -> Result<Manifest, String> {
         if tool.id == "entity" {
             return Err("`entity` is not a tool id: it names the selection".into());
         }
-        if !script_in(folder, &tool.script) {
-            return Err(format!("tool `{}`: no script `{}`", tool.id, tool.script));
+        if let Some(script) = tool.script.as_ref().filter(|s| !script_in(folder, s)) {
+            return Err(format!("tool `{}`: no script `{script}`", tool.id));
         }
         // An icon is a kit icon's name, or an image in the plugin.
         if let Some(icon) = tool.icon.as_ref().filter(|i| image_ext(Path::new(i))) {
@@ -398,7 +431,8 @@ pub fn installed(library: &Path) -> (BTreeMap<String, Manifest>, Vec<String>) {
     (found, problems)
 }
 
-/// Copies the manifest, scripts, data files and small images. Links and other
+/// Copies the manifest, scripts, data and doc files, `.glb` assets and small
+/// images. Links and other
 /// files are left behind.
 fn copy(from: &Path, to: &Path, room: &mut u64) -> Result<(), String> {
     let fail = |e: std::io::Error| format!("{}: {e}", from.display());
@@ -415,13 +449,15 @@ fn copy(from: &Path, to: &Path, room: &mut u64) -> Result<(), String> {
             copy(&path, &to.join(&name), room)?;
         } else if kind.is_file()
             && (name == MANIFEST
-                || path.extension().is_some_and(|e| e == "luau" || e == "json")
+                || path
+                    .extension()
+                    .is_some_and(|e| e == "luau" || e == "json" || e == "md" || e == "glb")
                 || (image_ext(&path) && entry.metadata().map_err(fail)?.len() <= ICON_SIZE))
         {
             let size = entry.metadata().map_err(fail)?.len();
             *room = room
                 .checked_sub(size)
-                .ok_or("a plugin's sources are limited to 4 MB")?;
+                .ok_or("a plugin's files are limited to 16 MB")?;
             std::fs::copy(&path, to.join(&name)).map_err(fail)?;
         }
     }
@@ -429,7 +465,7 @@ fn copy(from: &Path, to: &Path, room: &mut u64) -> Result<(), String> {
 }
 
 /// Unpacks a plugin's `.zip` into a fresh folder in `library`. Only the
-/// manifest and `.luau` files are read, and nothing leaves the folder.
+/// files [`copy`] keeps are read, and nothing leaves the folder.
 fn unpack(library: &Path, zip: &Path) -> Result<PathBuf, String> {
     let file = std::fs::File::open(zip).map_err(|e| format!("{}: {e}", zip.display()))?;
     let mut archive = zip::ZipArchive::new(file).map_err(|e| format!("not a zip file: {e}"))?;
@@ -447,7 +483,9 @@ fn unpack(library: &Path, zip: &Path) -> Result<PathBuf, String> {
                 .any(|c| c.as_os_str().to_string_lossy().starts_with('.'));
             let wanted = path.file_name().is_some_and(|n| {
                 n == MANIFEST || Path::new(n).extension().is_some_and(|e| e == "json")
-            }) || path.extension().is_some_and(|e| e == "luau")
+            }) || path
+                .extension()
+                .is_some_and(|e| e == "luau" || e == "md" || e == "glb")
                 || (image_ext(&path) && entry.size() <= ICON_SIZE);
             if entry.is_dir() || hidden || !wanted || path.to_string_lossy().starts_with("__MACOSX")
             {
@@ -455,7 +493,7 @@ fn unpack(library: &Path, zip: &Path) -> Result<PathBuf, String> {
             }
             room = room
                 .checked_sub(entry.size())
-                .ok_or("a plugin's sources are limited to 4 MB")?;
+                .ok_or("a plugin's files are limited to 16 MB")?;
             let to = out.join(&path);
             std::fs::create_dir_all(to.parent().unwrap_or(&out)).map_err(|e| e.to_string())?;
             let mut file = std::fs::File::create(&to).map_err(|e| e.to_string())?;
@@ -584,9 +622,22 @@ pub fn project(folder: &Path) -> Result<(PathBuf, Settings), String> {
 
 /// Turns a plugin on or off for the project that `folder` belongs to:
 /// preinstalled ones are on unless turned off, installed ones off unless
-/// turned on. The process's plugins follow.
+/// turned on. The process's plugins follow. A plugin is not turned off while
+/// another in use depends on it, nor on when what it adds clashes with a
+/// plugin in use or a plugin it depends on is not in use.
 pub fn enable(library: &Path, folder: &Path, id: &str, on: bool) -> Result<Settings, String> {
     let (_, mut settings) = project(folder)?;
+    let before = registry::enabled(Some(library), &settings);
+    if !on
+        && let Some(user) = before
+            .iter()
+            .find(|p| p.manifest.depends.iter().any(|d| d == id))
+    {
+        return Err(format!(
+            "plugin `{}` depends on `{id}`: turn it off first",
+            user.id()
+        ));
+    }
     if registry::preinstalled_plugin(id).is_some() {
         if on {
             settings.disabled.remove(id);
@@ -600,6 +651,22 @@ pub fn enable(library: &Path, folder: &Path, id: &str, on: bool) -> Result<Setti
         settings.plugins.insert(id.to_owned());
     } else {
         settings.plugins.remove(id);
+    }
+    if on {
+        let after = registry::Active::new(registry::enabled(Some(library), &settings));
+        let old = registry::Active::new(before);
+        let new: Vec<&String> = after
+            .problems
+            .iter()
+            .filter(|p| !old.problems.contains(p))
+            .collect();
+        if !new.is_empty() {
+            let list: Vec<&str> = new.iter().map(|s| s.as_str()).collect();
+            return Err(format!(
+                "plugin `{id}` is not turned on: {}",
+                list.join("; ")
+            ));
+        }
     }
     let saved = save(folder, settings)?;
     registry::refresh(folder);
@@ -630,14 +697,18 @@ pub fn save(folder: &Path, mut settings: Settings) -> Result<Settings, String> {
 /// A plugin's `ui` script and the modules it may `require`.
 pub type UiScript = (String, BTreeMap<String, String>);
 
-/// A tool ready to run.
+/// A tool ready to run: a script run like any tool's, with `args` and `run`.
+/// An `op` tool's is a script that runs its op through `map.shape`, so it
+/// takes the path a `shape_map` op does and its run is recorded the same.
 pub struct Call {
     pub source: String,
     pub modules: BTreeMap<String, String>,
     pub args: Value,
 }
 
-/// Resolves a tool the project has enabled and fills in its parameters.
+/// Resolves a tool the project has enabled and fills in its parameters. An
+/// `op` tool runs `{"op": "<plugin>/<op>", ...args}`, its `id` (when the op
+/// takes one) the run's name and its `seed` drawn from the run's seed.
 pub fn call(
     library: &Path,
     folder: &Path,
@@ -653,9 +724,35 @@ pub fn call(
         .plugin(plugin)
         .ok_or_else(|| format!("plugin `{plugin}` is not enabled for this project"))?;
     let (tool, filled) = fill_args(&found.manifest, tool, args)?;
+    let source = match (&tool.script, &tool.op) {
+        (Some(script), None) => found.file(script)?.to_owned(),
+        (None, Some(op)) => {
+            let name = ui::own_op(op, plugin)?;
+            let decl = found
+                .manifest
+                .ops
+                .iter()
+                .find(|o| o.id == name)
+                .ok_or_else(|| format!("tool `{}`: no op `{op}`", tool.id))?;
+            let takes = |arg: &str| decl.params_schema.pointer(&format!("/properties/{arg}"));
+            let quoted = |text: &str| Value::String(text.to_owned()).to_string();
+            let mut source = format!(
+                "local op = {{ op = {} }}\nfor key, value in pairs(args) do\n\top[key] = value\nend\n",
+                quoted(&format!("{plugin}/{name}"))
+            );
+            if takes("id").is_some() {
+                source += &format!("op.id = run or {}\n", quoted(&tool.id));
+            }
+            if takes("seed").is_some() {
+                source += "op.seed = math.random(0, 1000000)\n";
+            }
+            source + "map.shape(op)\n"
+        }
+        _ => return Err(format!("tool `{}` needs a script or an op", tool.id)),
+    };
     Ok(Call {
-        source: found.file(&tool.script)?.to_owned(),
-        modules: found.modules(),
+        source,
+        modules: active.modules(plugin),
         args: filled,
     })
 }
@@ -665,10 +762,17 @@ pub fn ui_script(plugin: &registry::Plugin) -> Result<Option<UiScript>, String> 
     let Some(script) = &plugin.manifest.ui else {
         return Ok(None);
     };
-    Ok(Some((plugin.file(script)?.to_owned(), plugin.modules())))
+    let modules = registry::active().modules(plugin.id());
+    let modules = if modules.is_empty() {
+        plugin.modules()
+    } else {
+        modules
+    };
+    Ok(Some((plugin.file(script)?.to_owned(), modules)))
 }
 
 /// The tool and its checked settings, with defaults for those not given.
+/// An optional setting left unset is left out.
 fn fill_args<'a>(
     manifest: &'a Manifest,
     tool: &str,
@@ -695,7 +799,9 @@ fn fill_args<'a>(
     for param in &found.params {
         let value = given.get(&param.id).unwrap_or(&param.default);
         param.check(value)?;
-        filled.insert(param.id.clone(), value.clone());
+        if !value.is_null() {
+            filled.insert(param.id.clone(), value.clone());
+        }
     }
     Ok((found, Value::Object(filled)))
 }
@@ -726,6 +832,9 @@ pub struct PluginHook {
     pub modules: BTreeMap<String, String>,
 }
 
+pub mod assets;
+pub mod layout;
+pub mod migrate;
 pub mod registry;
 pub mod run;
 pub mod schema;

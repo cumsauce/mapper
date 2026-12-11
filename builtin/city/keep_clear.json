@@ -1,0 +1,61 @@
+{
+  "road": [
+    {
+      "group": "roads",
+      "default": true,
+      "line": { "from": "from", "via": "via", "to": "to", "radius": "radius", "spiral": "spiral" },
+      "half": {
+        "sum": [
+          [0.5, "profile.median"],
+          [0.5, "profile.lanes_forward", "profile.lane_width"],
+          [0.5, "profile.lanes_back", "profile.lane_width"],
+          [1, "profile.parking"],
+          [1, "profile.bike"],
+          [1, "profile.bus_lane"],
+          [1, "profile.sidewalk"]
+        ]
+      },
+      "reach": 80
+    }
+  ],
+  "road_node": [
+    {
+      "group": "roads",
+      "default": true,
+      "when": { "control": "turnaround" },
+      "point": true,
+      "half": { "sum": [[1, { "field": "bulb_radius", "or": 10 }]], "plus": 3 },
+      "reach": 40
+    }
+  ],
+  "building": [
+    { "group": "buildings", "default": true, "area": "footprint" }
+  ],
+  "ground": [
+    { "group": "water", "default": true, "when": { "surface": "water" }, "area": "outline", "reach": 1 },
+    { "group": "parking", "default": true, "when": { "surface": "parking" }, "area": "outline", "reach": 1 },
+    {
+      "group": "paved",
+      "when": { "surface": ["paving", "asphalt", "parking", "gravel", "plaza"] },
+      "area": "outline",
+      "reach": 1
+    },
+    {
+      "group": "walks",
+      "default": true,
+      "each": "walks",
+      "unless": { "kind": "aisle" },
+      "line": "points",
+      "half": { "sum": [[0.5, { "field": "width", "or": 2 }]] },
+      "reach": 1
+    },
+    {
+      "group": ["walks", "parking"],
+      "each": "walks",
+      "when": { "kind": "aisle" },
+      "line": "points",
+      "half": { "sum": [[0.5, { "field": "width", "or": 2 }]] },
+      "reach": 1
+    }
+  ]
+}

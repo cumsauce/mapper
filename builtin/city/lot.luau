@@ -3,9 +3,9 @@
 -- (lib/lot/drape); water is drawn by lib/lot/water, sand by lib/lot/sand,
 -- items by lib/lot/models. A walk's `deck` lifts its points off the ground
 -- (over water, out along a jetty) to that height.
-local vec = require("vec")
+local vec = require("@std/vec")
 local place = require("lot/place")
-local drape = require("lot/drape")
+local drape = require("@std/drape")
 local water = require("lot/water")
 local sand = require("lot/sand")
 local models = require("lot/models")

@@ -1,5 +1,5 @@
 -- Outlines of a building: insets, tiers and the front.
-local v = require("vec")
+local v = require("@std/vec")
 local M = {}
 
 -- The ring moved `by` meters inwards, if it keeps its shape (native).

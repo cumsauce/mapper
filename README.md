@@ -93,6 +93,7 @@ cargo build --release
 python3 tests/stdio_smoke.py target/release/mapper
 python3 tests/multiplayer_smoke.py target/release/mapper
 python3 tests/window_smoke.py target/release/mapper
+target/release/mapper --test-plugin builtin/city   # a plugin's Luau tests
 ```
 
 The multiplayer smoke test requires local UDP sockets. It starts a temporary host, a human connection, and two MCP agents.

@@ -1,0 +1,1 @@
+Join the two roads meeting at an intersection into one, removing the intersection: their via points and the intersection's position (as a via point) make the new path. The road running into it (else the lower ID) keeps its ID and fields. Refused where the intersection has any other number of roads, a ramp, or roads with different profiles unless `force`.

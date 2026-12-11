@@ -2,7 +2,7 @@
 -- layout. Plans are in [u, v] meters: u along the front (longest) wall from
 -- its left seen from outside, v inward, over the footprint's bounding
 -- rectangle in that frame.
-local v = require("vec")
+local v = require("@std/vec")
 local C = require("interior/consts")
 local shape = require("interior/shape")
 local grid = require("interior/grid")

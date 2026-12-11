@@ -1,0 +1,27 @@
+{
+  "id": "nature",
+  "name": "Nature",
+  "version": "0.1.0",
+  "about": "Plantings (trees, bushes, hedges and grass placed by rule) and rivers cut through a terrain. Other plugins say what plants keep clear of (keep_clear.json), what they stand on (stand_on.json), how a river's water is written (water.json) and add species mixes (mixes.json).",
+  "icon": "icon.svg",
+  "depends": [
+    "std"
+  ],
+  "generators": [
+    {
+      "script": "planting.luau",
+      "per_entity": true,
+      "kinds": [
+        "planting"
+      ],
+      "exports": [
+        {
+          "file": "plants.json",
+          "data": [
+            "plants"
+          ]
+        }
+      ]
+    }
+  ]
+}

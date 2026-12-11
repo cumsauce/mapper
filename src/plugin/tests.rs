@@ -558,10 +558,10 @@ fn a_plugin_cannot_take_a_preinstalled_ones_id() {
     assert!(refused.is_err_and(|e| e.contains("preinstalled")));
 }
 
-/// Where two plugins in use add the same kind, op or data key, the earlier
-/// one's is the one used, everywhere.
+/// Where two plugins in use add the same kind, the earlier one's is used and
+/// the clash is a problem; a shared data key takes the later plugin's value.
 #[test]
-fn the_earlier_plugin_wins_a_shared_kind_and_data_key() {
+fn the_earlier_plugin_wins_a_kind_and_the_later_a_data_key() {
     let generator = "return function(ctx) end";
     let make = |id: &str, colour: &str| {
         throwaway(
@@ -587,7 +587,12 @@ fn the_earlier_plugin_wins_a_shared_kind_and_data_key() {
     assert_eq!(builders, ["first"], "one generator builds a kind");
     assert!(kinds.iter().any(|(k, p)| k == "second" && p == "second"));
     let palette = active.data("palette.json");
-    assert_eq!(palette["wall"], "red");
+    assert_eq!(palette["wall"], "blue");
+    assert!(
+        active.problems.iter().any(|p| p.contains("kind `shared`")),
+        "{:?}",
+        active.problems
+    );
     assert_eq!(palette["first"], 1);
     assert_eq!(palette["second"], 1);
 }

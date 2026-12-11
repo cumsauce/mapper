@@ -42,9 +42,10 @@ meters, Y up, and ground at y = 0.
   slot (prefab or glTF) for each asset; never replace a placeholder with
   bespoke art, that is the game's job. When the city needs a new asset
   (a fence, an AC unit), make a generic one with Modeler and link it.
-- Mapper's core is agnostic of roads, buildings, grounds and stunts. They are
-  plugin kinds of the preinstalled `city` plugin (`builtin/city`: kind schemas
-  and examples in `plugin.json`, `validate.luau`, Luau generators and ops);
+- Mapper's core is agnostic of roads, buildings, grounds, plants and stunts.
+  They are plugin kinds of the preinstalled `city`, `nature` and `stunt`
+  plugins (`builtin/`: `kinds/<kind>.json|.md|.luau`, `ops/<id>.json|.md|.luau`,
+  Luau generators), sharing `std` helpers through `depends` and `@std/...`;
   the Rust they need is generic (`src/geom/`: geometry, curves, terrain, grids,
   stone courses). Do not add city
   types, names or checks anywhere else in core; extend the plugin, or give
@@ -62,8 +63,8 @@ meters, Y up, and ground at y = 0.
   same change as the behavior. Declare a new Luau function in its module's
   `LUAU` list and regenerate the reference (`MAPPER_BLESS=1 cargo test
   reference`). A plugin op's `describe_op` text is its
-  `about` and `params_schema` in `plugin.json`, and a plugin kind's its
-  `kind_docs` there. One module has one job; when a file passes about
+  `ops/<id>.md` and `.json`, and a plugin kind's its `kinds/<kind>.md` and
+  `.json`. One module has one job; when a file passes about
   800 lines, split it by job before adding to it (the editor window is split
   by job in `crates/mapper_desktop/`; keep its `lib.rs` to setup and shared
   types). Core never depends on `crates/`.

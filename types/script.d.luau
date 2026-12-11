@@ -27,6 +27,10 @@ export type StreamHeights = { origin: Vec2, spacing: number, width: number, dept
 export type StreamLine = { points: {Vec2}, level: number, major: boolean }
 --- Where lines `a` and `b` (indices into `lines`) cross, and how far along each.
 export type StreamCrossing = { a: number, b: number, at: Vec2, along_a: number, along_b: number }
+--- A model in its own frame (meters, Y up): its extent `min` to `max` ({x, y, z}) and its triangles by colour.
+export type AssetMesh = { min: {number}, max: {number}, parts: {AssetPart} }
+--- Triangles of one colour (`#rrggbb`, sRGB): `points` is a flat x, y, z list, nine numbers a triangle, counter-clockwise seen from outside.
+export type AssetPart = { color: string, points: {number} }
 --- A point of an alignment: distance along it, plan point, height, direction, bank and lift.
 export type Station = { s: number, p: Vec2, y: number, d: Vec2, tilt: number, lift: number }
 --- An alignment from `curve.new`; pass it back to the other `curve` functions.
@@ -508,7 +512,7 @@ declare plugin: {
 	data: (name: string) -> {[string]: any},
 	--- What a plugin report (as `plugin_report` runs it) tells of the map as it stands.
 	report: (id: string, args: {[string]: any}?) -> any,
-	--- Why an entity kind does not fit its plugin's schema and `validate.luau`, or nil when it fits.
+	--- Why an entity kind does not fit its plugin's schema and validator, or nil when it fits.
 	check: (kind: {type: string, [string]: any}) -> string?,
 }
 declare generated: {
@@ -578,6 +582,10 @@ declare geo: {
 	offset: (rings: {Ring}, by: number, join: ("round" | "miter" | "square")?) -> {Ring},
 	--- Triangles filling a ring less its holes, as one-based indices into the ring's corners followed by each hole's.
 	fill: (ring: Ring, holes: {Ring}?) -> {{number}},
+}
+declare assets: {
+	--- The triangles of a glTF binary (`.glb`) a plugin ships, by path (`@std/art/x.glb`), grouped by flat colour; coplanar faces are kept 4 mm apart and faces under the base dropped.
+	mesh: (path: string) -> AssetMesh,
 }
 declare curve: {
 	--- An alignment of straights, clothoids and arcs through plan points.

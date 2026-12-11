@@ -1,5 +1,5 @@
 -- Boxes, walls and stairs of the inside.
-local v = require("vec")
+local v = require("@std/vec")
 local C = require("interior/consts")
 local M = {}
 

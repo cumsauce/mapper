@@ -1,7 +1,7 @@
 -- The items an op lays out on grounds keep clear of each other: no lamp in a
 -- tree's canopy, no bench on a kiosk (lib/lot/spacing).
 local places = require("test/places")
-local spacing = require("spacing")
+local spacing = require("@std/spacing")
 
 local function apart(context)
 	local items = {}

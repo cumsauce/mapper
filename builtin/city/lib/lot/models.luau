@@ -11,9 +11,9 @@
 --       meeting this one's ends (models.joints finds them)
 --   models.joints(items, plan) -> {[index]: {before, after}}
 --   models.coping(a, b, before, after, half) -> the 4 corners of a quay's coping
-local vec = require("vec")
+local vec = require("@std/vec")
 local place = require("lot/place")
-local art = require("art")
+local art = require("@std/art")
 
 local M = {}
 

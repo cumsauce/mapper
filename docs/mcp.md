@@ -14,7 +14,9 @@ is `/Applications/Mapper.app/Contents/MacOS/mapper`.
 
 1. Call `inspect_map { }` to get the active `doc`, `heads`, project,
    connection state, and stable entity IDs. For a standalone process,
-   `open_map` can load a map by `path` or start a new one with `name`. Save
+   `open_map` can load a map by `path` or start a new one with `name`. Its
+   `migrated` list names the plugins whose `migrate` hooks rewrote entities
+   saved with an older plugin schema (see the plugins guide). Save
    unsaved work and resolve pending proposals before switching maps.
 2. Call `describe_op { }` to list edit operations and entity kinds. Use
    `describe_op {"kind":"put"}`, `{"kind":"delete"}`, or

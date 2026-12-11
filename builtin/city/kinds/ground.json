@@ -1,0 +1,269 @@
+{
+  "schema": {
+    "type": "object",
+    "properties": {
+      "outline": {
+        "type": "array",
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "minItems": 3,
+        "maxItems": 2000,
+        "description": "Local `[x, y, z]` corners."
+      },
+      "surface": {
+        "enum": [
+          "paving",
+          "asphalt",
+          "parking",
+          "grass",
+          "dirt",
+          "gravel",
+          "water",
+          "plaza",
+          "sand"
+        ],
+        "description": "Parking paints bays; plaza lays square setts; sand is a matt beach with low wind ripples; water is a rippled, glossy sheet with lighter shallows along its edge.",
+        "default": "paving"
+      },
+      "fence": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 10,
+        "description": "Height of a fence round it, 0 for none.",
+        "default": 0
+      },
+      "trees": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 100,
+        "description": "Meters between scattered trees: 0 for none, else 2 to 100.",
+        "default": 0
+      },
+      "cars": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 1,
+        "description": "Share of parking bays holding a car.",
+        "default": 0
+      },
+      "props": {
+        "type": "object",
+        "description": "Models for `tree`, `parked_car` and the item kinds (`fountain`, `bench`, `lamp`...), as in a road profile.",
+        "additionalProperties": {
+          "$ref": "schemas/prop.json"
+        }
+      },
+      "drape": {
+        "type": "boolean",
+        "default": false,
+        "description": "Follow the terrain inside the outline instead of spanning it from its edges, cut along the terrain's own cells so it never dips under a bend in it. city_fill sets it unless told `drape: false`."
+      },
+      "lift": {
+        "type": "number",
+        "minimum": -2,
+        "maximum": 2,
+        "default": 0.1,
+        "description": "Meters a draped ground lies over the terrain."
+      },
+      "ease": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 50,
+        "default": 3,
+        "description": "Meters over which a draped ground eases to its outline's heights at the edge; 0 follows the terrain to the edge."
+      },
+      "items": {
+        "type": "array",
+        "maxItems": 1000,
+        "items": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "enum": [
+                "fountain",
+                "monument",
+                "bench",
+                "lamp",
+                "kiosk",
+                "bollard",
+                "planter",
+                "tree",
+                "shed",
+                "mailbox",
+                "picnic_table",
+                "dumpster",
+                "bin_store",
+                "bike_rack",
+                "clothesline",
+                "railing",
+                "quay"
+              ],
+              "description": "What stands there. `railing` and `quay` run from `at` to `to` with the water (the outside) on their right; `shed`, `mailbox`, `picnic_table`, `dumpster`, `bin_store` (its back on `at`), `bike_rack` and `clothesline` are generic models (Modeler stand-ins) a `props` entry can replace."
+            },
+            "at": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 2,
+              "maxItems": 2,
+              "description": "Local `[x, z]`; it stands on the ground's surface."
+            },
+            "to": {
+              "type": [
+                "array",
+                "null"
+              ],
+              "items": {
+                "type": "number"
+              },
+              "minItems": 2,
+              "maxItems": 2,
+              "description": "The far end of a `railing` or `quay`.",
+              "default": null
+            },
+            "facing": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": -360,
+              "maximum": 360,
+              "description": "Degrees from +Z toward +X the front faces. Default: along the longest side.",
+              "default": null
+            },
+            "size": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0.5,
+              "maximum": 30,
+              "description": "A fountain's radius or a monument's height scale (3 is ordinary), in meters; a quay's drop from the ground to below the water.",
+              "default": null
+            }
+          },
+          "required": [
+            "kind",
+            "at"
+          ],
+          "additionalProperties": false
+        },
+        "description": "Things standing on the ground: square and promenade furniture and quay walls."
+      },
+      "walks": {
+        "type": "array",
+        "maxItems": 200,
+        "description": "Where people walk across it, published as `walks` game data (segments joined where their ends meet; an outer end on the outline meets the sidewalk) and worn into the surface as trodden lines (the 32 longest segments).",
+        "items": {
+          "type": "object",
+          "properties": {
+            "points": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 200,
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 2,
+                "maxItems": 2
+              },
+              "description": "Local `[x, z]` points along it."
+            },
+            "width": {
+              "type": "number",
+              "minimum": 0.5,
+              "maximum": 30,
+              "default": 2,
+              "description": "Meters wide."
+            },
+            "deck": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": -1000,
+              "maximum": 1000,
+              "default": null,
+              "description": "A local height for the points that lie off the ground (outside the outline or in a hole), such as along a jetty's deck over the water; points on the ground lie on its surface. Default: every point on the surface."
+            },
+            "kind": {
+              "enum": [
+                "plaza",
+                "path",
+                "promenade",
+                "footpath",
+                "aisle",
+                "jetty"
+              ],
+              "default": "footpath",
+              "description": "What the walk graph calls it: across a square, a park path, along a waterfront, any other footpath, a car park's aisle or a jetty's deck (neither worn into the surface). A parking ground without aisle walks publishes its own, down each aisle and across the middle."
+            }
+          },
+          "required": [
+            "points"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "weather": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 1,
+        "description": "How worn the surface is, 0 new to 1 badly worn: ages it and deepens the trodden lines along its walks. Default: lightly aged (0.3)."
+      },
+      "holes": {
+        "$ref": "schemas/holes.json",
+        "description": "Rings inside the outline left open, such as a pond the ground goes round: local `[x, y, z]` corners each."
+      },
+      "shore": {
+        "enum": [
+          "quay",
+          "beach",
+          "natural",
+          null
+        ],
+        "default": null,
+        "description": "For a water ground: how a city_fill waterfront meets it along its banks: quay (a stone wall, railing and bollards), beach (sand shelving into the water) or natural (a grass bank, no wall). Default: the fill's `shore`."
+      }
+    },
+    "required": [
+      "outline"
+    ]
+  },
+  "solid": false,
+  "example": {
+    "outline": [
+      [
+        -8,
+        0.1,
+        -6
+      ],
+      [
+        8,
+        0.1,
+        -6
+      ],
+      [
+        8,
+        0.1,
+        6
+      ],
+      [
+        -8,
+        0.1,
+        6
+      ]
+    ],
+    "surface": "parking",
+    "cars": 0.5
+  }
+}

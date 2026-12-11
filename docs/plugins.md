@@ -9,18 +9,46 @@ change.
 
 ```
 houses/
-  plugin.json     what it is and what its tools ask for
+  plugin.json     what it is, what it depends on and what its tools ask for
   terrace.luau    one script per tool
   ui.luau         optional: where the tools appear, as described UI
   lib/            optional modules, loaded with require("name")
+  kinds/          optional, one kind each: <kind>.json (schema, example, solid,
+                  far, links), <kind>.md (its about), <kind>.luau (its validator)
+  ops/            optional, one op each: <id>.json ({params_schema}), <id>.md
+                  (its about), <id>.luau (its script)
+  schemas/        optional JSON the others share through "$ref"
+  art/            optional .glb models, read with assets.mesh("@houses/art/x.glb")
   roads.json      optional data file (any top-level *.json but plugin.json): an
                   object a plugin's natives read; the city plugin's road presets
 ```
 
+`plugin.json` may also declare kinds and ops inline (`kind_docs`, `ops`), and
+what it declares there wins over `kinds/` and `ops/`. Anywhere in these JSON
+files, `{"$ref": "schemas/species.json"}` stands for that file (or a part of
+it: `"schemas/road.json#/props"`), and the keys beside `$ref` are laid over
+it, so a copy can keep its own `description`.
+
 Any top-level `.json` file of a plugin in use is plugin data. Core merges
-the files of the same name across the plugins in use, key by key (the earlier
-plugin wins, as it does for ops and kinds), and Luau reads them with
-`plugin.data(name)`.
+the files of the same name across the plugins in use, key by key: a later
+plugin's key replaces an earlier one's, and installed plugins come after the
+preinstalled ones, so an installed plugin can override a preinstalled preset.
+Luau reads them with `plugin.data(name)`. A data file that is not a JSON
+object is left out and listed among the problems (below).
+
+## Dependencies and names
+
+`depends: ["std"]` names the plugins this one needs. Their modules are
+`require("@std/vec")`; inside such a module, plain names stay in its own
+plugin. A plugin whose dependency is not in use is left out, and a plugin in
+use cannot be turned off while another depends on it. The preinstalled `std`
+plugin holds general helpers (`vec`, `spacing`, `drape`, `font`, `art`).
+
+Kinds, ops and reports share one namespace across the plugins in use. When two
+plugins add the same name, the first keeps it and the clash is a problem:
+`list_plugins` shows it, the app logs it, and turning on a plugin that would
+clash is refused. Either plugin's op or report is always reachable as
+`plugin/name` (`city/road`); op ids cannot contain `.`, `-` or `/`.
 
 A project that enables the plugin can use road presets (the `roads.json` data
 file: name to the fields that differ from the default) by name in `road` and
@@ -41,11 +69,11 @@ generated from the source. In short:
 | `name`, `version`, `about` | Shown to people and agents. |
 | `icon` | Optional PNG or SVG file in the plugin folder (up to 256 KB), shown in Settings → Plugins in the list and the detail header. A missing or unreadable file shows a generic glyph. SVG text is not drawn. |
 | `api` | The registration format, `1`. Leave it out for the current one. |
-| `tools[]` | The plugin's actions: `id`, `name`, `about`, `script` (a `.luau` file), `params`, `place` and `icon`: an editor icon's name (`house`, `route`, `block`, `pin`, …) or a PNG or SVG file in the plugin, shown on the tool's button. `entity` is not a tool id. |
+| `tools[]` | The plugin's actions: `id`, `name`, `about`, either `script` (a `.luau` file) with `params`, or `op` (one of the plugin's ops, see [Writing a tool](#writing-a-tool)) with optional `defaults`, then `place` and `icon`: an editor icon's name (`house`, `route`, `block`, `pin`, …) or a PNG or SVG file in the plugin, shown on the tool's button. `entity` is not a tool id. |
 | `ui` | Optional `.luau` file that places the tools in the editor; see [ui scripts](#ui-scripts). It replaces `contributes` and `place`. |
 | `contributes` | Where the editor offers the tools, as data; see below. |
 | `place` | Shorthand for a tool that `contributes` does not name: `toolbar`, `inspector`, `world` (default) or `menu` (File). A button runs the tool with its parameters' defaults as one undoable edit; use `shape_map` to choose settings. |
-| `params[]` | `id`, `type`, `label`, `default`, and `min`/`max` or `options`. |
+| `params[]` | `id`, `type` (`number`, `integer`, `boolean`, `string`, `choice`, `point`), `label`, `about`, `default`, and `min`/`max` or `options`. With `optional: true` the default may be `null`: the setting is then left out of the tool's args until set. |
 | `generators[]` | Entity kinds built by Luau, with `kind_docs`, `validate` and `exports`; see [generators](generators.md). A kind's `kind_docs` schema also gives it an Inspector section with no UI of its own: numbers, booleans, `enum` strings, other strings and fixed-length lists of 2–4 numbers are edited in place, a nested object is a group one level deep, and anything else shows its size. `title` names a field (else its name), `description` is its tooltip, and a field left out shows its `default` and is added when set. |
 | `ops[]` | Shaping ops: `id` (the `op` name, not a core one), `script` (returns `function(args)`), `about`, and `params_schema`, a JSON Schema object for the arguments. |
 
@@ -213,6 +241,69 @@ it returns belong to the same change. Deletes made while a hook runs run no
 hooks. The city plugin's hook rejoins a road that a deleted group's
 cul-de-sacs had split.
 
+## Versions and migrating maps
+
+A plugin's `schema` in `plugin.json` (default 1) is the version of the data
+its kinds store. Raise it when a release changes that data so that older maps
+no longer fit: a renamed or removed field, a new required one, a changed unit
+or a renamed kind. A new optional field with a default needs no new schema.
+
+A map records the schema of every plugin in use when it is saved, in its
+`schemas` (`{"city": 2}`). A map that names no schema for a plugin, as every
+map saved before schemas existed, is at 1. Entries for plugins not in use are
+kept.
+
+When a map opens with a plugin whose `schema` is newer than the recorded one,
+the plugin's `migrate` hook brings its entities up to date:
+
+```json
+"schema": 3,
+"hooks": { "migrate": "hooks/migrate.luau" }
+```
+
+```luau
+-- hooks/migrate.luau
+return function(entity, from)
+  if from == 1 and entity.kind.type == "road" then
+    entity.kind.width_m = entity.kind.width
+    entity.kind.width = nil
+    return entity
+  end
+  if from == 2 and entity.kind.type == "lane" then
+    entity.kind.type = "road_lane" -- renamed in schema 3
+    return entity
+  end
+  return nil -- keep it as it is
+end
+```
+
+The hook gets each entity as stored (`id`, `name`, `transform`, `kind` with
+its `type` and fields) and `from`, the schema it is in, and returns the entity
+as schema `from + 1` stores it, or nil to keep it. Mapper calls it once per
+step, `from` running from the recorded schema up to the plugin's `schema`
+minus one, so each step only handles one change; a later step sees what the
+earlier ones returned. It sees the entities of the plugin's kinds and those of
+kinds no plugin in use defines, so it can rename a kind; return nil for ones
+that are not yours. The returned entity must keep its `id`. Fields the current
+kind schema gives defaults are already filled in. The hook runs sandboxed with
+`require` of the plugin's `lib` and no map access.
+
+Opening the map reads its entities unchecked, runs the hooks of every plugin in
+use (preinstalled ones first), then checks the result as usual: a hook that
+errors, or an entity that still does not fit, stops the map opening with a
+message naming the plugin and entity. The rewritten entities and their
+plugins' new schemas are one edit in the person's undo history, described as
+`Migrated 3 entities to city schema 3`, and the map is unsaved until it is
+saved; `open_map` lists them under `migrated`. Undoing it puts back both the
+old entities and the old recorded schema, so the map migrates again when it
+next opens. Plugins whose data needed nothing get their schemas recorded
+without an edit or unsaved changes. A plugin turned on after the map opened is
+recorded at its schema when the map is saved.
+
+A map saved with a newer schema than the plugin's (an older plugin opening a
+newer map) is left as it is. Test a migration in the plugin's `tests/` by
+calling the hook's function on old entities.
+
 ## Tests
 
 A plugin's `tests/` folder holds `.luau` files, each returning a table of
@@ -226,9 +317,39 @@ generators made, `generated.surfaces` samples procedural materials,
 `generated.export_error()` says whether the map would export,
 `plugin.report(id)` runs a report and `plugin.check(kind)` validates a
 kind, so a test can check what its kinds build. Files run side by side;
-a file's tests run in order. The built-in
-preinstalled plugins' tests run with `cargo test -p mapper --lib preinstalled_plugin_tests`
-(`MAPPER_TEST=text` runs those whose `file/name` contains it).
+a file's tests run in order. See [Testing a plugin](#testing-a-plugin)
+to run them.
+
+## Testing a plugin
+
+```
+my_plugin/
+  plugin.json
+  lib/...
+  tests/
+    roads.luau        -- return { name = function() ... end, ... }
+    lib/common.luau   -- require("test/common")
+```
+
+Run any plugin's tests with the app, no Rust needed:
+
+```sh
+mapper --test-plugin path/to/my_plugin           # every test
+mapper --test-plugin path/to/my_plugin roads/    # those whose file/name contains it
+```
+
+It reads the folder, puts only that plugin and the plugins it depends on
+(preinstalled or from the library) in use, and runs `tests/*.luau`. A
+test can `require` the plugin's `lib` modules, its dependencies' as
+`@dep/...`, and the `tests/lib/` helpers as `test/<name>`. It prints each
+failure as `FAIL plugin: file: name: message`, then `N tests ran, M
+failed`, and exits 1 when a test fails or none ran.
+
+The preinstalled plugins' tests ship with Mapper's source, not the app:
+`mapper --test-plugin city` says so; from a checkout run
+`mapper --test-plugin builtin/city`, or all of them with `cargo test -p
+mapper --lib preinstalled_plugin_tests` (`MAPPER_TEST=text` filters the
+same way). Library code calls `mapper::testing::test_plugin`.
 
 ## Writing a tool
 
@@ -238,15 +359,37 @@ already cleared when the script starts. `selection` lists the IDs the person
 had selected when they ran the tool (over MCP, the op's `selection` field),
 so an Inspector tool can act on what it was run from.
 
+A tool that only runs one of the plugin's ops with its settings needs no
+script: give `op` (`city_fill`, or `city/city_fill`) instead of `script` and
+`params`.
+
+```json
+{"id": "fill_blocks", "name": "Fill all blocks", "op": "city_fill",
+ "defaults": {"district": "midtown"}}
+```
+
+Its settings are the op's `params_schema` properties, by name, so
+`contributes` fields name them (`{"tool": "fill_blocks", "param":
+"district"}`): a number or integer (with `minimum`/`maximum`), a boolean, a
+string, a string `enum` (a choice) and an array of exactly two numbers (a
+point). Properties of other types are not settings. `title` (else the name)
+labels a setting and `description` is its `about`. A setting starts at
+`defaults`, else the property's `default`; a required property with neither
+starts at zero, `""` or its first option, and any other is optional and left
+out until set. `id` and `seed` are not settings: the op gets the run's name
+as `id` and a draw from the run's seed as `seed`. The tool then runs
+`{"op": "<plugin>/<op>", ...settings}` as `shape_map` would, and the run is
+recorded like a script tool's.
+
 The script API and limits are in [the scripting guide](scripting.md). `require`
-reaches only the plugin's own `lib` folder.
+reaches the plugin's own `lib` folder and, as `@id/...`, its dependencies'.
 
 In the app, Settings → Plugins installs from a folder (+) or a zip (More). While developing, install again after each change; it replaces the old copy.
-Only `plugin.json` and `.luau` files are copied (4 MB in all).
+Only `plugin.json`, `.luau`, `.json`, `.md`, `.glb` and small image files are copied (16 MB in all).
 
 ## Using plugins over MCP
 
-1. `manage_plugins` with `action: "install"` and an absolute `path` to a plugin folder or a `.zip` of one (`plugin.json` at its top or in one folder; only it and `.luau` files are read).
+1. `manage_plugins` with `action: "install"` and an absolute `path` to a plugin folder or a `.zip` of one (`plugin.json` at its top or in one folder; only the files above are read).
 2. `manage_plugins` with `action: "enable"` and the `id`. The map must be saved.
 3. `list_plugins` shows tools, parameters and what is enabled.
 4. Run one with `shape_map`:

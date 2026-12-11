@@ -4,7 +4,7 @@
 --   junction.junction(net, node, drawing)
 --   junction.circulating(node, road, outline, drawing)
 -- A one-road turnaround is road/bulb.
-local vec = require("vec")
+local vec = require("@std/vec")
 local wear = require("road/wear")
 local util = require("road/util")
 local ax = require("road/axis")

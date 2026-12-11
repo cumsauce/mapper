@@ -7,7 +7,7 @@
 -- road goes then too, the outer road joined back into one (lib/lot/clear).
 -- A small block gets houses round its edge only.
 --   require("lot/suburb").layout(F, ring)    F: the helpers lib/ops/fill passes
-local v = require("vec")
+local v = require("@std/vec")
 local net = require("ops/net")
 local plan = require("lot/plan")
 local presets = require("road/presets")

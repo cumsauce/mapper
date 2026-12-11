@@ -1,0 +1,151 @@
+{
+  "params_schema": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "description": "The planting's ID; writing again replaces it."
+      },
+      "outline": {
+        "type": [
+          "array",
+          "null"
+        ],
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 2,
+          "maxItems": 3
+        },
+        "minItems": 3,
+        "maxItems": 2000,
+        "description": "The area to plant: world `[x, z]` (on the terrain, else at 0) or `[x, y, z]` corners."
+      },
+      "holes": {
+        "type": [
+          "array",
+          "null"
+        ],
+        "maxItems": 50,
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 3
+          },
+          "minItems": 3,
+          "maxItems": 2000
+        },
+        "description": "Rings inside the outline left bare."
+      },
+      "points": {
+        "type": [
+          "array",
+          "null"
+        ],
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 2,
+          "maxItems": 3
+        },
+        "minItems": 2,
+        "maxItems": 2000,
+        "description": "Or a line to plant along: a hedge, an avenue."
+      },
+      "on": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Or plant over this entity's outline, less its holes: any kind with an `outline` (local points) and optional `holes`."
+      },
+      "species": {
+        "$ref": "schemas/species.json"
+      },
+      "closed": {
+        "type": "boolean",
+        "description": "The line runs back to its first point (a hedge round a garden)."
+      },
+      "mix": {
+        "$ref": "schemas/mix.json"
+      },
+      "density": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 1,
+        "description": "How full it is planted, 1 as close as the spacings allow; thinner ground spaces plants out (spacing over the square root of the density) and along a line leaves slots empty."
+      },
+      "edge": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 200,
+        "description": "Meters over which an area thins out toward its outline and holes, 0 for none."
+      },
+      "clumps": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 1,
+        "description": "How much plants gather in clusters with clearings between, 0 even to 1 strongly clumped."
+      },
+      "clump_size": {
+        "type": "number",
+        "minimum": 2,
+        "maximum": 500,
+        "description": "Meters between clusters."
+      },
+      "jitter": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 20,
+        "description": "Along a line: meters each plant is nudged along and across it."
+      },
+      "keep_clear": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 50,
+        "description": "Meters every plant keeps from what it avoids, plus a quarter of its spacing."
+      },
+      "avoid": {
+        "$ref": "schemas/plant_avoid.json"
+      },
+      "limit": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 20000,
+        "description": "Most plants it places."
+      },
+      "seed": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Varies the layout. Default: from the ID."
+      },
+      "name": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Its name. Default `Planting`."
+      },
+      "group": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "A group to put it in."
+      }
+    },
+    "required": [
+      "id"
+    ],
+    "additionalProperties": false
+  }
+}

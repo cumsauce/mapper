@@ -5,7 +5,7 @@
 -- (see building/garage_layouts): straight in one strip, switchback
 -- (scissor) strips, split level, or a helix tower; `auto` picks the one
 -- that fits the most bays.
-local v = require("vec")
+local v = require("@std/vec")
 local plinth = require("building/plinth")
 local S = require("interior/solids")
 local shape = require("interior/shape")

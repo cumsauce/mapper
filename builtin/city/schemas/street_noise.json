@@ -1,0 +1,27 @@
+{
+  "type": [
+    "object",
+    "null"
+  ],
+  "properties": {
+    "amount": {
+      "type": "number",
+      "description": "Most the streets turn, degrees."
+    },
+    "scale": {
+      "type": "number",
+      "description": "Meters over which the turn changes."
+    },
+    "seed": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "amount",
+    "scale"
+  ],
+  "description": "Bends the streets by a smooth random turn: 10-20 degrees over 150-300 m reads as an old town."
+}

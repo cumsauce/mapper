@@ -1,9 +1,10 @@
 # Generators: plugin-defined entity kinds (design and migration plan)
 
 Status: done. Mapper's core has no city types. Roads, road nodes, buildings,
-grounds and stunts are plugin kinds (`EntityKind::Custom`) of the built-in
-`city` plugin (`builtin/city`): its `plugin.json` declares each kind's schema,
-defaults, example and solidity, `validate.luau` checks what a schema cannot,
+grounds, plantings and stunts are plugin kinds (`EntityKind::Custom`) of the
+preinstalled plugins (`builtin/city`, `builtin/nature`, `builtin/stunt`):
+`kinds/<kind>.json` declares each kind's schema, defaults, example and
+solidity, `kinds/<kind>.luau` checks what a schema cannot,
 its Luau generators build them and its Luau ops (`road`, `city_fill` and the
 rest) author them, using the same API a third-party plugin gets. The Rust
 they call for heavy loops is generic and lives in `src/geom/`.
@@ -14,7 +15,9 @@ they call for heavy loops is generic and lives in `src/geom/`.
   `generators: [{script, kinds, per_entity, shards, kind_docs, validate, exports}]`. Its
   entities are stored as `{"type": "<id>", ...fields}`, the JSON the typed
   city kinds used, so old maps keep loading.
-- `kind_docs.<kind>` is `{about, schema, example, solid, far, links}`. `about`, `schema`
+- `kind_docs.<kind>` is `{about, schema, example, solid, far, links, validate}`,
+  or the files `kinds/<kind>.json`, `.md` (about) and `.luau` (validate,
+  `function(data, kind)`, which replaces the generator-wide `validate`). `about`, `schema`
   and `example` are what `describe_op` says about the kind (its
   `entity_kinds` list includes the kinds of the plugins in use). `schema` is a
   JSON Schema object for the fields, in the subset `src/plugin/schema.rs`
@@ -151,7 +154,7 @@ for `geo.faces`.
 5. Done. The authoring ops are Luau ops of the `city` plugin. The typed kinds
    (`Road`, `RoadNode`, `Building`, `Ground`, `Stunt`, `GroundSurface`) and
    `src/city` are gone: every city entity is `Custom`, validated by the
-   plugin's schemas and `validate.luau`, described by its `kind_docs`, and
+   plugin's schemas and validators, described by its `kind_docs`, and
    picked in the editor and made solid in export through the generator
    declarations. Prefab placement is core (`src/instance.rs`), as are
    `lower` (`src/generate/lower.rs`), the `draw` builder

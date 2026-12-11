@@ -1,0 +1,56 @@
+{
+  "params_schema": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "terrain": {
+        "type": "string"
+      },
+      "from": {
+        "type": "array",
+        "items": {
+          "type": "number"
+        },
+        "minItems": 2,
+        "maxItems": 2,
+        "description": "World `[x, z]`."
+      },
+      "to": {
+        "type": "array",
+        "items": {
+          "type": "number"
+        },
+        "minItems": 2,
+        "maxItems": 2
+      },
+      "preset": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "max_grade": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "Steepest rise over run. Default 0.1."
+      },
+      "water": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "Ground below this height is water to go around."
+      }
+    },
+    "required": [
+      "id",
+      "terrain",
+      "from",
+      "to"
+    ]
+  }
+}

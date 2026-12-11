@@ -2,7 +2,7 @@
 -- ground floor of a wall at least 3 m long that does not face the street,
 -- the back first, then the sides; longer walls first, and on each wall the
 -- middle bay first.
-local v = require("vec")
+local v = require("@std/vec")
 local C = require("interior/consts")
 local M = {}
 

@@ -4,7 +4,7 @@
 -- water. An earlier fill with the same `id` is cleared first.
 --   local town = require("ops/town")
 --   town(args, centre)
-local v = require("vec")
+local v = require("@std/vec")
 local net = require("ops/net")
 local fill = require("ops/fill")
 local waterfront = require("lot/waterfront")

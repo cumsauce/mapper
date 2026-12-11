@@ -1,0 +1,666 @@
+{
+  "schema": {
+    "type": "object",
+    "properties": {
+      "from": {
+        "type": "string",
+        "description": "A road_node ID."
+      },
+      "to": {
+        "type": "string",
+        "description": "A road_node ID, or for a merge the road joined."
+      },
+      "via": {
+        "type": "array",
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "maxItems": 200,
+        "description": "World points of intersection of the straights, in order. The axis rounds each and takes its height.",
+        "default": []
+      },
+      "profile": {
+        "type": "object",
+        "properties": {
+          "lanes_forward": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Lanes from `from` to `to`, on the right (traffic keeps right). With lanes_back, 1 to 12. On a road with traffic false they only give its paved width.",
+            "default": 1
+          },
+          "lanes_back": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 1
+          },
+          "lane_width": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 10,
+            "default": 3.2
+          },
+          "parking": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 50,
+            "description": "Parking lane on each side.",
+            "default": 0
+          },
+          "bike": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 50,
+            "description": "Bike lane on each side.",
+            "default": 0
+          },
+          "median": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 50,
+            "description": "Raised median between the directions.",
+            "default": 0
+          },
+          "sidewalk": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 50,
+            "description": "Sidewalk on each side.",
+            "default": 2.5
+          },
+          "curb_height": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 50,
+            "default": 0.15
+          },
+          "corner_radius": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 50,
+            "description": "Curb radius at intersection corners.",
+            "default": 5
+          },
+          "round_back_corners": {
+            "type": "boolean",
+            "default": false,
+            "description": "Round the back of the sidewalk at corners too, for parks and open ground."
+          },
+          "dressing": {
+            "type": "boolean",
+            "default": true,
+            "description": "Lamps, signs and street furniture where this kind of road has them."
+          },
+          "lamp_light": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1000000.0,
+            "description": "Brightness of each street lamp's light in lumens; 0 for none.",
+            "default": 8000
+          },
+          "props": {
+            "type": "object",
+            "description": "Models and spacing by prop kind; `bus_stop`, `parked_car`, `cone` and `roadwork` appear only when listed. `tram_pole` stands along roads with tram; `crossbuck` and `rail_barrier` stand at level crossings; one `street_sign` (generic art) stands on a corner of each intersection.",
+            "additionalProperties": {
+              "$ref": "schemas/prop.json"
+            },
+            "propertyNames": {
+              "enum": [
+                "exit_sign",
+                "crash_cushion",
+                "bollard",
+                "ped_signal",
+                "yield_sign",
+                "utility_pole",
+                "parked_car",
+                "cone",
+                "roadwork",
+                "lamp",
+                "tree",
+                "bench",
+                "bin",
+                "hydrant",
+                "speed_sign",
+                "bus_stop",
+                "barrier",
+                "pier_column",
+                "pier_cap",
+                "tram_pole",
+                "crossbuck",
+                "rail_barrier",
+                "street_sign"
+              ]
+            },
+            "default": {}
+          },
+          "markings": {
+            "type": "boolean",
+            "default": true,
+            "description": "Lane lines, stop lines and crosswalks."
+          },
+          "turn_lane": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 200,
+            "description": "Length of a turn lane before each intersection: left turns from a median of 2.5 m or more, else right turns from parking.",
+            "default": 0
+          },
+          "shoulder": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 50,
+            "description": "Soft verge that sinks into the ground. For dirt roads.",
+            "default": 0
+          },
+          "ruts": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "Wheel tracks worn into each lane.",
+            "default": 0
+          },
+          "grain": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "Mottling of the surface.",
+            "default": 0
+          },
+          "wear": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "How faded and chipped the paint is.",
+            "default": 0
+          },
+          "weather": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "Age of the surfaces: stains, tyre marks, cracks, repairs, dust and faded paint.",
+            "default": 0.4
+          },
+          "traffic_marks": {
+            "type": "boolean",
+            "default": true,
+            "description": "Whether lanes collect tyre marks and oil."
+          },
+          "layers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "shape": {
+                  "enum": [
+                    "rect",
+                    "ellipse",
+                    "triangle"
+                  ],
+                  "default": "rect"
+                },
+                "from": {
+                  "enum": [
+                    "center",
+                    "left",
+                    "right"
+                  ],
+                  "description": "Where `across` is measured from: the middle (positive to the right) or an edge (positive inwards).",
+                  "default": "center"
+                },
+                "across": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "description": "Meters across. Default the whole width.",
+                  "default": null
+                },
+                "along": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "description": "Meters along, negative counting back from the far end. Default whole.",
+                  "default": null
+                },
+                "points": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 2,
+                    "maxItems": 2
+                  },
+                  "minItems": 3,
+                  "maxItems": 3,
+                  "description": "A triangle's `[across, along]` corners.",
+                  "default": null
+                },
+                "every_along": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "description": "`[period, length]` to repeat along: period 0.05 to 1000, length over 0 and at most the period.",
+                  "default": null
+                },
+                "every_across": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "description": "`[period, width]` to repeat across, as every_along.",
+                  "default": null
+                },
+                "slant": {
+                  "type": "number",
+                  "description": "Meters the across repeat shifts per meter along, for hatching.",
+                  "default": 0
+                },
+                "color": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "`#RRGGBB` painted on.",
+                  "default": null
+                },
+                "opacity": {
+                  "type": "number",
+                  "default": 1
+                },
+                "material": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "`#RRGGBB` or `mat:NAME` laid here. A road holds four materials.",
+                  "default": null
+                },
+                "height": {
+                  "type": "number",
+                  "description": "Meters raised, or sunk if negative, in shading only.",
+                  "default": 0
+                },
+                "roughness": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "default": null
+                },
+                "metallic": {
+                  "type": "number",
+                  "default": 0
+                },
+                "wears": {
+                  "type": "boolean",
+                  "default": true,
+                  "description": "Whether weathering wears it like paint."
+                }
+              },
+              "additionalProperties": false,
+              "description": "Something laid over a road's surface. Later layers cover earlier."
+            },
+            "maxItems": 64,
+            "description": "Anything else laid over the surface: paint, patches, kerbs, symbols, studs, cobbles.",
+            "default": []
+          },
+          "sweeps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "across": {
+                  "type": "number",
+                  "minimum": -100,
+                  "maximum": 100,
+                  "description": "Its middle, in meters right of the road's.",
+                  "default": 0
+                },
+                "width": {
+                  "type": "number",
+                  "minimum": 0.01,
+                  "maximum": 50,
+                  "default": 0.3
+                },
+                "height": {
+                  "type": "number",
+                  "maximum": 50,
+                  "description": "Top above the road surface; above `bottom`.",
+                  "default": 0.8
+                },
+                "bottom": {
+                  "type": "number",
+                  "minimum": -5,
+                  "maximum": 50,
+                  "default": 0
+                },
+                "material": {
+                  "type": "string",
+                  "default": "#9a9a94"
+                },
+                "every": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "description": "`[period, length]` to break it into pieces: period 0.2 to 1000, length over 0 and at most the period.",
+                  "default": null
+                }
+              },
+              "additionalProperties": false,
+              "description": "A box section run along a road, solid in a game."
+            },
+            "maxItems": 32,
+            "description": "Shapes run along the road: barriers, rails, sleepers, raised kerbs.",
+            "default": []
+          },
+          "bank": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 60,
+            "description": "Most the road tilts into its curves, in degrees. Level at its ends.",
+            "default": 0
+          },
+          "signal_prefab": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Prefab group to stand at each signalled approach instead of the plain signal, built facing +Z."
+          },
+          "sign_prefab": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Likewise for stop signs."
+          },
+          "asphalt": {
+            "type": "string",
+            "default": "#3b3d40"
+          },
+          "paving": {
+            "type": "string",
+            "default": "#a9a79f"
+          },
+          "curb": {
+            "type": "string",
+            "default": "#8d8b85"
+          },
+          "white": {
+            "type": "string",
+            "default": "#e6e6de"
+          },
+          "yellow": {
+            "type": "string",
+            "default": "#d9a933"
+          },
+          "bus_lane": {
+            "type": [
+              "boolean",
+              "number"
+            ],
+            "minimum": 0,
+            "maximum": 10,
+            "default": false,
+            "description": "true: the outermost lane each way is a bus lane. A number: a bus lane that wide is added each way, between the parking and bike lanes and the traffic. Painted red-brown with BUS; lanes.json marks bus lanes `bus`."
+          },
+          "tram": {
+            "type": "boolean",
+            "default": false,
+            "description": "Grooved tram rails in the innermost lane each way, with `tram_pole`s and overhead wires; lanes.json marks those lanes `tram`. Where two or more tram roads meet, the rails and wires run on across the junction, held by `tram_pole`s on its corners; at a roundabout they go round its innermost circle, with poles on the island."
+          },
+          "speed_bumps": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1000,
+            "default": 0,
+            "description": "Meters between speed humps (0.08 m high, 3.5 m long, chevrons painted) across the carriageway, kept 15 m clear of the road's ends; 0 for none, at least 10."
+          },
+          "rail": {
+            "type": "boolean",
+            "default": false,
+            "description": "A railway (the rail preset sets it): roads meeting it at a road_node cross on the level, and its lanes are tracks (lanes.json `rail`), not for road vehicles."
+          },
+          "traffic": {
+            "type": "boolean",
+            "default": true,
+            "description": "false: nothing drives here (footpath, pedestrian presets). Its lanes only give the paved width; it has no lanes in lanes.json, no signals or signs, and a pedestrian street 4 m or wider gets bollards across its ends."
+          },
+          "tram_stops": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 5000,
+            "default": 400,
+            "description": "Meters between tram stops along a road with tram (each with a shelter on the sidewalk and published in `stops`); at least one on a road over 30 m long. 0 for none."
+          },
+          "bus_stops": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 5000,
+            "default": 400,
+            "description": "Meters between bus stops along a bus_lane road that has no `bus_stop` props (each with a shelter on the sidewalk and published in `stops`); at least one on a road over 30 m long. 0 for none."
+          }
+        },
+        "additionalProperties": false,
+        "description": "A road's cross section, symmetric about its axis, from a preset with shape_map road."
+      },
+      "radius": {
+        "type": "number",
+        "minimum": 0.5,
+        "maximum": 10000,
+        "description": "Curve radius wanted at each point."
+      },
+      "spiral": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 500,
+        "description": "Length of the clothoid easing into and out of each curve.",
+        "default": 0
+      },
+      "furniture": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "prefab": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The group to repeat. Give this or `asset`.",
+              "default": null
+            },
+            "asset": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "A project-relative glTF to repeat.",
+              "default": null
+            },
+            "pivot": {
+              "type": [
+                "array",
+                "null"
+              ],
+              "items": {
+                "type": "number"
+              },
+              "minItems": 3,
+              "maxItems": 3,
+              "description": "The prefab's origin; the bottom center of its group when absent.",
+              "default": null
+            },
+            "spacing": {
+              "type": "number",
+              "minimum": 0.5,
+              "description": "Meters between copies."
+            },
+            "offset": {
+              "type": "number",
+              "description": "Meters outward from the curb.",
+              "default": 0
+            },
+            "side": {
+              "enum": [
+                "left",
+                "right",
+                "both"
+              ],
+              "default": "both"
+            },
+            "yaw": {
+              "type": "number",
+              "description": "Extra turn in radians; at 0 local +Z faces the road.",
+              "default": 0
+            }
+          },
+          "required": [
+            "spacing"
+          ],
+          "additionalProperties": false,
+          "description": "Something repeated along a road: a prefab or a model, facing the road."
+        },
+        "description": "Prefabs or models repeated along the road."
+      },
+      "merge": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "at": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "description": "World point on or beside the road joined."
+          },
+          "exit": {
+            "type": "boolean",
+            "default": false,
+            "description": "Traffic leaves the main road here, rather than joining it."
+          },
+          "lane": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1000,
+            "description": "Length of the lane alongside the main road."
+          },
+          "taper": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 500,
+            "description": "Length over which that lane narrows away."
+          },
+          "sign": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What the exit signs before this ramp read. Default: the road it leads to, by name (else its ID without the segment number)."
+          },
+          "leave_lane": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 1000,
+            "description": "For a ramp between two roads: length of the lane alongside the road it leaves. Default `lane`; 0 where another ramp's lane already runs up to it (a weave)."
+          },
+          "leaves": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "number"
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "description": "For a ramp between two roads: a point beside the road it leaves, which the ramp's `from` then names."
+          }
+        },
+        "required": [
+          "at",
+          "lane",
+          "taper"
+        ],
+        "additionalProperties": false,
+        "description": "Makes this a one-way ramp from `from` into the side of another road; `to` then names that road."
+      }
+    },
+    "required": [
+      "from",
+      "to",
+      "profile",
+      "radius"
+    ]
+  },
+  "solid": true,
+  "links": [
+    "from",
+    "to"
+  ],
+  "far": {
+    "from_m": 250,
+    "error_m": 0.6,
+    "smallest_m": 1.5
+  },
+  "example": {
+    "from": "node-a",
+    "to": "node-b",
+    "via": [
+      [
+        40,
+        0,
+        10
+      ]
+    ],
+    "profile": {
+      "parking": 2.2
+    },
+    "radius": 30,
+    "spiral": 12
+  }
+}

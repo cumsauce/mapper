@@ -1,5 +1,5 @@
 -- The stroke font signs are lettered in.
-local font = require("font")
+local font = require("@std/font")
 
 local function bounds(strokes)
 	local lo, hi = { math.huge, math.huge }, { -math.huge, -math.huge }

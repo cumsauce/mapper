@@ -90,6 +90,8 @@ pub struct Workspace {
     saved_revision: u64,
     next_proposal: u64,
     pending: BTreeMap<u64, Pending>,
+    /// What opening the map migrated (see `plugin::migrate`), until another opens.
+    pub migrated: Vec<crate::plugin::migrate::Migration>,
 }
 
 type Result<T> = std::result::Result<T, String>;
@@ -111,6 +113,7 @@ impl Workspace {
             saved_revision: 0,
             next_proposal: 1,
             pending: BTreeMap::new(),
+            migrated: Vec::new(),
         };
         if let Some(path) = path {
             session.open(path)?;
@@ -147,17 +150,77 @@ impl Workspace {
         // Its project's plugins read and check its kinds, so they come first.
         crate::plugin::registry::activate(path.parent());
         let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
-        if let Ok(mut collab) = CollabDocument::load(&bytes) {
+        // Read unchecked: data from an older plugin schema passes once migrated.
+        if let Ok(mut collab) = CollabDocument::load_unchecked(&bytes) {
+            let saved_heads = collab.heads();
+            let migrated = migrate_document(&mut collab)?;
             let project = collab.project()?;
             self.replace(project, Some(path))?;
-            self.saved_heads = collab.heads();
+            // Recording the schemas alone changes nothing to save.
+            self.saved_heads = if migrated.is_empty() {
+                collab.heads()
+            } else {
+                saved_heads
+            };
             self.collab = collab;
             self.load_proposals()?;
+            self.report_migration(migrated);
             Ok(())
         } else {
-            let project: Project = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
-            self.replace(project, Some(path))
+            let mut project: Project = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+            let recorded = project.schemas.clone();
+            let migrated = crate::plugin::migrate::run(&mut project, &recorded)?;
+            project.schemas =
+                crate::plugin::migrate::current(&crate::plugin::registry::active(), &recorded);
+            self.replace(project, Some(path))?;
+            self.report_migration(migrated);
+            Ok(())
         }
+    }
+
+    fn report_migration(&mut self, migrated: Vec<crate::plugin::migrate::Migration>) {
+        let changed: Vec<_> = migrated
+            .into_iter()
+            .filter(|m| !m.entities.is_empty())
+            .collect();
+        if !changed.is_empty() {
+            self.latest_activity = Some(Activity {
+                author: MIGRATION_AUTHOR.into(),
+                description: describe_migrations(&changed),
+                selection: changed.iter().flat_map(|m| m.entities.clone()).collect(),
+            });
+        }
+        self.migrated = changed;
+    }
+
+    /// Records the active plugins' schemas for those the map does not name
+    /// yet (a new map, a plugin turned on since it opened), as their data
+    /// is current. Entries already there are kept: a migration and its
+    /// undo maintain them.
+    fn record_new_schemas(&mut self) -> Result<()> {
+        let mut project = self.collab.project()?;
+        let active = crate::plugin::registry::active();
+        let mut changed = false;
+        for plugin in &active.plugins {
+            if !project.schemas.contains_key(plugin.id()) {
+                project
+                    .schemas
+                    .insert(plugin.id().to_owned(), plugin.manifest.schema);
+                changed = true;
+            }
+        }
+        if changed {
+            let heads = self.collab.heads();
+            let tx = self.collab.replace_project(
+                actor_id(RECORD_AUTHOR),
+                Uuid::new_v4(),
+                heads,
+                project,
+            )?;
+            self.collab.apply(tx)?;
+            self.editor = Editor::new(self.collab.project()?).map_err(|e| e.to_string())?;
+        }
+        Ok(())
     }
 
     pub fn create(&mut self, name: String) -> Result<()> {
@@ -188,6 +251,7 @@ impl Workspace {
         self.document_id += 1;
         self.generation += 1;
         self.latest_activity = None;
+        self.migrated = Vec::new();
         Ok(())
     }
 
@@ -214,6 +278,7 @@ impl Workspace {
             .or_else(|| self.path.clone())
             .ok_or("Choose a path for the map.")?;
         let path = std::path::absolute(path).map_err(|e| e.to_string())?;
+        self.record_new_schemas()?;
         let bytes = self.collab.save();
         let parent = path.parent().ok_or("invalid save path")?;
         let tmp = parent.join(format!(".mapper-{}.tmp", Uuid::new_v4()));
@@ -680,6 +745,56 @@ impl Workspace {
             )),
         }
     }
+}
+
+/// Whose undo history a migration lands in: the person at the window.
+const MIGRATION_AUTHOR: &str = "You";
+/// Who records plugin schemas that need no migration; nobody undoes it.
+const RECORD_AUTHOR: &str = "Mapper";
+
+/// Migrates an opened map's plugin data (see `plugin::migrate`) and records
+/// the active plugins' schemas. Rewritten entities and their plugins'
+/// schemas are one edit in the person's undo history; the other plugins'
+/// schemas are recorded apart, as nothing about their data changed. Returns
+/// the plugins whose hooks rewrote entities.
+fn migrate_document(collab: &mut CollabDocument) -> Result<Vec<crate::plugin::migrate::Migration>> {
+    use crate::plugin::{migrate, registry};
+    let active = registry::active();
+    let mut project = collab.project_unchecked()?;
+    let recorded = project.schemas.clone();
+    let migrated: Vec<_> = migrate::run(&mut project, &recorded)?
+        .into_iter()
+        .filter(|m| !m.entities.is_empty())
+        .collect();
+    if !migrated.is_empty() {
+        for m in &migrated {
+            project.schemas.insert(m.plugin.clone(), m.to);
+        }
+        let heads = collab.heads();
+        let tx = collab.replace_project(
+            actor_id(MIGRATION_AUTHOR),
+            Uuid::new_v4(),
+            heads,
+            project.clone(),
+        )?;
+        collab.apply(tx)?;
+    }
+    let schemas = migrate::current(&active, &project.schemas);
+    if schemas != project.schemas {
+        project.schemas = schemas;
+        let heads = collab.heads();
+        let tx = collab.replace_project(actor_id(RECORD_AUTHOR), Uuid::new_v4(), heads, project)?;
+        collab.apply(tx)?;
+    }
+    Ok(migrated)
+}
+
+fn describe_migrations(migrated: &[crate::plugin::migrate::Migration]) -> String {
+    migrated
+        .iter()
+        .map(crate::plugin::migrate::Migration::describe)
+        .collect::<Vec<_>>()
+        .join("; ")
 }
 
 fn affected_selection(commands: &[Command]) -> Vec<String> {

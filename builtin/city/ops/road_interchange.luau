@@ -3,7 +3,7 @@
 -- cloverleaf joins two highways with an outer ramp and a loop round every
 -- corner, and no intersection.
 --   {"op": "road_interchange", "id": "ic", "highway": "hw-1", "cross": "over-1"}
-local v = require("vec")
+local v = require("@std/vec")
 local net = require("ops/net")
 local presets = require("road/presets")
 

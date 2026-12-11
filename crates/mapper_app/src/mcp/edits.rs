@@ -221,6 +221,14 @@ impl Server {
                 })
             })
             .collect();
+        let mut problems = problems;
+        problems.extend(
+            mapper::plugin::registry::Active::new(mapper::plugin::registry::enabled(
+                Some(&library),
+                &settings,
+            ))
+            .problems,
+        );
         Ok(CallToolResult::structured(json!({
             "project": project.map(|(root, settings)| json!({"folder": root, "name": settings.name})),
             "plugins": plugins,

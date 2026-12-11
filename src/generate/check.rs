@@ -80,6 +80,8 @@ fn validate(
     source: &str,
     kind: &str,
     data: &Map<String, Value>,
+    // A kind's own validator takes `(data, kind)`, a generator's `(kind, data)`.
+    own: bool,
 ) -> Option<String> {
     let mut h = DefaultHasher::new();
     (generator.plugin.as_str(), source, kind).hash(&mut h);
@@ -104,7 +106,13 @@ fn validate(
         if let Some(clock) = lua.app_data_ref::<std::rc::Rc<std::cell::Cell<Instant>>>() {
             clock.set(Instant::now());
         }
-        let ran = give(lua, data).and_then(|table| function.call::<Option<String>>((kind, table)));
+        let ran = give(lua, data).and_then(|table| {
+            if own {
+                function.call::<Option<String>>((table, kind))
+            } else {
+                function.call::<Option<String>>((kind, table))
+            }
+        });
         match ran {
             Ok(problem) => problem,
             Err(error) => Some(format!("validator: {error}")),
@@ -130,8 +138,11 @@ pub fn check(kind: &str, data: &Map<String, Value>) -> Result<(), String> {
             // `check` reads objects; this borrows nothing it keeps.
             schema::check_map(&doc.schema, data)?;
         }
+        if let Some(source) = generator.kind_validators.get(kind) {
+            return validate(generator, source, kind, data, true).map_or(Ok(()), Err);
+        }
         match &generator.validator {
-            Some(source) => validate(generator, source, kind, data).map_or(Ok(()), Err),
+            Some(source) => validate(generator, source, kind, data, false).map_or(Ok(()), Err),
             None => Ok(()),
         }
     })

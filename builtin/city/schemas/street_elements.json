@@ -1,0 +1,60 @@
+{
+  "type": [
+    "array",
+    "null"
+  ],
+  "items": {
+    "type": "object",
+    "required": [
+      "kind"
+    ],
+    "properties": {
+      "kind": {
+        "enum": [
+          "grid",
+          "radial",
+          "along"
+        ],
+        "description": "`grid`: one direction (`angle`); `radial`: rings round `at` with streets running out from it; `along`: following `line`."
+      },
+      "at": {
+        "type": [
+          "array",
+          "null"
+        ],
+        "items": {
+          "type": "number"
+        },
+        "minItems": 2,
+        "maxItems": 2,
+        "description": "World `[x, z]` the element is centred on; a `grid` without it holds everywhere."
+      },
+      "angle": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "A `grid`'s direction, degrees from +X toward +Z."
+      },
+      "line": {
+        "$ref": "schemas/points_xz.json",
+        "description": "An `along` element's plan line `[[x, z], ...]`."
+      },
+      "decay": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "Meters over which its pull fades (exp(-(d/decay)^2)); none holds everywhere."
+      },
+      "weight": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "How strongly it pulls. Default 1."
+      }
+    }
+  },
+  "description": "The field's elements, blended by distance. Default one `grid` at `angle`."
+}

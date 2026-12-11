@@ -14,11 +14,12 @@ authored entities (Project)          src/lib.rs
 
 Mapper's core is agnostic about cities: it stores entities and builds
 geometry primitives, and has no road, road node, building, ground or stunt
-type. Those are plugin kinds (`EntityKind::Custom`) of the built-in `city`
-plugin (`builtin/city`, embedded in the binary): its `plugin.json` declares
-their schemas, defaults, examples and solidity, its `validate.luau` what a
-schema cannot say, its Luau generators build them and its Luau ops author
-them, through the same API a third-party plugin gets
+type. Those are plugin kinds (`EntityKind::Custom`) of the preinstalled
+plugins (`builtin/`, embedded in the binary): `city` (roads, buildings,
+grounds), `nature` (plantings, rivers), `stunt`, and `std`, the helpers they
+share. Each kind's `kinds/<kind>.json` declares its schema, defaults, example
+and solidity, `kinds/<kind>.luau` what a schema cannot say; Luau generators
+build them and Luau ops (`ops/`) author them, through the same API a third-party plugin gets
 ([generators](generators.md)). The Rust they call for heavy loops is
 generic (`src/geom/`: `geo`, `curve`, `terrain`, `grid`).
 
@@ -31,13 +32,13 @@ IDs `owner#part`, are rebuilt on demand and are never saved.
 | `src/shaping.rs`, `src/shaping/` | `ShapeOp` (`op.rs`): operations that write entities, each core op's work in `run.rs`, shared helpers in `surface.rs`; plugin ops run as `Custom` |
 | `src/script.rs` | Sandboxed Luau over the same operations |
 | `src/api/` | What Luau and plugin authors get, declared once: renders `docs/reference/`, `types/*.d.luau` and the `describe_op` topics |
-| `src/plugin.rs`, `src/plugin/` | Plugin format (generators with `kind_docs` and `validate`, ops, tools), installing, project settings, the JSON Schema subset (`schema.rs`); `registry.rs` is every plugin as one type, preinstalled (embedded) or installed, and the plugins in use, which every op, hook, report and generator lookup reads; `src/testing.rs` runs a plugin's `tests/`; `ui.rs` is the map-free UI schema (tools, `contributes`), meant to move to slopkit |
+| `src/plugin.rs`, `src/plugin/` | Plugin format (generators with `kind_docs` and `validate`, ops, tools, `depends`, `schema` and `hooks.migrate`), `layout.rs` assembling a manifest from `kinds/`, `ops/` and `$ref`s, `assets.rs` reading `.glb` models for `assets.mesh`, `migrate.rs` bringing old maps up to a plugin's schema, installing, project settings, the JSON Schema subset (`schema.rs`); `registry.rs` is every plugin as one type, preinstalled (embedded) or installed, and the plugins in use, which every op, hook, report and generator lookup reads; `src/testing.rs` runs a plugin's `tests/`; `ui.rs` is the map-free UI schema (tools, `contributes`), meant to move to slopkit |
 | `src/generate/` | The generator runtime: `lower` (`lower.rs`), the Luau API (`api.rs`), the `draw` mesh builder, the cache, and kind checks and defaults (`check.rs`) |
 | `src/instance.rs` | Prefab instances: placing copies of a group, pivots, `owner` |
 | `src/procedural.rs` | Procedural surface materials (`surface:{json}`, formerly `road:`, a recipe over tiling materials) |
 | `src/heightfield/` | A terrain's heights at more than one resolution: the base grid and sparse finer tiles. `mod.rs` reads heights (bilinear as drawn, bicubic for refining), `store.rs` keeps tiles compressed, `draw.rs` builds the mesh (no cracks where levels meet), plan pieces along its triangles and the export grid, `edit.rs` refines, edits, writes grids and folds tiles back |
 | `src/geom/` | Generic natives every script and generator gets: `geo` (rings, paths, faces, straight skeletons, ring booleans and offsets), `curve` (alignments), `terrain` (level, carve, route), `grid` (flood), and for generators `stone` (chipped stone courses); `simplify` (welding, quadric edge collapse) for export |
-| `builtin/city/` | The preinstalled `city` plugin: kind schemas (`plugin.json`), `validate.luau`, Luau generators for roads, buildings, interiors, grounds and stunts, the ops that author them (`ops/`), and its Luau tests (`tests/`, not shipped) |
+| `builtin/` | The preinstalled plugins, each in the per-kind layout: `std` (shared Luau helpers and generic `.glb` art), `city` (roads, buildings, interiors, grounds), `nature` (plantings, rivers), `stunt`; each with its Luau tests (`tests/`, not shipped) |
 | `crates/mapper_app/` | The `mapper` binary: arguments (`main.rs`), attaching to a running window (`attach.rs`), and the MCP server in `mcp.rs`, `mcp/`: tools by job (`senses.rs` reads, `edits.rs` changes, the rest in `mcp.rs`), their `params.rs`, `describe.rs` (`describe_op` text), `patch.rs` (snapshots and patches) |
 | `src/diagnostics/` | Headless senses: views, audit, probes |
 | `src/export.rs`, `src/export/` | BSN and the package (`export.rs`); `glb` (drawn geometry), `levels` (cells, near and far levels), `instancing` (prefab copies as one shared mesh), `collision`, `heights`; `budget_tests` measure `examples/hilly-city` (ignored, run by hand) |
