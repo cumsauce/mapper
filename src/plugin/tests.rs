@@ -221,27 +221,33 @@ fn every_example_tool_runs_with_its_defaults() {
         enable(&library.0, &folder.0, &manifest.id, true).unwrap();
         for tool in &manifest.tools {
             let made = call(&library.0, &folder.0, &manifest.id, &tool.id, &Value::Null).unwrap();
-            let mut map = crate::Project::new("t");
-            let mut touched = BTreeSet::new();
-            let mut run = |map: &mut crate::Project| {
-                crate::script::run(
-                    map,
-                    &made.source,
-                    &made.args,
-                    1,
-                    &made.modules,
-                    None,
-                    &mut touched,
-                )
-                .unwrap_or_else(|e| panic!("{}/{}: {e}", manifest.id, tool.id));
-            };
-            run(&mut map);
-            assert!(!map.entities.is_empty());
-            assert!(crate::generate::lower(&map).1.is_empty());
-            // A second run replaces rather than adds.
-            let count = map.entities.len();
-            run(&mut map);
-            assert_eq!(map.entities.len(), count);
+            // The project's plugins are in use, as when the tool runs for real.
+            registry::with_active(
+                registry::for_project(Some(&library.0), Some(&folder.0)),
+                || {
+                    let mut map = crate::Project::new("t");
+                    let mut touched = BTreeSet::new();
+                    let mut run = |map: &mut crate::Project| {
+                        crate::script::run(
+                            map,
+                            &made.source,
+                            &made.args,
+                            1,
+                            &made.modules,
+                            None,
+                            &mut touched,
+                        )
+                        .unwrap_or_else(|e| panic!("{}/{}: {e}", manifest.id, tool.id));
+                    };
+                    run(&mut map);
+                    assert!(!map.entities.is_empty());
+                    assert!(crate::generate::lower(&map).1.is_empty());
+                    // A second run replaces rather than adds.
+                    let count = map.entities.len();
+                    run(&mut map);
+                    assert_eq!(map.entities.len(), count);
+                },
+            );
         }
     }
 }
