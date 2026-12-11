@@ -316,7 +316,7 @@ combine.
 Detail the city draws for itself comes from generic models made in Modeler:
 flat colours, a few hundred triangles each, in `art/city/*.glb`.
 `scripts/art-to-luau.py art/city builtin/city/lib/art` turns them into Luau
-data (`lib/art/<name>.luau`). It nudges faces that would z-fight 3 mm apart.
+data (`lib/art/<name>.luau`). It nudges faces that would z-fight 4 mm apart.
 `lib/art` draws each model once a run as the piece `art/<name>` and places
 copies. They are stand-ins: replace them through a slot or a `props` entry
 in your game, not by editing the art.
@@ -334,9 +334,47 @@ in your game, not by editing the art.
 
   Districts set fittings: midtown and waterfront get balconies and window
   units, houses get window units and lamps.
-- Ground items `shed`, `mailbox`, `picnic_table` and `dumpster`. House lots
-  get a mailbox at the driveway, now and then a shed and a table in the back
-  garden; midtown and downtown lots a dumpster behind the building.
+  - `garage_door` turns the main door into a garage door.
+  - `fire_escape` climbs the wall across from the front, with a landing at
+    every upper floor. Midtown sets it often.
+- Ground items `shed`, `mailbox`, `picnic_table`, `dumpster`, `bin_store`
+  (its back on `at`), `bike_rack` and `clothesline`.
+- Every intersection with a sidewalk gets one `street_sign`, a road prop
+  slot like the others.
+- A `chimney` stands by the ridge of a four-cornered gable or hip roof.
+
+Some detail is plain geometry, drawn to fit: `facade.porch` (`{width,
+depth, roof, posts, deck}`) is a deck, posts and a shed roof at the main
+door. `facade.front` names the wall that gets the main door; `city_fill`
+sets it to the lot's street edge.
+
+### Towers, houses and the inside of a block
+
+`city_fill` composes each district from these plain facade fields:
+- **Downtown towers** have a base, a shaft and a top, after the Chicago
+  school:
+  - a base of one to three storeys in stone with larger openings;
+  - an even shaft, either masonry with piers, or a glass curtain wall of
+    near full-height glass;
+  - an attic of smaller windows.
+
+  Some masonry towers step back in stages as they rise. A tower of 14
+  floors or more ends in a setback mechanical floor of louvres. Setbacks
+  are sized to the footprint.
+- **Houses** take an American type that fits the lot (`lib/lot/house`):
+  - ranch: long and low, with an attached garage;
+  - cape: steep side gable, with a chimney;
+  - colonial: two storeys, a canopy porch, sometimes a garage;
+  - foursquare: hip roof and a full-width porch;
+  - bungalow: front gable and a full-width porch.
+
+  A garage is its own building sharing the house's wall, and the driveway
+  leads to its door.
+- **Midtown and downtown blocks** are perimeter blocks (`lib/lot/backs`).
+  Behind each building is a fenced back yard (midtown) or a service yard
+  with bins and parking (downtown), reaching about half way to the
+  building across. The middle becomes a shared garden, a paved court or a
+  parking court.
 
 ### Walkable interiors
 

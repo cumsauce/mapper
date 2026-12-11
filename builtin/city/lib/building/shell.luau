@@ -10,7 +10,9 @@ local facade_lib = require("building/facade")
 local garage = require("building/garage")
 local data = require("building/data")
 local service_lib = require("building/service")
-local plinth = require("building/plinth")
+local near = require("building/near")
+local far = require("building/far")
+local house = require("building/house")
 
 local TRIM = 0.25
 local OUT = 0.12
@@ -18,9 +20,6 @@ local OUT = 0.12
 local THRESHOLD = 0.03
 -- How thick a parapet is.
 local PARAPET = 0.2
--- How near another building's outline a wall is to stand against it: two
--- cornices' overhangs and a little, so trims in a narrow gap never meet.
-local TOUCH = 0.3
 -- Meters between the points a wall is checked against neighbours at.
 local STEP = 0.25
 -- A window with a light on.
@@ -30,112 +29,8 @@ local CLEAR = "#9fc3d860"
 
 local M = {}
 
--- Every visible building's footprint in the world with its bounds, for
--- finding where buildings touch.
-function M.footprints(buildings)
-	local out = {}
-	for _, e in ipairs(buildings) do
-		if e.hidden or type(e.kind.footprint) ~= "table" then
-			continue
-		end
-		local ring = {}
-		local lo, hi = { math.huge, math.huge }, { -math.huge, -math.huge }
-		for i, p in ipairs(e.kind.footprint) do
-			local q = geo.transform({ p[1], 0, p[2] }, e.transform)
-			ring[i] = { q[1], q[3] }
-			lo = { math.min(lo[1], q[1]), math.min(lo[2], q[3]) }
-			hi = { math.max(hi[1], q[1]), math.max(hi[2], q[3]) }
-		end
-		out[#out + 1] = { id = e.id, ring = ring, lo = lo, hi = hi }
-	end
-	return out
-end
-
--- The footprints of the buildings round `e` (its own among them).
-function M.neighbours(ctx, e)
-	local mine = M.footprints({ e })[1]
-	if not mine then
-		return {}
-	end
-	local pad = 1
-	return M.footprints(
-		ctx.near("building", { mine.lo[1] - pad, mine.lo[2] - pad, mine.hi[1] + pad, mine.hi[2] + pad })
-	)
-end
-
--- `ring` less where it overlaps the footprint of a neighbour in `others`
--- with an earlier ID, so of two lots that overlap a little (a lot splitter's
--- rounding) exactly one gives way and no floor, roof or wall is drawn twice.
--- A ring that would lose more than a tenth, or split, is kept as it is.
-function M.yield(ring, id, others)
-	local lo, hi = { math.huge, math.huge }, { -math.huge, -math.huge }
-	for _, p in ring do
-		lo = { math.min(lo[1], p[1]), math.min(lo[2], p[2]) }
-		hi = { math.max(hi[1], p[1]), math.max(hi[2], p[2]) }
-	end
-	local cut = {}
-	for _, o in others or {} do
-		if o.id < id and o.lo[1] < hi[1] and o.hi[1] > lo[1] and o.lo[2] < hi[2] and o.hi[2] > lo[2] then
-			cut[#cut + 1] = o.ring
-		end
-	end
-	if #cut == 0 then
-		return ring
-	end
-	local left = geo.boolean({ ring }, cut, "difference")
-	local whole = geo.area(ring)
-	if #left ~= 1 then
-		return ring
-	end
-	local kept = left[1]
-	if geo.area(kept) < 0 then
-		local flipped = {}
-		for i = #kept, 1, -1 do
-			flipped[#flipped + 1] = kept[i]
-		end
-		kept = flipped
-	end
-	local area = geo.area(kept)
-	if area < whole * 0.9 or whole - area < 1e-4 then
-		return ring
-	end
-	return kept
-end
-
--- Whether `p` lies on the outline of a footprint in `others` but `id`'s:
--- a corner where a neighbour's wall carries on.
-local function touches(others, id, p)
-	for _, o in ipairs(others or {}) do
-		if o.id == id
-			or p[1] < o.lo[1] - TOUCH
-			or p[1] > o.hi[1] + TOUCH
-			or p[2] < o.lo[2] - TOUCH
-			or p[2] > o.hi[2] + TOUCH
-		then
-			continue
-		end
-		local r = o.ring
-		for i = 1, #r do
-			local a, b = r[i], r[i % #r + 1]
-			local ab = v.sub(b, a)
-			local t = math.clamp(v.dot(v.sub(p, a), ab) / math.max(v.dot(ab, ab), 1e-12), 0, 1)
-			if v.length(v.sub(p, v.add(a, v.scale(ab, t)))) < TOUCH then
-				return true
-			end
-		end
-	end
-	return false
-end
-
--- Whether plan point `p` lies inside a footprint in `others` but `id`'s.
-local function within(others, id, p)
-	for _, o in ipairs(others or {}) do
-		if o.id ~= id and p[1] >= o.lo[1] and p[1] <= o.hi[1] and p[2] >= o.lo[2] and p[2] <= o.hi[2] and geo.inside(p, o.ring) then
-			return true
-		end
-	end
-	return false
-end
+local touches, within = near.touches, near.within
+M.footprints, M.neighbours, M.yield = near.footprints, near.neighbours, near.yield
 
 -- A request for a copy of a group, facing `outward`.
 local art = require("art")
@@ -152,33 +47,6 @@ local function copy(e, prefab, id, place, outward)
 		hidden = e.hidden or false,
 		group = e.group,
 	}
-end
-
--- The kind's `grade` (the ground's height over the floor at each footprint
--- corner) as the ground's world height at a plan point, weighted by
--- inverse squared distance to the corners; nil without one.
-function M.ground_line(e, base)
-	local grade, footprint = e.kind.grade, e.kind.footprint
-	if type(grade) ~= "table" or #grade ~= #footprint then
-		return nil
-	end
-	local corners = {}
-	for i, p in ipairs(footprint) do
-		local q = geo.transform({ p[1], 0, p[2] }, e.transform)
-		corners[i] = { q[1], q[3], base + (tonumber(grade[i]) or 0) }
-	end
-	return function(p)
-		local sum, weight = 0, 0
-		for _, c in ipairs(corners) do
-			local d2 = (c[1] - p[1]) ^ 2 + (c[2] - p[2]) ^ 2
-			if d2 < 1e-6 then
-				return c[3]
-			end
-			sum += c[3] / d2
-			weight += 1 / d2
-		end
-		return sum / weight
-	end
 end
 
 -- `col` collects the game data (building/data).
@@ -210,7 +78,7 @@ function M.build(ctx, e, col, others)
 	local base = e.transform.translation[2]
 	-- Where a slope rises against a wall (`grade`), openings under the
 	-- ground are left out: the wall is blind there.
-	local ground_at = M.ground_line(e, base)
+	local ground_at = near.ground_line(e, base)
 	local function under(p, y)
 		return ground_at ~= nil and ground_at(p) > y - 0.05
 	end
@@ -239,6 +107,12 @@ function M.build(ctx, e, col, others)
 			end
 		end
 	end
+	-- A facade may name its front wall itself, when that wall is free.
+	if facade.front ~= nil and facade.front < #ring and not shared[facade.front] then
+		front = facade.front
+	end
+	-- The wall a fire escape climbs: the one across from the front.
+	local escape = (front + #ring // 2) % #ring
 	local frame = nil
 	if inside then
 		frame = plan_lib.frame(ring, front, tiers, facade.floors)
@@ -407,8 +281,17 @@ function M.build(ctx, e, col, others)
 						party = true
 						door = false
 					end
+					-- A garage's main door is a wide up-and-over door from the art.
+					if main and facade.fittings.garage_door then
+						art.place(ctx, built, "garage_door", e.id .. "#gd", v.at(point(middle, 0), low), outward, e.group)
+						w, door = 0, false
+					end
 					if door then
 						local found = {
+							along = along,
+							left = middle,
+							right = width - middle,
+							ceiling = level(1) - low,
 							at = v.at(point(middle, 0), low),
 							inside = v.at(point(middle, C.SHELL + C.BODY + 0.15), low),
 							outside = v.at(point(middle, -1.5), low),
@@ -496,7 +379,13 @@ function M.build(ctx, e, col, others)
 						-- out across them.
 						local clear = not within(others, e.id, point(middle, -1.5))
 						local inside_ends = middle - 1.4 >= 1.3 and middle + 1.4 <= width - 1.3
-						if clear and inside_ends and floor > 0 and not door and fit.balcony and column < fit.balcony and bay >= 2.9 and not facade.slots.balcony then
+						-- A fire escape up the back, a landing at every upper floor.
+						local escaping = fit.fire_escape and t == 0 and edge == escape and n == bays // 2
+						if escaping and clear and floor > 0 and middle - 1.6 >= 0.3 and middle + 1.6 <= width - 0.3 then
+							art.place(ctx, built, "fire_escape", e.id .. "#fe" .. tag, v.at(point(middle, 0), low), outward, e.group)
+						elseif escaping then
+							-- Nothing else in its column.
+						elseif clear and inside_ends and floor > 0 and not door and fit.balcony and column < fit.balcony and bay >= 2.9 and not facade.slots.balcony then
 							-- Its slab's top a hand over the floor's line, off any band.
 							art.place(ctx, built, "balcony", e.id .. "#fb" .. tag, v.at(point(middle, 0), low - 0.165), outward, e.group)
 						elseif clear and middle >= 0.95 and middle <= width - 0.95 and floor > 0 and not door and fit.window_ac and (spot % 997) / 997 < fit.window_ac then
@@ -621,6 +510,9 @@ function M.build(ctx, e, col, others)
 			d:floor(facade.roof, tring, top)
 		end
 	end
+	if facade.porch and entrance then
+		house.porch(d, facade, entrance)
+	end
 	local crown = tiers[#tiers].ring
 	local roof = level(facade.floors)
 	local cap = nil
@@ -641,6 +533,7 @@ function M.build(ctx, e, col, others)
 		d:floor(facade.roof, cap, roof + facade.roof_height)
 	elseif (facade.roof_shape == "gable" or facade.roof_shape == "hip") and #crown == 4 then
 		roof_lib.pitched(d, crown, roof, facade)
+		house.chimney(ctx, built, e, crown, roof, facade)
 	elseif (facade.roof_shape == "gable" or facade.roof_shape == "hip") and roof_lib.skeletal(d, crown, roof, facade) then
 		-- Drawn over any footprint from its skeleton.
 	else
@@ -701,111 +594,10 @@ function M.build(ctx, e, col, others)
 		C.RAIL,
 		C.WOOD,
 	}
-	M.plinth(d, e, facade, ring, base, others)
+	far.plinth(d, e, facade, ring, base, others)
 	d:weather(e.id, facade.weather, 0, CLEAN)
 	d:emit(e.id, e.name, e.group, "near")
-	M.far(e, facade, tiers, level, roof, CLEAN, others)
-end
-
--- The kind's `plinth` (lib/building/plinth), blind where a neighbour
--- stands against the wall.
-function M.plinth(d, e, facade, ring, base, others)
-	plinth.draw(d, e, facade.ground, ring, base, function(p)
-		return touches(others, e.id, p)
-	end)
-end
-
--- The far level export draws from the kind's `far.from_m` instead of the
--- rest: each tier's walls in their floors' colors, a strip of glass along
--- each floor, and the roof; nothing inside.
-function M.far(e, facade, tiers, level, roof, clean, others)
-	local d = draw.new()
-	local crown = tiers[#tiers].ring
-	local ground_at = M.ground_line(e, level(0))
-	for t, tier in ipairs(tiers) do
-		local ring = tier.ring
-		local top_tier = t == #tiers
-		local cap = level(tier.to)
-		if facade.parapet > 0 and not (top_tier and facade.roof_shape ~= "flat") then
-			cap += facade.parapet
-		end
-		for i = 1, #ring do
-			local a, b = ring[i], ring[i % #ring + 1]
-			if geo.length(a, b) >= 0.05 then
-				local outward = v.scale(v.right(v.unit(v.sub(b, a))), -1)
-				for floor = tier.from, tier.to - 1 do
-					local wall = floor == 0 and facade.ground or facade.wall
-					for k = #facade.bands, 1, -1 do
-						local band = facade.bands[k]
-						if floor >= (band.from or 0) and (band.to == nil or floor <= band.to) and band.wall then
-							wall = band.wall
-							break
-						end
-					end
-					local low, high = level(floor), level(floor + 1)
-					if floor == tier.to - 1 then
-						high = cap
-					end
-					d:wall(wall, a, b, low, high, outward)
-					-- A pane just proud of the wall in each bay, lit where the
-					-- near level lights it.
-					local width = geo.length(a, b)
-					local along = v.unit(v.sub(b, a))
-					local function proud(s)
-						return v.add(v.add(a, v.scale(along, s)), v.scale(outward, 0.03))
-					end
-					local bays = math.max(1, math.floor(width / facade.bay))
-					local bay = width / bays
-					local shop = floor == 0 and facade.shopfront
-					local wide = math.min(shop and bay - 0.5 or facade.window_width, bay - 0.2)
-					local sill = shop and 0.4 or facade.sill
-					local tall = shop and level(1) - low - 1.2 or facade.window_height
-					tall = math.min(tall, level(floor + 1) - low - sill - 0.2)
-					if wide > 0.2 and tall > 0.2 then
-						for n = 0, bays - 1 do
-							local tag = string.format("%d-%d-%d-%d", t - 1, i - 1, floor, n)
-							local lit = (geo.seed(e.id .. "/" .. tag) % 1000) / 1000 < facade.lit
-							local middle = (n + 0.5) * bay
-							local pane = lit and LIT or facade.glass
-							-- None where a neighbour stands against the wall.
-							local here = v.add(a, v.scale(along, middle))
-							local blind = touches(others, e.id, here)
-								or (ground_at ~= nil and ground_at(here) > low + sill - 0.05)
-							if not blind then
-								d:wall(pane, proud(middle - wide / 2), proud(middle + wide / 2), low + sill, low + sill + tall, outward)
-							end
-						end
-					end
-				end
-			end
-		end
-		if not top_tier then
-			d:floor(facade.roof, ring, level(tier.to))
-		end
-	end
-	if facade.roof_shape == "mansard" then
-		local cap = outline.inset(crown, math.max(facade.roof_height * 0.6, 0.3))
-		local high = roof + facade.roof_height
-		for i = 1, #crown do
-			local j = i % #crown + 1
-			local out = v.scale(v.right(v.unit(v.sub(crown[j], crown[i]))), -1)
-			d:quad(
-				facade.roof,
-				{ v.at(crown[i], roof), v.at(crown[j], roof), v.at(cap[j], high), v.at(cap[i], high) },
-				{ out[1], 0.5, out[2] }
-			)
-		end
-		d:floor(facade.roof, cap, high)
-	elseif (facade.roof_shape == "gable" or facade.roof_shape == "hip") and #crown == 4 then
-		roof_lib.pitched(d, crown, roof, facade)
-	elseif (facade.roof_shape == "gable" or facade.roof_shape == "hip") and roof_lib.skeletal(d, crown, roof, facade) then
-		-- Drawn over any footprint from its skeleton.
-	else
-		d:floor(facade.roof, crown, roof)
-	end
-	M.plinth(d, e, facade, tiers[1].ring, level(0), others)
-	d:weather(e.id, facade.weather, 0, clean)
-	d:emit(e.id, e.name, e.group, "far")
+	far.far(e, facade, tiers, level, roof, CLEAN, others)
 end
 
 return M

@@ -29,6 +29,8 @@ function M.corners(net, node, placer)
 	local function at_leg(leg, s, out)
 		return add(add(node.p, scale(leg.d, s)), scale(right(leg.d), out))
 	end
+	-- One street name sign, on the corner past the first sidewalk's crossing.
+	local signed = false
 	for i0, leg in node.legs do
 		local i = i0 - 1
 		local road = net.roads[leg.road]
@@ -49,6 +51,11 @@ function M.corners(net, node, placer)
 		if node.control == "roundabout" and arriving > 0 and props.spacing(profile, "yield_sign") then
 			local p = at(at_leg(leg, setback + 0.3, kerb * (leg.half + 0.5)), y)
 			placer:stand(owner, profile, "yield_sign", `{owner.id}#yield{i}`, p, leg.d)
+		end
+		if not signed and props.spacing(profile, "street_sign") then
+			signed = true
+			local p = at(at_leg(leg, setback + 2.4, leg.half + 0.55), y)
+			placer:stand(owner, profile, "street_sign", `{owner.id}#name`, p, leg.d)
 		end
 		-- Bollards either side of the crossing, clear of its dropped curb.
 		local every = props.spacing(profile, "bollard")

@@ -7,7 +7,7 @@
 -- `plant` (tree only) names a style of the plant catalogue (lib/plants/species).
 --
 --   local props = require("props")
---   props.KINDS                    -- the 22 prop kind names
+--   props.KINDS                    -- the 23 prop kind names
 --   props.spacing(profile, kind)   -- meters between a kind along a road, or nil
 --                                  --   (barrier: length of one piece)
 --
@@ -35,6 +35,7 @@
 local vec = require("vec")
 local font = require("font")
 local species = require("plants/species")
+local art = require("art")
 
 local add, sub, scale, unit, right = vec.add, vec.sub, vec.scale, vec.unit, vec.right
 
@@ -52,7 +53,7 @@ M.KINDS = {
 	"exit_sign", "crash_cushion", "bollard", "ped_signal", "yield_sign", "utility_pole",
 	"parked_car", "cone", "roadwork", "lamp", "tree", "bench", "bin", "hydrant",
 	"speed_sign", "bus_stop", "barrier", "pier_column", "pier_cap",
-	"tram_pole", "crossbuck", "rail_barrier",
+	"tram_pole", "crossbuck", "rail_barrier", "street_sign",
 }
 
 function M.spacing(profile, kind)
@@ -82,6 +83,8 @@ function M.spacing(profile, kind)
 	elseif kind == "exit_sign" or kind == "crash_cushion" or kind == "ped_signal" or kind == "yield_sign" then
 		return 1
 	elseif kind == "crossbuck" or kind == "rail_barrier" then
+		return 1
+	elseif kind == "street_sign" and dressing and walk >= 1.5 then
 		return 1
 	elseif kind == "tram_pole" then
 		return 30
@@ -292,6 +295,12 @@ function Placer:stand(owner, profile, kind, id, base, facing, text, rise)
 			},
 			group = owner.group,
 		})
+		return
+	end
+	-- A street name sign is the generic art's.
+	if kind == "street_sign" then
+		self.built = self.built or {}
+		art.place(self.ctx, self.built, "street_name_sign", id, base, facing, owner.group)
 		return
 	end
 	local name, shade = `city/{kind}`, nil

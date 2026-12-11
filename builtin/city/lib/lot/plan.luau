@@ -4,7 +4,8 @@
 --   local plan = require("lot/plan")
 --   plan.range(low, high), plan.count(low, high), plan.pick(list)   seeded randomness
 --   plan.PLAN[district]           lot width range, depth, setback and gap
---   plan.facade(district, lit)    a seeded facade
+--   plan.facade(district, lit, footprint?)  a seeded facade; plan.tower(f, footprint) composes a downtown one
+--                                 (pass the footprint so setbacks fit it)
 --   plan.lots(ring, district, blocked, height)
 --                                 lots round a ring's edge: {corners, along, into, width, depth};
 --                                 none overlaps a quad in `blocked`
@@ -48,18 +49,99 @@ M.PLAN = {
 	garage = { { 34, 52 }, 32, 0, 0 },
 }
 
-function M.facade(district, lit)
+-- A downtown tower composed as base, shaft and top, as tall buildings have
+-- been since the Chicago school: a base of a few storeys in stone with
+-- larger openings, a long even shaft, and a top that differs, crowned by a
+-- setback mechanical floor on taller towers. Three treatments:
+-- - masonry: punched windows between piers, a stone base, an attic top;
+-- - glass: a curtain wall of near full-height glass over a stone podium;
+-- - setback: masonry stepping back in stages as it rises (the 1916 zoning
+--   "wedding cake"), each terrace a roof of its own.
+-- Only plain facade fields: bands, setbacks and pilasters.
+function M.tower(f, footprint)
+	local style = pick({ "masonry", "masonry", "glass", "glass", "setback" })
+	local floors = count(6, 22)
+	if math.random() < 0.25 then
+		floors = count(22, 34)
+	end
+	f.floors = floors
+	f.ground_height = range(4.5, 6)
+	f.recess = 0
+	f.clutter = true
+	f.fittings = { lamp = true }
+	local stone = pick({ "#8a8378", "#6f6a63", "#b3a993", "#9a9187", "#57585a" })
+	local base = if floors < 10 then 1 else count(2, 3)
+	f.bands = {
+		-- The base: stone, taller and wider openings.
+		{ from = 1, to = base - 1, wall = stone, window_height = 2.4, sill = 0.5 },
+	}
+	if base <= 1 then
+		f.bands = {}
+	end
+	if style == "glass" then
+		f.floor_height = range(3.5, 3.9)
+		f.bay = range(1.5, 2)
+		-- Mullions only: glass nearly from slab to slab.
+		f.window_width = f.bay - 0.12
+		f.window_height = f.floor_height - 0.45
+		f.sill = 0.2
+		f.wall = pick({ "#4a5560", "#6e7681", "#8f9aa3", "#3d4a52" })
+		f.glass = pick({ "#2f4f63", "#35495c", "#3a5a5a", "#2a3d52", "#4c6275" })
+		f.trim = f.wall
+		f.parapet = 1.2
+		f.weather = 0.15
+	else
+		f.floor_height = range(3.3, 3.7)
+		f.bay = range(2.4, 3.2)
+		f.window_width = f.bay - range(0.9, 1.3)
+		f.window_height = range(1.8, 2.1)
+		f.wall = pick({ "#b8b2a6", "#a58b74", "#cfc9bd", "#9c5a44", "#c2b59b" })
+		f.pilasters = if math.random() < 0.7 then range(0.3, 0.5) else 0
+		f.parapet = range(0.9, 1.4)
+		-- The top: an attic of smaller windows under the cornice.
+		local attic = if floors >= 12 then 2 else 1
+		table.insert(f.bands, { from = floors - attic, wall = f.trim, window_height = 1.3, sill = 0.9 })
+	end
+	-- Setbacks share what the footprint's short side leaves over 9 m.
+	local short = math.huge
+	if footprint then
+		for i, p in footprint do
+			local q = footprint[i % #footprint + 1]
+			short = math.min(short, v.length(v.sub(q, p)))
+		end
+	end
+	local budget = math.max((short - 9) / 2, 0)
+	local setbacks = {}
+	local function step(floor, inset)
+		inset = math.min(inset, budget)
+		if inset >= 1 then
+			budget -= inset
+			setbacks[#setbacks + 1] = { floor = floor, inset = inset }
+			return true
+		end
+		return false
+	end
+	if style == "setback" and floors >= 12 then
+		step(math.floor(floors * range(0.45, 0.6)), range(2.5, 4))
+		if floors >= 20 then
+			step(math.floor(floors * range(0.75, 0.85)), range(2, 3.5))
+		end
+	end
+	-- A mechanical floor stands back on top of a tall tower: louvres, not windows.
+	if floors >= 14 and step(floors - 1, range(3, 5)) then
+		table.insert(f.bands, { from = floors - 1, wall = stone, window_width = 1.6, window_height = 0.9, sill = 1.6 })
+	end
+	f.setbacks = if #setbacks > 0 then setbacks else nil
+	if #f.bands == 0 then
+		f.bands = nil
+	end
+	return f
+end
+
+function M.facade(district, lit, footprint)
 	local f = { lit = lit }
 	if district == "downtown" then
-		f.floors = count(6, 22)
-		f.bay = range(2.4, 3.4)
-		f.window_width = f.bay - range(0.5, 1.4)
-		f.window_height = 2
-		-- Flat glass keeps a tower's triangles down.
-		f.recess = 0
-		f.wall = pick({ "#8f9aa3", "#b8b2a6", "#6e7681", "#a58b74", "#cfc9bd" })
-		f.clutter = true
-		f.fittings = { lamp = true }
+		M.tower(f, footprint)
 	elseif district == "midtown" then
 		f.floors = count(3, 6)
 		f.wall = pick({ "#9c5a44", "#b8a28c", "#c9b79a", "#7f8a80", "#a96f52" })
@@ -72,6 +154,7 @@ function M.facade(district, lit)
 			window_ac = range(0, 0.12),
 			sign = math.random() < 0.6,
 			lamp = true,
+			fire_escape = math.random() < 0.6,
 		}
 	elseif district == "houses" then
 		f.floors = count(1, 2)

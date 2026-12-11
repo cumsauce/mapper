@@ -6,6 +6,29 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
 
 ## Current checkpoint
 
+- Towers, house types and block interiors (Dec 11, 2026).
+  - Downtown towers are composed as base, shaft and top: masonry with
+    piers, glass curtain walls, or stepped setbacks, with a mechanical floor
+    on tall towers (`plan.tower`).
+  - Houses pick ranch, cape, colonial, foursquare or bungalow
+    (`lib/lot/house`), with porches (plain geometry), attached garages with
+    garage doors, and chimneys.
+  - Midtown and downtown block interiors get yards, gardens, courts and
+    parking (`lib/lot/backs`).
+  - Fire escapes go on back walls.
+  - Street name signs stand at intersections, as a road prop slot.
+  - Seven more Modeler stand-ins: fire_escape, chimney, garage_door,
+    bin_store, bike_rack, clothesline and street_name_sign.
+
+  Supporting changes:
+  - `facade.front` picks the door wall; `city_fill` sets it to the street
+    edge.
+  - `shell.luau` was split into `building/near` and `building/far`.
+  - The art converter drops hidden base faces and keeps coplanar faces
+    4 mm apart.
+
+  `tests/art.luau` covers all of it, and all 198 plugin tests pass.
+
 - Generic art dresses the city (Dec 11, 2026). Fourteen stand-in models were
   made in Modeler: rooftop, facade and lot pieces, flat colours, under 600
   triangles each, in `art/city/`. `scripts/art-to-luau.py` turns them into

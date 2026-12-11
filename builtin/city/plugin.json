@@ -762,7 +762,7 @@
                       "object",
                       "null"
                     ],
-                    "description": "Built-in fittings from the generic art (made in Modeler, lib/art): `balcony` and `window_ac` are the share of upper window bays given one (balconies by whole columns, on bays at least 2.9 m wide, unless `slots.balcony` is set), `sign` hangs one blank blade sign by the first shop bay, `lamp` a light by the main door. A flat roof with `clutter` gets a stair hut, a water tank (4 to 14 floors), condensers, vents and a dish instead, unless `slots.roof` is set.",
+                    "description": "Built-in fittings from the generic art (made in Modeler, lib/art): `balcony` and `window_ac` are the share of upper window bays given one (balconies by whole columns, on bays at least 2.9 m wide, unless `slots.balcony` is set), `sign` hangs one blank blade sign by the first shop bay, `lamp` a light by the main door. A flat roof with `clutter` gets a stair hut, a water tank (4 to 14 floors), condensers, vents and a dish instead, unless `slots.roof` is set. `garage_door` makes the main door a garage door; `fire_escape` climbs the back wall.",
                     "properties": {
                       "balcony": {
                         "type": [
@@ -791,9 +791,82 @@
                           "boolean",
                           "null"
                         ]
+                      },
+                      "garage_door": {
+                        "type": [
+                          "boolean",
+                          "null"
+                        ],
+                        "description": "The main door is a wide up-and-over garage door (generic art) instead: a garage."
+                      },
+                      "fire_escape": {
+                        "type": [
+                          "boolean",
+                          "null"
+                        ],
+                        "description": "A steel fire escape (generic art) climbs the middle of the wall across from the front, a landing at every upper floor."
                       }
                     },
                     "additionalProperties": false
+                  },
+                  "front": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "description": "The wall (0-based edge: footprint corner i to i + 1) that gets the main door, when no neighbour stands against it. Default: the longest free wall.",
+                    "default": null
+                  },
+                  "porch": {
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "description": "A porch on posts at the main door: a deck, posts and a shed roof under the first floor's windows; drawn plain, centred on the door and kept on its wall.",
+                    "properties": {
+                      "width": {
+                        "type": "number",
+                        "minimum": 1,
+                        "maximum": 40
+                      },
+                      "depth": {
+                        "type": "number",
+                        "minimum": 0.8,
+                        "maximum": 6
+                      },
+                      "roof": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "description": "Color of its roof; default the building's roof."
+                      },
+                      "posts": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "description": "Color of its posts and deck; default the trim."
+                      },
+                      "deck": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "description": "Color of its deck; default the posts'."
+                      }
+                    },
+                    "additionalProperties": false,
+                    "default": null
+                  },
+                  "chimney": {
+                    "type": [
+                      "boolean",
+                      "null"
+                    ],
+                    "description": "A chimney (generic art) on a four-cornered gable or hip roof, by the ridge.",
+                    "default": null
                   }
                 },
                 "additionalProperties": false,
@@ -1279,10 +1352,13 @@
                         "mailbox",
                         "picnic_table",
                         "dumpster",
+                        "bin_store",
+                        "bike_rack",
+                        "clothesline",
                         "railing",
                         "quay"
                       ],
-                      "description": "What stands there. `railing` and `quay` run from `at` to `to` with the water (the outside) on their right; `shed`, `mailbox`, `picnic_table` and `dumpster` are generic models (Modeler stand-ins) a `props` entry can replace."
+                      "description": "What stands there. `railing` and `quay` run from `at` to `to` with the water (the outside) on their right; `shed`, `mailbox`, `picnic_table`, `dumpster`, `bin_store` (its back on `at`), `bike_rack` and `clothesline` are generic models (Modeler stand-ins) a `props` entry can replace."
                     },
                     "at": {
                       "type": "array",
@@ -1972,7 +2048,7 @@
                   },
                   "props": {
                     "type": "object",
-                    "description": "Models and spacing by prop kind; `bus_stop`, `parked_car`, `cone` and `roadwork` appear only when listed. `tram_pole` stands along roads with tram; `crossbuck` and `rail_barrier` stand at level crossings.",
+                    "description": "Models and spacing by prop kind; `bus_stop`, `parked_car`, `cone` and `roadwork` appear only when listed. `tram_pole` stands along roads with tram; `crossbuck` and `rail_barrier` stand at level crossings; one `street_sign` (generic art) stands on a corner of each intersection.",
                     "additionalProperties": {
                       "type": "object",
                       "properties": {
@@ -2058,7 +2134,8 @@
                         "pier_cap",
                         "tram_pole",
                         "crossbuck",
-                        "rail_barrier"
+                        "rail_barrier",
+                        "street_sign"
                       ]
                     },
                     "default": {}

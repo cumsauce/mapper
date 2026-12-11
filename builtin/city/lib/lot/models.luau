@@ -19,11 +19,20 @@ local M = {}
 
 M.KINDS = {
 	"fountain", "monument", "bench", "lamp", "kiosk", "bollard", "planter", "tree",
-	"shed", "mailbox", "picnic_table", "dumpster", "railing", "quay",
+	"shed", "mailbox", "picnic_table", "dumpster", "bin_store", "bike_rack", "clothesline",
+	"railing", "quay",
 }
 
 -- Item kinds drawn from the generic art (lib/art).
-local ART = { shed = "garden_shed", mailbox = "mailbox", picnic_table = "picnic_table", dumpster = "dumpster" }
+local ART = {
+	shed = "garden_shed",
+	mailbox = "mailbox",
+	picnic_table = "picnic_table",
+	dumpster = "dumpster",
+	bin_store = "bin_store",
+	bike_rack = "bike_rack",
+	clothesline = "clothesline",
+}
 
 local STONE = "#b5ada0"
 local DARK_STONE = "#8f877b"

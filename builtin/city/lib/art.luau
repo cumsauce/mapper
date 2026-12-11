@@ -18,6 +18,7 @@ M.NAMES = {
 	"water_tank", "stair_hut", "ac_unit", "vent_stack", "satellite_dish",
 	"window_ac", "balcony", "wall_lamp", "shop_sign",
 	"dumpster", "garden_shed", "mailbox", "picnic_table", "street_name_sign",
+	"fire_escape", "chimney", "bike_rack", "bin_store", "clothesline", "garage_door",
 }
 
 local loaded = {}

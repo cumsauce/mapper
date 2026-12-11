@@ -15,6 +15,8 @@
 --   {"op": "city_fill", "id": "old-town", "district": "midtown"}
 local v = require("vec")
 local net = require("ops/net")
+local house_lib = require("lot/house")
+local backs = require("lot/backs")
 local plan = require("lot/plan")
 local drape = require("lot/drape")
 local clear = require("lot/clear")
@@ -437,43 +439,46 @@ return function(args)
 		end
 		yards, hedges = {}, {}
 	end
-	-- A house on a lot facing its street: yard, driveway, back garden.
+	-- A house on a lot facing its street (lib/lot/house picks its type): the
+	-- yard, the driveway to the garage or beside the house, a mailbox at the
+	-- street, a fenced back garden with now and then a shed and a table.
+	-- Returns the house's footprint and facade, and the garage, if any.
 	local function yard(lot)
 		local p = plan.PLAN.houses
 		local setback, gap = p[3], p[4]
 		local point, rect = frame(lot)
-		local wide = math.min(lot.width - gap - 3.4, range(7.5, 10.5))
-		local deep = math.min(lot.depth - setback - 6, range(7, 10))
-		local left = gap / 2
+		local h = house_lib.plan(lot, point, rect, setback, gap, range, plan.pick, lit)
 		-- A mailbox by the driveway at the street.
-		local mail = { { kind = "mailbox", at = point(lot.width - 4.2, 0.7), facing = plan.degrees(v.scale(lot.into, -1)) } }
+		local drive_x = v.dot(v.sub(h.drive[1], lot.corners[1]), lot.along)
+		local mail = { { kind = "mailbox", at = point(math.max(drive_x - 0.6, 0.5), 0.7), facing = plan.degrees(v.scale(lot.into, -1)) } }
 		add(ground(lot.corners, 0.1, "grass", 0, 0, 0, false, { items = mail }), "Yard", 0)
-		-- The driveway, and a fence round the back garden.
-		local drive = rect(lot.width - 3.6, lot.width - 0.8, 0, setback + 5)
-		add(ground(drive, 0.13, "paving", 0, 0, 0), "Driveway", 0)
-		local garden = rect(0.2, lot.width - 4, setback + deep + 0.5, lot.depth - 0.2)
-		if lot.depth - setback - deep > 3 then
-			-- Now and then a shed in the far corner and a table on the lawn.
+		add(ground(h.drive, 0.13, "paving", 0, 0, 0), "Driveway", 0)
+		local from = h.garden_from
+		local back = lot.depth - from
+		if back > 3 then
+			local garden = rect(0.2, lot.width - 0.2, from, lot.depth - 0.2)
 			local things = {}
-			local back = lot.depth - setback - deep
 			if back > 4.2 and lot.width > 11 and math.random() < 0.55 then
 				things[#things + 1] = { kind = "shed", at = point(1.7, lot.depth - 1.4), facing = plan.degrees(v.scale(lot.into, -1)) }
 			end
 			if back > 6 and lot.width > 12 and math.random() < 0.35 then
-				things[#things + 1] = { kind = "picnic_table", at = point(lot.width / 2 - 1, setback + deep + back / 2), facing = plan.degrees(lot.along) }
+				things[#things + 1] = { kind = "picnic_table", at = point(lot.width / 2, from + back / 2), facing = plan.degrees(lot.along) }
+			elseif back > 6 and math.random() < 0.3 then
+				things[#things + 1] = { kind = "clothesline", at = point(lot.width - 2.4, from + back / 2), facing = plan.degrees(lot.along) }
 			end
 			add(ground(garden, 0.12, "grass", 1.2, if planting then 0 else 7, 0, false, { items = net.list(things) }), "Garden", 0)
 			if planting then
-				table.insert(yards, rect(0.8, lot.width - 4.6, setback + deep + 1.5, lot.depth - 0.8))
+				table.insert(yards, rect(0.8, lot.width - 0.8, from + 1, lot.depth - 0.8))
 			end
 		end
 		-- A tree or two and bushes in the front yard, a hedge along the
 		-- street up to the driveway.
-		if planting and setback >= 3 and lot.width > 9 then
-			table.insert(yards, rect(0.5, lot.width - 4.2, 0.6, setback - 0.5))
-			table.insert(hedges, { point(0.3, 0.6), point(lot.width - 4.2, 0.6) })
+		-- The hedge stops short of the mailbox.
+		if planting and setback >= 3 and drive_x > 5 then
+			table.insert(yards, rect(0.5, drive_x - 1.4, 0.6, setback - 0.5))
+			table.insert(hedges, { point(0.3, 0.6), point(drive_x - 1.4, 0.6) })
 		end
-		return rect(left, left + wide, setback, setback + deep)
+		return h
 	end
 	local F = {
 		id = id,
@@ -510,10 +515,17 @@ return function(args)
 		end
 		return e
 	end
-	function F.house(lot)
+	-- A house and its garage on a lot.
+	local function house(lot)
 		local point = frame(lot)
-		local footprint = yard(lot)
-		building(footprint, facade("houses", lit), point(lot.width / 2, 0))
+		local h = yard(lot)
+		building(h.footprint, h.facade, point(lot.width / 2, 0))
+		if h.garage then
+			building(h.garage.footprint, h.garage.facade, point(lot.width / 2, 0))
+		end
+	end
+	function F.house(lot)
+		house(lot)
 	end
 	-- A ground the terrain is not sunk under.
 	function F.unsunk(e)
@@ -599,13 +611,15 @@ return function(args)
 				table.insert(block.kind.holes, hole)
 			end
 		end
-		-- Bins behind the buildings, on the block's own ground.
-		local bins = {}
+		-- What stands on each lot, and lots left without a building, for the
+		-- block's inside (lib/lot/backs).
+		local placed, keep = {}, {}
 		for _, lot in lots(ring, district, nil, height) do
 			local point, rect = frame(lot)
 			local footprint
 			if district == "houses" then
-				footprint = yard(lot)
+				house(lot)
+				continue
 			elseif district == "industrial" then
 				local p = plan.PLAN.industrial
 				local setback, gap = p[3], p[4]
@@ -614,11 +628,7 @@ return function(args)
 				add(ground(yard_ring, 0.12, "parking", 0, 0, 0.4), "Yard", 0)
 				footprint = rect(gap, lot.width - gap, setback, setback + deep)
 			else
-				local back = lot.depth * range(0.65, 1)
-				footprint = rect(0, lot.width, 0, back)
-				if (district == "midtown" or district == "downtown") and lot.depth - back > 2.8 and lot.width > 5 and math.random() < 0.45 then
-					bins[#bins + 1] = { kind = "dumpster", at = point(range(1.6, lot.width - 1.6), back + 1.1), facing = plan.degrees(lot.into) }
-				end
+				footprint = rect(0, lot.width, 0, lot.depth * range(0.65, 1))
 			end
 			-- Now and then downtown leaves a lot as parking: with `garages`, a
 			-- car park building where the lot is large enough.
@@ -628,16 +638,17 @@ return function(args)
 				else
 					add(ground(lot.corners, 0.12, "parking", 0, 0, 0.6), "Parking", 0)
 				end
+				keep[#keep + 1] = lot.corners
 			else
-				building(footprint, facade(district, lit), point(lot.width / 2, 0))
+				-- Its first wall is the lot's street edge: the front.
+				local f = facade(district, lit, footprint)
+				f.front = 0
+				building(footprint, f, point(lot.width / 2, 0))
+				placed[#placed + 1] = { footprint = footprint, lot = lot }
 			end
 		end
-		if #bins > 0 then
-			local items = block.kind.items or {}
-			for _, item in bins do
-				items[#items + 1] = item
-			end
-			block.kind.items = items
+		if district == "midtown" or district == "downtown" then
+			backs.court(F, ring, placed, district, keep)
 		end
 		flush()
 	end

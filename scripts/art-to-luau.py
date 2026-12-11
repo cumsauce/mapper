@@ -160,12 +160,13 @@ def overlap_2d(p, q):
     return True
 
 
-def separate(parts, step=0.003):
+def separate(parts, step=0.004):
     """Faces that lie in one plane, face the same way and overlap would
-    z-fight: the smaller of each pair moves `step` meters out along its
+    z-fight: the smaller of each pair moves `step` meters (4 mm) out along its
     normal (a door on its wall, a panel on its casing)."""
     tris = [(color, i, t, normal(t)) for color, ts in parts.items() for i, t in enumerate(ts)]
-    # By facing, then into planes: offsets within 1.5 mm are one plane.
+    # By facing, then into planes: offsets within 2.5 mm are one plane (the
+    # z-fight check counts faces 2 mm apart).
     facings = {}
     for color, i, t, n in tris:
         if n is None:
@@ -178,7 +179,7 @@ def separate(parts, step=0.003):
         found.sort(key=lambda x: x[0])
         start, last = None, None
         for d, item in found:
-            if last is None or d - last > 0.0015:
+            if last is None or d - last > 0.0025:
                 start = d
             planes.setdefault((key, start), []).append(item)
             last = d
@@ -239,6 +240,12 @@ def main():
     target.mkdir(parents=True, exist_ok=True)
     for path in sorted(source.glob("*.glb")):
         parts, lo, hi = convert(path)
+        # Faces down at the base stand on the ground and are never seen.
+        for color in list(parts):
+            parts[color] = [t for t in parts[color] if not (
+                (n := normal(t)) is not None and n[1] < -0.99 and max(p[1] for p in t) < lo[1] + 0.005)]
+            if not parts[color]:
+                del parts[color]
         moved = separate(parts)
         count = write(path.stem, parts, lo, hi, target / f"{path.stem}.luau")
         size = [round(hi[i] - lo[i], 2) for i in range(3)]
