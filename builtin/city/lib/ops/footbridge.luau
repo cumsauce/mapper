@@ -126,6 +126,11 @@ function M.build(args)
 		box(`rail-deck-{i}`, STEEL, -reach, reach, b0, b1, top, top + RAIL)
 	end
 
+	-- The way people walk it, ground to ground: down each end's steps and along the deck.
+	local route = {}
+	local function walk_at(a, y)
+		route[#route + 1] = { at[1] + da * a, y, at[3] + dz * a }
+	end
 	for end_i, sign in { -1, 1 } do
 		local edge = sign * reach
 		local x, z = at[1] + da * edge, at[3] + dz * edge
@@ -139,7 +144,10 @@ function M.build(args)
 		local count = math.max(2, math.ceil(climb / RISER))
 		local tread = if args.rise then args.rise / count else TREAD
 		local drop = climb / count
+		local flight = {}
+		flight[#flight + 1] = { edge, top }
 		for j = 1, count - 1 do
+			flight[#flight + 1] = { edge + sign * (j - 0.5) * tread, top - j * drop }
 			local near = edge + sign * (j - 1) * tread
 			local far = edge + sign * j * tread
 			local a0, a1 = math.min(near, far), math.max(near, far)
@@ -148,7 +156,25 @@ function M.build(args)
 			box(`rail-{end_i}-{j}-1`, STEEL, a0, a1, -w, -w + 0.06, step, step + RAIL)
 			box(`rail-{end_i}-{j}-2`, STEEL, a0, a1, w - 0.06, w, step, step + RAIL)
 		end
+		flight[#flight + 1] = { edge + sign * (count - 0.5) * tread, ground }
+		if sign < 0 then
+			-- From the ground up to the deck.
+			for k = #flight, 1, -1 do
+				walk_at(flight[k][1], flight[k][2])
+			end
+		else
+			for k = 1, #flight do
+				walk_at(flight[k][1], flight[k][2])
+			end
+		end
 	end
+	parts[#parts + 1] = {
+		id = `{group}-walk`,
+		name = `{group} walk`,
+		group = group,
+		transform = { translation = { 0, 0, 0 }, rotation = { 0, 0, 0 }, scale = { 1, 1, 1 } },
+		kind = { type = "walkway", points = route, width = width, kind = "bridge" },
+	}
 	return parts
 end
 

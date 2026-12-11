@@ -167,6 +167,16 @@ function M.surface_of(road, ends, openings, d)
 				end
 			end
 		end
+		-- Mid-block crosswalks (road/midblock, set by the network): the same
+		-- stripes across the carriageway, 3 m long about each station.
+		for _, s in road.mid or {} do
+			local zebra = { s - CROSSWALK / 2, s + CROSSWALK / 2 }
+			local offset = -half + 0.4
+			while (offset + 0.5) <= (half - 0.3) do
+				table.insert(polys, { white, rect({ offset, offset + 0.5 }, zebra) })
+				offset = offset + 1
+			end
+		end
 	end
 	-- Where traffic runs.
 	local lanes = {}

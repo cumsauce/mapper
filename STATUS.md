@@ -11,8 +11,13 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
   (`profile.portals`), retaining walls (`profile.retaining`, off by default),
   pedestrian refuge islands (`profile.refuge`, on), lay-bys
   (`profile.laybys`, off by default) and the `road_footbridge` op. Manholes,
-  drains and guardrails already existed. Not yet looked at in a render;
-  footbridges are plain brushes with no walk-graph edges.
+  drains and guardrails already existed. Mid-block crosswalks
+  (`profile.midblock`, off by default) carry refuge islands and walks;
+  footbridges publish a `walkway` entity's `walks`. Fixed: pier columns and
+  barriers along raised roads were never placed (`placer.dry` found the
+  constructor); they are now. None of the new geometry has been looked at
+  in a render. Open: mid-block crosswalks have no stop lines, and lane
+  lines are painted over by the stripes.
 - Plugin rough edges closed (Dec 11, 2026): std art is box placeholders
   (no `.glb`); op tools show the op's real defaults and settings tooltips
   (slopkit `tip`); a tool may run another plugin's op; pending proposals

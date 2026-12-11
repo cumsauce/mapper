@@ -1,0 +1,1 @@
+A route people walk that draws nothing: world `[x, y, z]` `points` with a `width`, published as `walks` segments (kind `bridge` by default) so a game's walk graph can use a footbridge or other elevated way. The footbridge op writes one along its steps and deck; the bridge itself is plain brushes.

@@ -136,6 +136,13 @@ cuts stay inside the copy.
   sidewalk: flat, no kerb, tapered at both ends, with a solid white edge line.
   The first bay is `spacing / 2` along the road; bays keep 40 m clear of
   intersections and of bridges, tunnels and slip lanes.
+- `profile.midblock` `{spacing, min_gap}` (default unset: none; 120 and 30 m
+  when a field is left out) adds zebra crosswalks part way along a road with
+  a sidewalk and traffic: the first `spacing / 2` along it, then every
+  `spacing`, none within `min_gap` of the road's ends, a slip lane or ramp
+  mouth, a bridge or a tunnel. Each is painted across the carriageway, is a
+  `crossing` walk segment between the two sidewalks (no signal), and gets a
+  refuge island where `refuge` applies. `walks.crosswalk` lists them as `mid`.
 - `profile.refuge` (default true) puts a pedestrian refuge island in each
   crosswalk of a road with no median that has 4 or more lanes or over 12 m
   between kerbs: two kerbed boxes (2.6 m along the road, 2 m across, over
@@ -823,8 +830,10 @@ underside is `clearance` meters (default 5.2) above the road surface and
 `width` (default 3) is how wide it is. It writes plain additive brushes in
 the group `id`: the deck, a pier under each end, handrails, and boxy steps at
 each end down to the ground (`rise` meters of run each, default 0.3 m a
-tread). They are placeholders; replace or edit them like any entity. The walk
-graph is not extended, so `walks` has no segment on the bridge.
+tread). They are placeholders; replace or edit them like any entity. A `walkway` entity
+(`<id>-walk`, a kind that draws nothing) holds the way people walk it, ground to
+ground over the deck, and publishes it as `walks` segments of kind `bridge`;
+use `walkway` for any other elevated way.
 
 ## Stunt pieces
 

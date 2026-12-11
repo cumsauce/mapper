@@ -1,0 +1,33 @@
+{
+  "schema": {
+    "type": "object",
+    "properties": {
+      "points": {
+        "type": "array",
+        "minItems": 2,
+        "maxItems": 100,
+        "items": {
+          "type": "array",
+          "items": { "type": "number" },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "description": "World `[x, y, z]` points along the walk's middle, y the walking surface."
+      },
+      "width": {
+        "type": "number",
+        "minimum": 0.5,
+        "maximum": 20,
+        "default": 2,
+        "description": "Meters wide."
+      },
+      "kind": {
+        "type": "string",
+        "default": "bridge",
+        "description": "The walk's kind in the `walks` data: `bridge` for a footbridge's deck and steps."
+      }
+    },
+    "required": ["points"]
+  },
+  "example": { "points": [[0, 0, 0], [0, 5, 10], [0, 5, 20], [0, 0, 30]], "width": 3 }
+}

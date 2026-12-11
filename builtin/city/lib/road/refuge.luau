@@ -4,7 +4,8 @@
 -- between them for wheelchairs and prams, along the crosswalk.
 --
 --   local refuge = require("road/refuge")
---   refuge.places(net, road) -> {{s, offset}}  crosswalk station and the
+--   refuge.places(net, road) -> {{s, offset}}  crosswalk station (junction or
+--                                              mid-block) and the
 --                                              island's centre across the road
 --   refuge.refuge(net, road, d)                draw them into `d`
 --
@@ -86,6 +87,9 @@ function M.places(net, road)
 		if s then
 			table.insert(out, { s = s, offset = centre })
 		end
+	end
+	for _, s in cw.mid do
+		table.insert(out, { s = s, offset = centre })
 	end
 	return out
 end

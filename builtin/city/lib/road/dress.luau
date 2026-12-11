@@ -160,7 +160,7 @@ function M.dress(net, ctx, index, openings, placer)
 	-- A dry placer (another shard draws this road) needs only what makes room
 	-- on the network: no piers or barriers, and with `stops` bus stops alone.
 	local every = props.spacing(profile, "pier_column")
-	if every and not placer.dry then
+	if every and not rawget(placer, "dry") then
 		local s = from + math.min(every / 2, (to - from) / 2)
 		local n = 0
 		while s < to and n < 2000 do
@@ -223,7 +223,7 @@ function M.dress(net, ctx, index, openings, placer)
 		end
 		-- Barriers along raised edges, round any slip lane.
 		local piece = props.spacing(profile, "barrier")
-		if piece and not placer.dry then
+		if piece and not rawget(placer, "dry") then
 			local count = math.min(math.ceil((to - from) / math.max(piece, 0.5)), 5000)
 			local function s_of(k)
 				return from + (((to - from) * k) / count)

@@ -94,6 +94,24 @@ return {
 		end
 	end,
 
+	a_raised_road_stands_on_pier_columns_and_edges_on_barriers = function()
+		t.shape({ { op = "road", id = "high", preset = "highway", points = { { -100, 8, 0 }, { 100, 8, 0 } } } })
+		-- Columns reach down toward the ground, well under the deck.
+		local low, deck = 0, 0
+		for _, mesh in generated.meshes({ entity = "high-1" }) do
+			for _, p in mesh.positions do
+				if p[2] < 4 then
+					low += 1
+				end
+				if p[2] > 8.5 and p[2] < 9.6 then
+					deck += 1
+				end
+			end
+		end
+		assert(low > 0, "no pier columns under a road 8 m up")
+		assert(deck > 0, "no barriers along a road 8 m up")
+	end,
+
 	a_draped_road_can_hold_a_gentle_grade = function()
 		local points = { { -90, 0, 0 }, { -30, 0, 0 }, { 0, 0, 5 }, { 30, 0, 0 }, { 90, 0, 0 } }
 		local function grade(limit)

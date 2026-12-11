@@ -9,7 +9,8 @@
 --   local walks = require("road/walks")
 --   walks.walks(net) -> {{a, b, width, kind, owner, signal?}}
 --   walks.CROSS_AT                  crosswalk middle, meters into a road from its end
---   walks.crosswalk(net, road) -> {head?: s, tail?: s}   where its crosswalks lie
+--   walks.crosswalk(net, road) -> {head?: s, tail?: s, mid: {s...}}   where its
+--                                  crosswalks lie (mid: road/midblock, between junctions)
 --   walks.line(road, side) -> offset, up    a sidewalk's centre line (side -1 or 1)
 --   walks.mouths(net) -> by road index, where a ramp with sidewalks meets its
 --                        host and where its inner sidewalk stops
@@ -19,6 +20,7 @@ local ax = require("road/axis")
 local pgeo = require("road/profile_geo")
 local network = require("road/network")
 local place = require("road/place")
+local midblock = require("road/midblock")
 
 local add, sub, scale, right, length = vec.add, vec.sub, vec.scale, vec.right, vec.length
 local PI, TAU = util.PI, util.TAU
@@ -47,10 +49,11 @@ end
 -- Where a road's crosswalks lie (stations along it), if it has them.
 function M.crosswalk(net, road)
 	local p = road.profile
-	local out = {}
+	local out = { mid = {} }
 	if p.traffic == false or p.sidewalk <= 0 or road.slip then
 		return out
 	end
+	out.mid = midblock.stations(net, road)
 	local from, to = road.setback[1], road.axis.length - road.setback[2]
 	if to - from < STOP * 2 then
 		return out
@@ -256,7 +259,13 @@ function M.walks(net)
 			if cw.tail and cw.tail > from and cw.tail > (cw.head or from) then
 				table.insert(cuts, cw.tail)
 			end
+			for _, m in cw.mid do
+				if m > lo and m < hi then
+					table.insert(cuts, m)
+				end
+			end
 			table.insert(cuts, hi)
+			table.sort(cuts)
 			-- Round a slip lane the sidewalk is pushed out as the kerb is
 			-- (road/cross): the station moved out by the push.
 			local joining = {}
@@ -328,13 +337,18 @@ function M.walks(net)
 				end
 			end
 		end
-		-- The crosswalks, between the sidewalks' centre lines.
-		for e, s in { cw.head or false, cw.tail or false } do
+		-- The crosswalks, between the sidewalks' centre lines; mid-block
+		-- ones (the rest) have no signal.
+		local stations = { cw.head or false, cw.tail or false }
+		for _, m in cw.mid do
+			table.insert(stations, m)
+		end
+		for e, s in stations do
 			if not s then
 				continue
 			end
 			local x = ax.sample(road.axis, s)
-			local node = net.nodes[if e == 1 then road.from else road.to]
+			local node = if e <= 2 then net.nodes[if e == 1 then road.from else road.to] else nil
 			local signal = if node and node.control == "signals" then node.id else nil
 			local l, up = M.line(road, -1)
 			local r = M.line(road, 1)

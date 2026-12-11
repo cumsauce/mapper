@@ -104,4 +104,31 @@ return {
 		local found = generated.coincident()
 		assert(#found == 0, `{#found} pairs coincide`)
 	end,
+
+	its_walk_joins_the_ground_over_the_deck = function()
+		road_east()
+		map.shape({ op = "road_footbridge", id = "fb", over = "main-1" })
+		local segs = {}
+		for _, w in generated.data("walks") or {} do
+			if w.owner == "fb-walk" then
+				segs[#segs + 1] = w
+			end
+		end
+		assert(#segs >= 6, `{#segs} walk segments`)
+		local lo, hi = math.huge, -math.huge
+		for _, w in segs do
+			assert(w.kind == "bridge", w.kind)
+			for _, p in { w.a, w.b } do
+				lo, hi = math.min(lo, p[2]), math.max(hi, p[2])
+			end
+		end
+		-- Ends on the ground, the middle at the deck's top.
+		assert(lo < 1, `lowest walk point {lo}`)
+		assert(hi >= 5.2 + 0.4 - 1e-6, `highest walk point {hi}`)
+		-- One continuous route: each segment starts where the last ended.
+		for i = 2, #segs do
+			local a, b = segs[i - 1].b, segs[i].a
+			assert(math.abs(a[1] - b[1]) + math.abs(a[2] - b[2]) + math.abs(a[3] - b[3]) < 1e-6, `gap at segment {i}`)
+		end
+	end,
 }

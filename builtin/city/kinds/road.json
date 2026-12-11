@@ -469,6 +469,22 @@
               "depth": { "type": "number", "minimum": 1, "maximum": 8, "default": 3, "description": "Meters out from the carriageway edge." }
             }
           },
+          "midblock": {
+            "type": "object",
+            "description": "Mid-block zebra crosswalks on a road with a sidewalk and traffic (not a tram or railway): one every `spacing` meters (default 120), the first at spacing / 2, none within `min_gap` meters (default 30) of the road's ends, a slip lane or ramp mouth, a bridge or a tunnel. Each is painted across the carriageway, joins the two sidewalks as a crossing walk segment and gets a refuge island on a wide road (see `refuge`). Unset: none.",
+            "properties": {
+              "spacing": {
+                "type": "number",
+                "minimum": 20,
+                "default": 120
+              },
+              "min_gap": {
+                "type": "number",
+                "minimum": 0,
+                "default": 30
+              }
+            }
+          },
           "refuge": {
             "type": "boolean",
             "default": true,
