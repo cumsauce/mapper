@@ -244,7 +244,6 @@ pub(crate) fn evaluate_levels(
                 spacing,
                 heights,
                 material,
-                holes,
                 ..
             } => {
                 validate_transform(&e.transform)?;
@@ -259,25 +258,49 @@ pub(crate) fn evaluate_levels(
                         e.id
                     )));
                 }
+                let field = crate::heightfield::Field::of(&e.kind).ok_or_else(|| {
+                    GeometryError(format!("terrain {} heights do not fill its grid", e.id))
+                })?;
                 let mut mesh = EvaluatedMesh::new(e, material);
                 mesh.natural_tile = true;
-                let w = *width as usize;
-                let open: std::collections::HashSet<u32> = holes.iter().copied().collect();
-                for z in 0..(*depth as usize - 1) {
-                    for x in 0..(w - 1) {
-                        if open.contains(&((z * (w - 1) + x) as u32)) {
-                            continue;
-                        }
-                        let point = |x: usize, z: usize| {
-                            let p = [x as f32 * spacing, heights[z * w + x], z as f32 * spacing];
-                            (transformed(p, &e.transform), [p[0], p[2]])
-                        };
-                        let a = point(x, z);
-                        let b = point(x + 1, z);
-                        let c = point(x, z + 1);
-                        let d = point(x + 1, z + 1);
-                        emit_triangle(&mut mesh, [a.0, c.0, b.0], [a.1, c.1, b.1], &e.transform)?;
-                        emit_triangle(&mut mesh, [b.0, c.0, d.0], [b.1, c.1, d.1], &e.transform)?;
+                let drawn = field.mesh();
+                let t = &e.transform;
+                let origin = transformed([0.; 3], t);
+                let mirrored = t.scale.iter().product::<f32>() < 0.0;
+                let up = sub(transformed([0., 1., 0.], t), origin);
+                for (p, slope) in drawn.positions.iter().zip(&drawn.slopes) {
+                    mesh.positions.push(transformed(*p, t));
+                    mesh.uvs.push([p[0], p[2]]);
+                    // Normals turn with the terrain and stretch against its scale.
+                    let n = sub(
+                        transformed(
+                            [
+                                slope[0] / t.scale[0],
+                                slope[1] / t.scale[1],
+                                slope[2] / t.scale[2],
+                            ],
+                            &Transform {
+                                translation: [0.; 3],
+                                rotation: t.rotation,
+                                scale: [1.; 3],
+                            },
+                        ),
+                        [0.; 3],
+                    );
+                    let len = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt().max(1e-12);
+                    let sign = if n[0] * up[0] + n[1] * up[1] + n[2] * up[2] < 0. {
+                        -1.
+                    } else {
+                        1.
+                    };
+                    mesh.normals
+                        .push([sign * n[0] / len, sign * n[1] / len, sign * n[2] / len]);
+                }
+                for tri in drawn.indices.chunks(3) {
+                    if mirrored {
+                        mesh.indices.extend([tri[0], tri[2], tri[1]]);
+                    } else {
+                        mesh.indices.extend_from_slice(tri);
                     }
                 }
                 scene.meshes.push(mesh);
@@ -364,9 +387,22 @@ fn cuts(cut: &Entity, add: &Entity) -> bool {
 
 /// The highest terrain under a point.
 pub fn ground(project: &Project, p: [f32; 2]) -> Option<f32> {
+    ground_among(&terrains(project), p)
+}
+
+/// The map's terrains, to look heights up among many times.
+pub fn terrains(project: &Project) -> Vec<&crate::Entity> {
     project
         .entities
         .values()
+        .filter(|e| matches!(e.kind, crate::EntityKind::Terrain { .. }))
+        .collect()
+}
+
+/// [`ground`] among the given terrains.
+pub fn ground_among(terrains: &[&crate::Entity], p: [f32; 2]) -> Option<f32> {
+    terrains
+        .iter()
         .filter_map(|e| terrain_height(e, p))
         .reduce(f32::max)
 }
@@ -374,59 +410,88 @@ pub fn ground(project: &Project, p: [f32; 2]) -> Option<f32> {
 /// One terrain's height under a point, if it is a visible, unrotated
 /// terrain that reaches there.
 pub fn terrain_height(e: &crate::Entity, p: [f32; 2]) -> Option<f32> {
-    let EntityKind::Terrain {
-        width,
-        depth,
-        spacing,
-        heights,
-        ..
-    } = &e.kind
-    else {
-        return None;
-    };
+    let field = crate::heightfield::Field::of(&e.kind)?;
     let t = &e.transform;
     if e.hidden || t.rotation != [0.; 3] {
         return None;
     }
-    let x = (p[0] - t.translation[0]) / (spacing * t.scale[0]);
-    let z = (p[1] - t.translation[2]) / (spacing * t.scale[2]);
-    let (w, d) = (*width as usize, *depth as usize);
-    if w < 2 || d < 2 || x < 0. || z < 0. || x > (w - 1) as f32 || z > (d - 1) as f32 {
-        return None;
-    }
-    let (i, k) = ((x as usize).min(w - 2), (z as usize).min(d - 2));
-    let (fx, fz) = (x - i as f32, z - k as f32);
-    let h = |i: usize, k: usize| heights.get(k * w + i).copied().unwrap_or(0.);
-    // On the triangle the cell is drawn as (split from (i + 1, k) to
-    // (i, k + 1)), so heights read here lie on the drawn surface.
-    let y = if fx + fz <= 1. {
-        h(i, k) + (h(i + 1, k) - h(i, k)) * fx + (h(i, k + 1) - h(i, k)) * fz
-    } else {
-        let far = h(i + 1, k + 1);
-        far + (h(i, k + 1) - far) * (1. - fx) + (h(i + 1, k) - far) * (1. - fz)
-    };
-    Some(t.translation[1] + y * t.scale[1])
+    let local = [
+        (p[0] - t.translation[0]) / t.scale[0],
+        (p[1] - t.translation[2]) / t.scale[2],
+    ];
+    field
+        .height(local)
+        .map(|y| t.translation[1] + y * t.scale[1])
 }
 
 /// The cells of the terrain that is highest under a point: the world plan
-/// point of its first sample and the plan size of one cell. Each cell is
-/// drawn as two triangles split from its +x corner to its +z corner.
-pub fn ground_grid(project: &Project, p: [f32; 2]) -> Option<([f32; 2], [f32; 2])> {
-    project
-        .entities
-        .values()
-        .filter_map(|e| terrain_height(e, p).map(|y| (y, e)))
+/// point of its first sample and the plan size of the finest cells drawn
+/// within `reach` meters of it. Each cell is drawn as two triangles split
+/// from its +x corner to its +z corner; coarser cells line up with finer.
+pub fn ground_grid(
+    terrains: &[&crate::Entity],
+    p: [f32; 2],
+    reach: f32,
+) -> Option<([f32; 2], [f32; 2])> {
+    let (_, e) = highest_terrain(terrains, p)?;
+    let field = crate::heightfield::Field::of(&e.kind)?;
+    let t = &e.transform;
+    let local = [
+        (p[0] - t.translation[0]) / t.scale[0],
+        (p[1] - t.translation[2]) / t.scale[2],
+    ];
+    let cell = field.finest_near(local, reach / t.scale[0].abs().max(1e-6));
+    Some((
+        [t.translation[0], t.translation[2]],
+        [cell * t.scale[0], cell * t.scale[2]],
+    ))
+}
+
+/// The terrain highest under a plan point, and its height there.
+fn highest_terrain<'a>(
+    terrains: &[&'a crate::Entity],
+    p: [f32; 2],
+) -> Option<(f32, &'a crate::Entity)> {
+    terrains
+        .iter()
+        .filter_map(|e| terrain_height(e, p).map(|y| (y, *e)))
         .max_by(|a, b| a.0.total_cmp(&b.0))
-        .and_then(|(_, e)| match &e.kind {
-            EntityKind::Terrain { spacing, .. } => {
-                let t = &e.transform;
-                Some((
-                    [t.translation[0], t.translation[2]],
-                    [spacing * t.scale[0], spacing * t.scale[2]],
-                ))
-            }
-            _ => None,
-        })
+}
+
+/// Plan triangles filling `ring` less `holes` (world `[x, z]`), cut along
+/// the triangles of the terrain highest under the ring's first point that
+/// is over one, so a surface draped from them lies over one terrain
+/// triangle each. None when no corner is over a terrain.
+pub fn ground_pieces(
+    terrains: &[&crate::Entity],
+    ring: &[[f32; 2]],
+    holes: &[Vec<[f32; 2]>],
+) -> Option<Result<Vec<[[f32; 2]; 3]>, String>> {
+    let (_, e) = ring.iter().find_map(|p| highest_terrain(terrains, *p))?;
+    let field = crate::heightfield::Field::of(&e.kind)?;
+    let t = &e.transform;
+    let local = |p: &[f32; 2]| {
+        [
+            (p[0] - t.translation[0]) / t.scale[0],
+            (p[1] - t.translation[2]) / t.scale[2],
+        ]
+    };
+    let ring: Vec<[f32; 2]> = ring.iter().map(local).collect();
+    let holes: Vec<Vec<[f32; 2]>> = holes
+        .iter()
+        .map(|h| h.iter().map(local).collect())
+        .collect();
+    let world = |p: [f32; 2]| {
+        [
+            t.translation[0] + p[0] * t.scale[0],
+            t.translation[2] + p[1] * t.scale[2],
+        ]
+    };
+    Some(
+        field
+            .pieces(&ring, &holes)
+            .map(|pieces| pieces.into_iter().map(|tri| tri.map(world)).collect()),
+    )
 }
 
 /// The local point that [`transformed`] moves to `p`.
@@ -720,6 +785,7 @@ mod tests {
                         material: None,
                         layers: Default::default(),
                         holes: Vec::new(),
+                        tiles: Default::default(),
                     },
                 ),
             },

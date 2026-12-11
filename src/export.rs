@@ -350,19 +350,15 @@ fn prepare_project(
         }
     }
     for (i, entity) in project.entities.values().filter(|e| !e.hidden).enumerate() {
-        if let crate::EntityKind::Terrain {
-            width,
-            depth,
-            spacing,
-            heights,
-            holes,
-            ..
-        } = &entity.kind
-        {
+        if let crate::EntityKind::Terrain { .. } = &entity.kind {
+            let field = crate::heightfield::Field::of(&entity.kind)
+                .ok_or("terrain dimensions must match heights")?;
+            // The drawn surface on one grid, as fine as its finest tiles.
+            let (width, depth, spacing, heights, holes) = field.resampled();
             let name = relative(&format!("{stem}.terrain-{i}.heights"))?;
             outputs.push((
                 name.clone(),
-                encode_heights(*width, *depth, *spacing, heights, holes, &entity.transform)?,
+                encode_heights(width, depth, spacing, &heights, &holes, &entity.transform)?,
             ));
             scene.terrains.push(Terrain {
                 name: entity.name.clone(),

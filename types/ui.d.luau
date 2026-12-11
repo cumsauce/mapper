@@ -250,6 +250,9 @@ export type EntityKind = {
 	layers: {TerrainLayer}?,
 	material: string?,
 	spacing: number,
+	--- Finer tiles over the base grid where edits asked for more detail
+	--- (see [`heightfield`]).
+	tiles: TerrainTiles?,
 	type: "terrain",
 	width: number,
 } | {
@@ -453,6 +456,8 @@ export type TerrainLayer = {
 	--- Coverage at each height sample, 0 to 255.
 	weights: {number},
 }
+--- Finer tiles over the base grid, written by terrain edits: `level:x:z` to compressed samples. Leave them as they are; edit heights with terrain ops.
+export type TerrainTiles = {[string]: string}
 --- A labelled text box; edits send text to `bind`.
 export type TextProps = {
 	bind: string,

@@ -6,6 +6,32 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
 
 ## Current checkpoint
 
+- Tiled terrain, phase 1 (Dec 11, 2026; `src/heightfield.rs`, design in
+  [terrain research](docs/terrain-research.md)). Terrain keeps its base grid
+  and gains sparse finer `tiles` (32 cells, half to a sixteenth of its
+  spacing, down to 0.25 m) where edits ask for detail: a brush at an eighth
+  of its radius, road levelling at 0.5 m (only tiles a road's reach meets),
+  a carved channel at an eighth of its width. Tile heights sit on a 2 mm
+  lattice, predicted, varint- and zstd-coded, one string field per tile.
+  Holes are per tile cell, so tunnel mouths open at tile resolution. The mesh
+  pins fine border vertices to the coarse surface (unit test samples the
+  seam: no cracks), has per-vertex normals, and `terrain.ground` reads it
+  exactly. New native `terrain.pieces` cuts a ring along the drawn triangles
+  at every level, skipping refined cells nobody edited; draped grounds use
+  it (the old MOST-capped cut is gone). `terrain.grid` takes a `reach`.
+  `.heights` export resamples at the finest spacing. Fixed on the way:
+  `terrain.under` fanned non-convex outlines (now ear-clipped; at 0.5 m
+  samples landed in the spilled fan and raised terrain through grounds),
+  and scatter read indexed meshes as triangle soup. Levelling walks samples
+  once with bucketed road pieces; generators find terrains lazily. Checked:
+  all 158 lib tests and plugin suite, workspace tests, check-luau, docs and
+  agents_md tests; the format test fails only on `../slopkit`. On a copy of
+  `~/Documents/city.map`, `road_conform` refined every road at 0.5 m for
+  +423 KB (1.90 to 2.32 MB) and the city renders cleanly. Debug-build plugin
+  tests are slower (hilly town about 10 s, draped lot about 4 s, against
+  20 s limits) and can time out on a loaded machine. Open: fold unedited
+  tiles back, bicubic refinement, a `terrain_heights` op, and CDLOD. The
+  editor viewport draws the same evaluated mesh, so it shows the tiles.
 - City plugin slope awareness (Dec 10, 2026), verified on `~/Documents/city.map`
   (all six districts refilled, audit clean). Buildings sit at the ground in
   the middle of their front, not the lowest ground, so doors meet the

@@ -132,6 +132,9 @@ export type EntityKind = {
 	layers: {TerrainLayer}?,
 	material: string?,
 	spacing: number,
+	--- Finer tiles over the base grid where edits asked for more detail
+	--- (see [`heightfield`]).
+	tiles: TerrainTiles?,
 	type: "terrain",
 	width: number,
 } | {
@@ -200,6 +203,8 @@ export type TerrainLayer = {
 	--- Coverage at each height sample, 0 to 255.
 	weights: {number},
 }
+--- Finer tiles over the base grid, written by terrain edits: `level:x:z` to compressed samples. Leave them as they are; edit heights with terrain ops.
+export type TerrainTiles = {[string]: string}
 export type Transform = {
 	rotation: {number},
 	scale: {number},
@@ -273,8 +278,10 @@ declare require: (name: string) -> any
 declare terrain: {
 	--- The terrain height under a plan point, or nil.
 	ground: (x: number, z: number) -> number?,
-	--- The cells of the terrain under a plan point (the one `terrain.ground` reads), or nil.
-	grid: (x: number, z: number) -> TerrainGrid?,
+	--- The cells of the terrain under a plan point (the one `terrain.ground` reads): the finest drawn within `reach` m of it (default 0), or nil.
+	grid: (x: number, z: number, reach: number?) -> TerrainGrid?,
+	--- Plan triangles filling a ring less its holes, cut along the triangles the terrain under its first corner over one is drawn as (at every level of detail), so a surface draped from them lies over one terrain triangle each; nil when no corner is over a terrain.
+	pieces: (ring: {Vec2}, holes: {{Vec2}}?) -> {{Vec2}}?,
 }
 export type Ctx = {
 	--- Entities of a kind (or all). For the generator's own kinds, one entity at a time when it builds per entity.

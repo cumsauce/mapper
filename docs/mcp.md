@@ -126,7 +126,7 @@ names and field types for an entity's `components` object.
 | --- | --- |
 | `brush` | `operation` is `add` or `subtract`, `size` is XYZ. A subtract brush cuts every additive brush it overlaps unless `targets` lists the additive brush IDs to cut. The origin is the box center. Additive boxes can rotate. Legacy cuts work on axis-aligned brushes. |
 | `mesh_patch` | Local XYZ `vertices`, triangle `indices`, optional per-vertex `uvs`, and optional `material`. Optional `detail`: `all` (the usual), `near` or `far`, the level of detail it is exported at (see [Levels of detail](#levels-of-detail-collision-and-heights-in-a-game)); `far` patches are only drawn by export. |
-| `terrain` | `width`, `depth`, positive `spacing`, and `width × depth` row-major `heights`. X varies fastest. Samples start at local X = Z = 0. |
+| `terrain` | `width`, `depth`, positive `spacing`, and `width × depth` row-major `heights`. X varies fastest. Samples start at local X = Z = 0. Terrain edits add finer `tiles` where they need detail (`level:x:z` to compressed samples, 32 cells a side at half, a quarter... of `spacing`, down to 0.25 m); copy them unchanged and edit heights with the terrain ops. A brush refines to an eighth of its radius, levelling under a road to 0.5 m, a carved channel to an eighth of its width; untouched ground stays at `spacing`. The base `heights` follow every edit at their own spacing. |
 | `linked_prop` | Project-relative `asset` for glTF or GLB, and optional project-relative Modeler `source`. Textures may be PNG, JPEG or KTX2 (BC1, BC3, BC4, BC5 or BC7, or RGBA8; zstd or no supercompression; Basis Universal is not read). Linked models contribute visual geometry. Author a collider separately when movement should be blocked. |
 | `light` | `light_type` (`point` by default, `spot`, `directional`, or `rect`), RGB `color`, `intensity`, and `range`. All but point shine along local -Z. Intensity is lumens, or lux for directional, which ignores range. Lit viewport mode previews authored lights. |
 | `collider` | `shape` is a tagged `box` with XYZ `size`, `sphere` with `radius`, or `capsule` with `radius` and total Y-axis `height`. Legacy ownerless `mesh` colliders lack geometry for diagnostics or export. |
@@ -361,7 +361,7 @@ Export writes `NAME.mapper.glb` (what is drawn), `NAME.collision`, and a
   | Bytes | What |
   | --- | --- |
   | 4 | `MHT1` |
-  | 4 + 4 | `width`, `depth`: samples along X and Z (`u32`) |
+  | 4 + 4 | `width`, `depth`: samples along X and Z (`u32`); a terrain with finer tiles is resampled at its finest spacing over its whole extent |
   | 5 × 4 | origin X, origin Z, spacing, lowest and highest height (`f32`, world meters) |
   | 2 a sample | heights row by row, X fastest, `u16` from lowest (0) to highest (65535) |
   | 1 a sample | flags: bit 0 set means the cell whose lowest corner is this sample is open (a terrain `holes` cell, such as a tunnel mouth); the last row and column are 0 |

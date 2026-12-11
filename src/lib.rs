@@ -10,6 +10,7 @@ pub mod filter;
 pub mod generate;
 pub mod geom;
 pub mod geometry;
+pub mod heightfield;
 pub mod instance;
 pub mod material;
 pub mod parallel;
@@ -111,6 +112,10 @@ pub enum EntityKind {
         /// Cells left open, counted row by row, where tunnels come through.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         holes: Vec<u32>,
+        /// Finer tiles over the base grid where edits asked for more detail
+        /// (see [`heightfield`]).
+        #[serde(default, skip_serializing_if = "heightfield::Tiles::is_empty")]
+        tiles: heightfield::Tiles,
     },
     LinkedProp {
         asset: PathBuf,
@@ -568,6 +573,9 @@ fn validate_entity(e: &Entity) -> Result<(), Error> {
             return Err(Error::Invalid(
                 "terrain dimensions must match heights".into(),
             ));
+        }
+        if let EntityKind::Terrain { spacing, tiles, .. } = &e.kind {
+            tiles.validate(*spacing).map_err(Error::Invalid)?;
         }
     }
     Ok(())

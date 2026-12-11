@@ -10,31 +10,16 @@ pub(super) fn entity<'a>(project: &'a mut Project, id: &str) -> Result<&'a mut E
 }
 
 pub(super) struct Ground<'a> {
-    pub(super) width: u32,
-    pub(super) depth: u32,
-    pub(super) spacing: f32,
-    pub(super) heights: &'a mut Vec<f32>,
+    pub(super) field: crate::heightfield::FieldMut<'a>,
     pub(super) transform: crate::Transform,
 }
 
 pub(super) fn ground<'a>(project: &'a mut Project, id: &str) -> Result<Ground<'a>, String> {
     let entity = entity(project, id)?;
     let transform = entity.transform.clone();
-    match &mut entity.kind {
-        EntityKind::Terrain {
-            width,
-            depth,
-            spacing,
-            heights,
-            ..
-        } if heights.len() == (*width as usize) * (*depth as usize) => Ok(Ground {
-            width: *width,
-            depth: *depth,
-            spacing: *spacing,
-            heights,
-            transform,
-        }),
-        _ => Err(format!("`{id}` is not a complete terrain")),
+    match crate::heightfield::FieldMut::of(&mut entity.kind) {
+        Some(field) => Ok(Ground { field, transform }),
+        None => Err(format!("`{id}` is not a complete terrain")),
     }
 }
 

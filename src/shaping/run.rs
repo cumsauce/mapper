@@ -46,6 +46,7 @@ pub(super) fn run(
                     material: material.clone(),
                     layers: vec![],
                     holes: vec![],
+                    tiles: Default::default(),
                 },
             );
             made.transform.translation = [
@@ -67,49 +68,67 @@ pub(super) fn run(
             if !(*radius > 0. && amount.is_finite() && height.is_finite()) {
                 return Err("radius must be positive and amounts finite".into());
             }
-            let ground = ground(project, id)?;
-            let (w, d) = (ground.width as usize, ground.depth as usize);
-            let before = ground.heights.clone();
-            let rise = ground.transform.scale[1];
+            let mut ground = ground(project, id)?;
+            let t = ground.transform.clone();
+            let rise = t.scale[1];
+            // The brush's reach in the terrain's own units, and the detail
+            // it asks for: an eighth of its radius.
+            let local = |x: f32, z: f32| {
+                let p = crate::geometry::untransformed([x, t.translation[1], z], &t);
+                [p[0], p[2]]
+            };
+            let corners = [
+                local(at[0] - radius, at[1] - radius),
+                local(at[0] + radius, at[1] - radius),
+                local(at[0] - radius, at[1] + radius),
+                local(at[0] + radius, at[1] + radius),
+            ];
+            let lo = [
+                corners.iter().map(|c| c[0]).fold(f32::MAX, f32::min),
+                corners.iter().map(|c| c[1]).fold(f32::MAX, f32::min),
+            ];
+            let hi = [
+                corners.iter().map(|c| c[0]).fold(f32::MIN, f32::max),
+                corners.iter().map(|c| c[1]).fold(f32::MIN, f32::max),
+            ];
+            let detail = radius / 8. / t.scale[0].abs().max(1e-6);
+            ground.field.refine(lo, hi, detail);
             let mut reached = 0;
-            for z in 0..d {
-                for x in 0..w {
-                    let i = z * w + x;
-                    let world = transformed(
-                        [
-                            x as f32 * ground.spacing,
-                            before[i],
-                            z as f32 * ground.spacing,
-                        ],
-                        &ground.transform,
-                    );
-                    let away = (world[0] - at[0]).hypot(world[2] - at[1]) / radius;
-                    if away >= 1. {
-                        continue;
-                    }
-                    reached += 1;
-                    let t = 1. - away;
-                    let weight = t * t * (3. - 2. * t);
-                    ground.heights[i] = match mode {
-                        Sculpt::Raise => before[i] + amount * weight / rise,
-                        Sculpt::Lower => before[i] - amount * weight / rise,
-                        Sculpt::Flatten => {
-                            let target = (height - ground.transform.translation[1]) / rise;
-                            before[i] + (target - before[i]) * amount.clamp(0., 1.) * weight
-                        }
-                        Sculpt::Smooth => {
-                            let around = [
-                                before[z * w + x.saturating_sub(1)],
-                                before[z * w + (x + 1).min(w - 1)],
-                                before[z.saturating_sub(1) * w + x],
-                                before[(z + 1).min(d - 1) * w + x],
-                            ];
-                            let mean = around.iter().sum::<f32>() / 4.;
-                            before[i] + (mean - before[i]) * amount.clamp(0., 1.) * weight
-                        }
-                    };
+            ground.field.edit(lo, hi, |view, sample| {
+                let world = transformed([sample.p[0], sample.h, sample.p[1]], &t);
+                let away = (world[0] - at[0]).hypot(world[2] - at[1]) / radius;
+                if away >= 1. {
+                    return sample.h;
                 }
-            }
+                reached += 1;
+                let x = 1. - away;
+                let weight = x * x * (3. - 2. * x);
+                let h = sample.h;
+                match mode {
+                    Sculpt::Raise => h + amount * weight / rise,
+                    Sculpt::Lower => h - amount * weight / rise,
+                    Sculpt::Flatten => {
+                        let target = (height - t.translation[1]) / rise;
+                        h + (target - h) * amount.clamp(0., 1.) * weight
+                    }
+                    Sculpt::Smooth => {
+                        // The level's own neighbours, from before the stroke.
+                        let s = view.spacing_of(sample.level);
+                        let around = [(-1, 0), (1, 0), (0, -1), (0, 1)].map(|(di, dj)| {
+                            view.sample(sample.level, sample.i + di, sample.j + dj)
+                                .or_else(|| {
+                                    view.height([
+                                        sample.p[0] + di as f32 * s,
+                                        sample.p[1] + dj as f32 * s,
+                                    ])
+                                })
+                                .unwrap_or(h)
+                        });
+                        let mean = around.iter().sum::<f32>() / 4.;
+                        h + (mean - h) * amount.clamp(0., 1.) * weight
+                    }
+                }
+            });
             if reached == 0 {
                 return Err(format!("no sample of `{id}` is within the radius"));
             }
@@ -124,13 +143,11 @@ pub(super) fn run(
             if !(*feature > 0. && amount.is_finite()) {
                 return Err("feature must be positive and amount finite".into());
             }
-            let ground = ground(project, id)?;
-            let w = ground.width as usize;
-            for (i, h) in ground.heights.iter_mut().enumerate() {
-                let x = (i % w) as f32 * ground.spacing / feature;
-                let z = (i / w) as f32 * ground.spacing / feature;
-                *h += amount * noise(x, z, *seed);
-            }
+            let mut ground = ground(project, id)?;
+            let e = ground.field.view().extent();
+            ground.field.edit([0., 0.], e, |_, sample| {
+                sample.h + amount * noise(sample.p[0] / feature, sample.p[1] / feature, *seed)
+            });
             touched.insert(id.clone());
         }
         ShapeOp::BrushToMesh { id } => {
@@ -482,10 +499,13 @@ pub(super) fn run(
                 let ground = match &surface {
                     Some(meshes) => Some(
                         height_at(
-                            meshes
-                                .iter()
-                                .flat_map(|m| m.positions.as_chunks::<3>().0.iter())
-                                .map(|t| [t[0], t[1], t[2]]),
+                            meshes.iter().flat_map(|m| {
+                                m.indices
+                                    .as_chunks::<3>()
+                                    .0
+                                    .iter()
+                                    .map(|t| t.map(|i| m.positions[i as usize]))
+                            }),
                             x,
                             z,
                         )

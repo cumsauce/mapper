@@ -535,6 +535,7 @@ mod tests {
                 material: None,
                 layers: Default::default(),
                 holes: Vec::new(),
+                tiles: Default::default(),
             },
         );
         terrain.transform.rotation[1] = 0.2;

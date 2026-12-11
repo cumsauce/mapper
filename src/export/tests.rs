@@ -202,6 +202,7 @@ fn geometry_heights_and_collision_are_packaged() {
             material: Some("#808080".into()),
             layers: Default::default(),
             holes: Vec::new(),
+            tiles: Default::default(),
         },
     );
     terrain.transform.translation = [4., 5., 6.];

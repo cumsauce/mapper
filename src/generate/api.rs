@@ -16,6 +16,19 @@ use serde::Deserialize;
 use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
 
 type V2 = [f32; 2];
+
+/// A map's terrains, found the first time a height is looked up.
+#[derive(Clone)]
+struct Lazy<'a>(
+    Rc<std::cell::OnceCell<Vec<&'a crate::Entity>>>,
+    &'a crate::Project,
+);
+
+impl<'a> Lazy<'a> {
+    fn get(&self) -> &[&'a crate::Entity] {
+        self.0.get_or_init(|| crate::geometry::terrains(self.1))
+    }
+}
 type V3 = [f32; 3];
 
 /// A mesh under construction, handed to Luau. Natives may draw into `mesh`.
@@ -204,8 +217,13 @@ pub(crate) const LUAU: &[crate::api::Luau] = &[
     ),
     crate::api::luau(
         "terrain.grid",
-        "(x: number, z: number) -> TerrainGrid?",
-        "The cells of the terrain under a plan point (the one `terrain.ground` reads), or nil.",
+        "(x: number, z: number, reach: number?) -> TerrainGrid?",
+        "The cells of the terrain under a plan point (the one `terrain.ground` reads): the finest drawn within `reach` m of it (default 0), or nil.",
+    ),
+    crate::api::luau(
+        "terrain.pieces",
+        "(ring: {Vec2}, holes: {{Vec2}}?) -> {{Vec2}}?",
+        "Plan triangles filling a ring less its holes, cut along the triangles the terrain under its first corner over one is drawn as (at every level of detail), so a surface draped from them lies over one terrain triangle each; nil when no corner is over a terrain.",
     ),
     crate::api::luau(
         "require",
@@ -392,16 +410,20 @@ pub(super) fn install<'scope, 'env>(
         })?,
     )?;
     let terrain = lua.create_table()?;
+    // The map's terrains, found once for every height looked up.
+    let found: Rc<std::cell::OnceCell<Vec<&crate::Entity>>> = Rc::default();
+    let terrains = Lazy(found, project);
+    let (for_grid, for_pieces) = (terrains.clone(), terrains.clone());
     terrain.set(
         "ground",
         scope.create_function(move |_, (x, z): (f32, f32)| {
-            Ok(crate::geometry::ground(project, [x, z]))
+            Ok(crate::geometry::ground_among(terrains.get(), [x, z]))
         })?,
     )?;
     terrain.set(
         "grid",
-        scope.create_function(
-            move |lua, (x, z): (f32, f32)| match crate::geometry::ground_grid(project, [x, z]) {
+        scope.create_function(move |lua, (x, z, reach): (f32, f32, Option<f32>)| {
+            match crate::geometry::ground_grid(for_grid.get(), [x, z], reach.unwrap_or(0.)) {
                 Some((origin, cell)) => {
                     let t = lua.create_table()?;
                     t.set("origin", origin)?;
@@ -409,8 +431,21 @@ pub(super) fn install<'scope, 'env>(
                     Ok(Some(t))
                 }
                 None => Ok(None),
-            },
-        )?,
+            }
+        })?,
+    )?;
+    terrain.set(
+        "pieces",
+        scope.create_function(move |_, (ring, holes): (Vec<V2>, Option<Vec<Vec<V2>>>)| {
+            match crate::geometry::ground_pieces(
+                for_pieces.get(),
+                &ring,
+                &holes.unwrap_or_default(),
+            ) {
+                Some(pieces) => pieces.map(Some).map_err(mlua::Error::runtime),
+                None => Ok(None),
+            }
+        })?,
     )?;
     globals.set("terrain", terrain)?;
 

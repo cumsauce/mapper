@@ -13,13 +13,14 @@
 //! - `terrain.under(terrain, surfaces, drop)`: sinks a terrain below flat
 //!   surfaces, never under their holes, see [`under`].
 use crate::generate::draw::*;
+use crate::heightfield::FieldMut;
 use crate::script::{State, give, read};
 use crate::{EntityKind, Project};
 use mlua::{Lua, Scope};
 use serde::Deserialize;
 use std::{
     cmp::Reverse,
-    collections::{BTreeSet, BinaryHeap, HashMap},
+    collections::{BinaryHeap, HashMap},
 };
 
 fn fail(error: impl ToString) -> mlua::Error {
@@ -294,112 +295,189 @@ pub(crate) fn level(project: &mut Project, terrain: &str, spec: &Level) -> Resul
         .get_mut(terrain)
         .ok_or_else(|| format!("no entity `{terrain}`"))?;
     let t = entity.transform.clone();
-    let EntityKind::Terrain {
-        width,
-        depth,
-        spacing,
-        heights,
-        holes,
-        ..
-    } = &mut entity.kind
-    else {
-        return Err(format!("`{terrain}` is not a terrain"));
-    };
     if t.rotation != [0.; 3] {
         return Err("rotated terrain cannot be levelled".into());
     }
-    let (w, d) = (*width as usize, *depth as usize);
-    let step = [*spacing * t.scale[0], *spacing * t.scale[2]];
+    let mut field =
+        FieldMut::of(&mut entity.kind).ok_or_else(|| format!("`{terrain}` is not a terrain"))?;
+    let frame = Frame(&t);
     let margin = margin.max(0.);
-    // Strongest pull at each sample, and the height it pulls to.
-    let mut pull = vec![(0_f32, 0_f32); w * d];
-    let ground_at = |p: V2| {
-        let x = ((p[0] - t.translation[0]) / step[0]).round();
-        let z = ((p[1] - t.translation[2]) / step[1]).round();
-        (x >= 0. && z >= 0. && (x as usize) < w && (z as usize) < d)
-            .then(|| t.translation[1] + heights[z as usize * w + x as usize] * t.scale[1])
-    };
-    // Only where it is deep, and a cell beyond each end for the mouth.
-    let near = step[0].max(step[1]) * 1.5;
-    let bores: Vec<(V3, V3, f32)> = corridors
-        .iter()
-        .flat_map(|surface| {
-            let deep: Vec<V3> = surface
-                .iter()
-                .map(|(a, ..)| *a)
-                .filter(|a| ground_at([a[0], a[2]]).is_some_and(|g| g - a[1] > tunnel))
-                .collect();
-            surface.iter().copied().filter(move |(a, ..)| {
-                deep.iter()
-                    .any(|d| length(sub([a[0], a[2]], [d[0], d[2]])) <= near)
-            })
-        })
-        .collect();
-    for (a, b, half) in pieces {
+    // Levelled ground gets samples LEVEL_DETAIL apart, so cuttings and
+    // embankments are sharp where they meet the road.
+    for (a, b, half) in &pieces {
         let reach = half + margin;
-        let range = |low: f32, high: f32, origin: f32, step: f32, count: usize| {
-            let first = ((low - reach - origin) / step).floor().max(0.) as usize;
-            let last = ((high + reach - origin) / step).ceil().max(-1.);
-            first..((last + 1.) as usize).min(count)
-        };
-        let xs = range(a[0].min(b[0]), a[0].max(b[0]), t.translation[0], step[0], w);
-        let zs = range(a[2].min(b[2]), a[2].max(b[2]), t.translation[2], step[1], d);
-        for k in zs {
-            for i in xs.clone() {
-                let p = [
-                    t.translation[0] + i as f32 * step[0],
-                    t.translation[2] + k as f32 * step[1],
-                ];
+        let (lo, hi) = frame.rect(
+            [a[0].min(b[0]) - reach, a[2].min(b[2]) - reach],
+            [a[0].max(b[0]) + reach, a[2].max(b[2]) + reach],
+        );
+        // Only the tiles the road's reach meets.
+        let (a, b) = (frame.local([a[0], a[2]]), frame.local([b[0], b[2]]));
+        let reach = reach / t.scale[0].abs();
+        field.refine_where(lo, hi, LEVEL_DETAIL / t.scale[0].abs(), |l, h| {
+            segment_meets_box(a, b, l, h, reach)
+        });
+    }
+    let near = field.view().spacing * t.scale[0].abs() * 1.5;
+    // Only where it is deep, and a cell beyond each end for the mouth.
+    let bores: Vec<(V3, V3, f32)> = {
+        let view = field.view();
+        let ground_at = |p: V2| view.height(frame.local(p)).map(|h| frame.up(h));
+        corridors
+            .iter()
+            .flat_map(|surface| {
+                let deep: Vec<V3> = surface
+                    .iter()
+                    .map(|(a, ..)| *a)
+                    .filter(|a| ground_at([a[0], a[2]]).is_some_and(|g| g - a[1] > tunnel))
+                    .collect();
+                surface.iter().copied().filter(move |(a, ..)| {
+                    deep.iter()
+                        .any(|d| length(sub([a[0], a[2]], [d[0], d[2]])) <= near)
+                })
+            })
+            .collect()
+    };
+    // Each sample is pulled by the piece that pulls it hardest: pieces are
+    // looked up in buckets as wide as the farthest reach.
+    let size = pieces
+        .iter()
+        .map(|(.., half)| half + margin)
+        .fold(1_f32, f32::max);
+    let cell = |x: f32, z: f32| ((x / size).floor() as i64, (z / size).floor() as i64);
+    let mut buckets: crate::heightfield::QuickMap<(i64, i64), Vec<usize>> = Default::default();
+    let mut whole: Option<(V2, V2)> = None;
+    for (n, (a, b, half)) in pieces.iter().enumerate() {
+        let reach = half + margin;
+        let (low, high) = (
+            [a[0].min(b[0]) - reach, a[2].min(b[2]) - reach],
+            [a[0].max(b[0]) + reach, a[2].max(b[2]) + reach],
+        );
+        let ((x0, z0), (x1, z1)) = (cell(low[0], low[1]), cell(high[0], high[1]));
+        for z in z0..=z1 {
+            for x in x0..=x1 {
+                buckets.entry((x, z)).or_default().push(n);
+            }
+        }
+        let (lo, hi) = frame.rect(low, high);
+        whole = Some(match whole {
+            None => (lo, hi),
+            Some((l, h)) => (
+                [l[0].min(lo[0]), l[1].min(lo[1])],
+                [h[0].max(hi[0]), h[1].max(hi[1])],
+            ),
+        });
+    }
+    if let Some((lo, hi)) = whole {
+        field.edit(lo, hi, |_, sample| {
+            let p = frame.world(sample.p);
+            let ground = frame.up(sample.h);
+            let mut best: Option<(f32, f32)> = None;
+            for &n in buckets.get(&cell(p[0], p[1])).into_iter().flatten() {
+                let (a, b, half) = pieces[n];
+                let reach = half + margin;
                 let (distance, _, q) = crate::geom::nearest(&[a, b], p);
-                let ground = t.translation[1] + heights[k * w + i] * t.scale[1];
                 if distance > reach || q[1] - ground > clear || ground - q[1] > tunnel {
                     continue;
                 }
                 let x = ((distance - half) / margin.max(1e-3)).clamp(0., 1.);
                 let weight = 1. - x * x * (3. - 2. * x);
                 let target = q[1] - 0.1;
-                let best = &mut pull[k * w + i];
-                if weight > best.0 || (weight == best.0 && target < best.1) {
-                    *best = (weight, target);
+                if best.is_none_or(|(w, t)| weight > w || (weight == w && target < t)) {
+                    best = Some((weight, target));
                 }
             }
-        }
-    }
-    for (height, (weight, target)) in heights.iter_mut().zip(pull) {
-        let local = (target - t.translation[1]) / t.scale[1];
-        *height += (local - *height) * weight;
+            match best {
+                Some((weight, target)) => sample.h + (frame.down(target) - sample.h) * weight,
+                None => sample.h,
+            }
+        });
     }
     // Open the ground where it would cross the inside of a tunnel.
-    holes.clear();
-    let mut open = BTreeSet::new();
+    field.clear_holes();
     for (a, b, half) in bores {
-        let reach = half + step[0].max(step[1]) * 0.5;
-        let cells = |low: f32, high: f32, origin: f32, step: f32, count: usize| {
-            let first = ((low - reach - origin) / step).floor().max(0.) as usize;
-            let last = ((high + reach - origin) / step).floor().max(-1.);
-            first..((last + 1.) as usize).min(count - 1)
-        };
-        let xs = cells(a[0].min(b[0]), a[0].max(b[0]), t.translation[0], step[0], w);
-        let zs = cells(a[2].min(b[2]), a[2].max(b[2]), t.translation[2], step[1], d);
-        for k in zs {
-            for i in xs.clone() {
-                let middle = [
-                    t.translation[0] + (i as f32 + 0.5) * step[0],
-                    t.translation[2] + (k as f32 + 0.5) * step[1],
-                ];
-                let (distance, _, q) = crate::geom::nearest(&[a, b], middle);
-                let corners = [(i, k), (i + 1, k), (i, k + 1), (i + 1, k + 1)]
-                    .map(|(x, z)| t.translation[1] + heights[z * w + x] * t.scale[1]);
-                let low = corners.into_iter().fold(f32::MAX, f32::min);
-                let high = corners.into_iter().fold(f32::MIN, f32::max);
-                if distance <= reach && low < q[1] + bore && high > q[1] + 0.2 {
-                    open.insert((k * (w - 1) + i) as u32);
-                }
-            }
-        }
+        let reach = half + near / 3.;
+        let (lo, hi) = frame.rect(
+            [a[0].min(b[0]) - reach, a[2].min(b[2]) - reach],
+            [a[0].max(b[0]) + reach, a[2].max(b[2]) + reach],
+        );
+        field.set_holes(lo, hi, |view, cell| {
+            let s = view.spacing_of(cell.level) * t.scale[0].abs();
+            let (distance, _, q) = crate::geom::nearest(&[a, b], frame.world(cell.middle));
+            let corners = cell.corners.map(|h| frame.up(h));
+            let low = corners.into_iter().fold(f32::MAX, f32::min);
+            let high = corners.into_iter().fold(f32::MIN, f32::max);
+            (distance <= half + s * 0.5 && low < q[1] + bore && high > q[1] + 0.2).then_some(true)
+        });
     }
-    holes.extend(open);
     Ok(())
+}
+
+/// Meters between the samples of ground levelled under a road.
+const LEVEL_DETAIL: f32 = 0.5;
+/// Whether the segment from `a` to `b` comes within `reach` of the box.
+fn segment_meets_box(a: V2, b: V2, lo: V2, hi: V2, reach: f32) -> bool {
+    let (lo, hi) = (
+        [lo[0] - reach, lo[1] - reach],
+        [hi[0] + reach, hi[1] + reach],
+    );
+    // Clip the segment to the grown box (Liang-Barsky); close enough near
+    // the box's corners.
+    let d = [b[0] - a[0], b[1] - a[1]];
+    let (mut t0, mut t1) = (0_f32, 1_f32);
+    for axis in 0..2 {
+        if d[axis].abs() < 1e-9 {
+            if a[axis] < lo[axis] || a[axis] > hi[axis] {
+                return false;
+            }
+            continue;
+        }
+        let (mut u, mut v) = (
+            (lo[axis] - a[axis]) / d[axis],
+            (hi[axis] - a[axis]) / d[axis],
+        );
+        if u > v {
+            std::mem::swap(&mut u, &mut v);
+        }
+        t0 = t0.max(u);
+        t1 = t1.min(v);
+    }
+    t0 <= t1
+}
+
+/// A terrain's frame: plan and height conversions between the world and
+/// the terrain's own units (it is never rotated here).
+#[derive(Clone, Copy)]
+struct Frame<'t>(&'t crate::Transform);
+
+impl Frame<'_> {
+    fn local(&self, p: V2) -> V2 {
+        let t = self.0;
+        [
+            (p[0] - t.translation[0]) / t.scale[0],
+            (p[1] - t.translation[2]) / t.scale[2],
+        ]
+    }
+    fn world(&self, p: V2) -> V2 {
+        let t = self.0;
+        [
+            t.translation[0] + p[0] * t.scale[0],
+            t.translation[2] + p[1] * t.scale[2],
+        ]
+    }
+    fn up(&self, h: f32) -> f32 {
+        self.0.translation[1] + h * self.0.scale[1]
+    }
+    fn down(&self, y: f32) -> f32 {
+        (y - self.0.translation[1]) / self.0.scale[1]
+    }
+    /// A world plan rectangle in the terrain's own units.
+    fn rect(&self, lo: V2, hi: V2) -> (V2, V2) {
+        let (a, b) = (self.local(lo), self.local(hi));
+        (
+            [a[0].min(b[0]), a[1].min(b[1])],
+            [a[0].max(b[0]), a[1].max(b[1])],
+        )
+    }
 }
 
 /// Cuts a channel into a terrain along the points, whose heights are the
@@ -420,45 +498,47 @@ pub(crate) fn carve(
         .get_mut(terrain)
         .ok_or_else(|| format!("no entity `{terrain}`"))?;
     let t = entity.transform.clone();
-    let EntityKind::Terrain {
-        width: columns,
-        depth: rows,
-        spacing,
-        heights,
-        ..
-    } = &mut entity.kind
-    else {
-        return Err(format!("`{terrain}` is not a terrain"));
-    };
     if t.rotation != [0.; 3] {
         return Err("rotated terrain cannot be carved".into());
     }
+    let mut field =
+        FieldMut::of(&mut entity.kind).ok_or_else(|| format!("`{terrain}` is not a terrain"))?;
+    let frame = Frame(&t);
     // The bank climbs as far again as the water is deep, twice over.
     let bank = depth * 2.;
-    let (w, d) = (*columns as usize, *rows as usize);
-    for k in 0..d {
-        for i in 0..w {
-            let p = [
-                t.translation[0] + i as f32 * *spacing * t.scale[0],
-                t.translation[2] + k as f32 * *spacing * t.scale[2],
-            ];
-            let (distance, _, q) = crate::geom::nearest(points, p);
-            let out = distance - width / 2.;
-            if out > bank {
-                continue;
-            }
-            let bed = if out <= 0. {
-                // Deepest in the middle.
-                q[1] - depth * (1. - (distance / (width / 2.)).powi(4)).max(0.25)
-            } else {
-                q[1] - depth * 0.25 + (depth * 0.25 + 1.) * out / bank
-            };
-            let ground = t.translation[1] + heights[k * w + i] * t.scale[1];
-            if bed < ground {
-                heights[k * w + i] = (bed - t.translation[1]) / t.scale[1];
-            }
+    let reach = width / 2. + bank;
+    let lo = [
+        points.iter().map(|p| p[0]).fold(f32::MAX, f32::min) - reach,
+        points.iter().map(|p| p[2]).fold(f32::MAX, f32::min) - reach,
+    ];
+    let hi = [
+        points.iter().map(|p| p[0]).fold(f32::MIN, f32::max) + reach,
+        points.iter().map(|p| p[2]).fold(f32::MIN, f32::max) + reach,
+    ];
+    let (lo, hi) = frame.rect(lo, hi);
+    field.refine(
+        lo,
+        hi,
+        (width / 8.).clamp(LEVEL_DETAIL, 2.) / t.scale[0].abs(),
+    );
+    field.edit(lo, hi, |_, sample| {
+        let (distance, _, q) = crate::geom::nearest(points, frame.world(sample.p));
+        let out = distance - width / 2.;
+        if out > bank {
+            return sample.h;
         }
-    }
+        let bed = if out <= 0. {
+            // Deepest in the middle.
+            q[1] - depth * (1. - (distance / (width / 2.)).powi(4)).max(0.25)
+        } else {
+            q[1] - depth * 0.25 + (depth * 0.25 + 1.) * out / bank
+        };
+        if bed < frame.up(sample.h) {
+            frame.down(bed)
+        } else {
+            sample.h
+        }
+    });
     Ok(())
 }
 
@@ -500,11 +580,11 @@ fn sunk(lua: &Lua, value: mlua::Value) -> mlua::Result<Sunk> {
 }
 
 /// Sinks a terrain below surfaces drawn over it, so none shows through. Each
-/// surface's outline is a ring of three or more `[x, y, z]` points, fanned
-/// into triangles from its first point. Terrain samples inside a surface (and
+/// surface's outline is a ring of three or more `[x, y, z]` points, filled
+/// with triangles. Terrain samples inside a surface (and
 /// in none of its holes) follow it `drop` meters beneath, and the samples
-/// round any point of it outside its holes (looked at every meter) are never
-/// above that. Returns how many samples it moved.
+/// round any point of it outside its holes (looked at as finely as the
+/// terrain is drawn there, at least every meter) are never above that. Returns how many samples it moved.
 pub(crate) fn under(
     project: &mut Project,
     terrain: &str,
@@ -516,23 +596,12 @@ pub(crate) fn under(
         .get_mut(terrain)
         .ok_or_else(|| format!("no entity `{terrain}`"))?;
     let t = entity.transform.clone();
-    let EntityKind::Terrain {
-        width,
-        depth,
-        spacing,
-        heights,
-        ..
-    } = &mut entity.kind
-    else {
-        return Err(format!("`{terrain}` is not a terrain"));
-    };
     if t.rotation != [0.; 3] {
         return Err("rotated terrain cannot be sunk".into());
     }
-    let (w, d) = (*width as usize, *depth as usize);
-    let step = [*spacing * t.scale[0], *spacing * t.scale[2]];
-    let mut follow = vec![f32::MAX; w * d];
-    let mut ceiling = vec![f32::MAX; w * d];
+    let mut field =
+        FieldMut::of(&mut entity.kind).ok_or_else(|| format!("`{terrain}` is not a terrain"))?;
+    let frame = Frame(&t);
     let weights = |p: V2, a: V3, b: V3, c: V3| {
         let det = (b[2] - c[2]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[2] - c[2]);
         if det.abs() < 1e-9 {
@@ -543,60 +612,93 @@ pub(crate) fn under(
         let w = 1. - u - v;
         (u >= -1e-4 && v >= -1e-4 && w >= -1e-4).then(|| u * a[1] + v * b[1] + w * c[1])
     };
-    for surface in surfaces {
-        let ring = &surface.outline;
-        for i in 1..ring.len().saturating_sub(1) {
-            let (a, b, c) = (ring[0], ring[i], ring[i + 1]);
-            let low = [a[0].min(b[0]).min(c[0]), a[2].min(b[2]).min(c[2])];
-            let high = [a[0].max(b[0]).max(c[0]), a[2].max(b[2]).max(c[2])];
-            // Terrain samples inside follow the surface.
-            let first = |v: f32, o: f32, s: f32| ((v - o) / s).floor().max(0.) as usize;
-            let (x0, x1) = (
-                first(low[0], t.translation[0], step[0]),
-                first(high[0], t.translation[0], step[0]) + 1,
-            );
-            let (z0, z1) = (
-                first(low[1], t.translation[2], step[1]),
-                first(high[1], t.translation[2], step[1]) + 1,
-            );
-            for k in z0..=z1.min(d.saturating_sub(1)) {
-                for n in x0..=x1.min(w.saturating_sub(1)) {
-                    let p = [
-                        t.translation[0] + n as f32 * step[0],
-                        t.translation[2] + k as f32 * step[1],
-                    ];
+    // Sinking keeps the detail the terrain has: it adds none.
+    let pad = field.view().spacing * t.scale[0].abs();
+    let mut follow: crate::heightfield::QuickMap<(u8, i64, i64), f32> = Default::default();
+    let mut ceiling: crate::heightfield::QuickMap<(u8, i64, i64), f32> = Default::default();
+    let mut whole: Option<(V2, V2)> = None;
+    {
+        let view = field.view();
+        let levels: Vec<u8> = view.levels().collect();
+        for surface in surfaces {
+            let ring = &surface.outline;
+            let plan: Vec<V2> = ring.iter().map(|p| [p[0], p[2]]).collect();
+            let triangles = crate::geom::rings::fill(&plan, &[]).unwrap_or_default();
+            for [i, j, k] in triangles {
+                let (a, b, c) = (ring[i], ring[j], ring[k]);
+                let low = [a[0].min(b[0]).min(c[0]), a[2].min(b[2]).min(c[2])];
+                let high = [a[0].max(b[0]).max(c[0]), a[2].max(b[2]).max(c[2])];
+                let (lo, hi) = frame.rect(low, high);
+                let reach = pad;
+                let (wlo, whi) = frame.rect(
+                    [low[0] - reach, low[1] - reach],
+                    [high[0] + reach, high[1] + reach],
+                );
+                whole = Some(match whole {
+                    None => (wlo, whi),
+                    Some((l, h)) => (
+                        [l[0].min(wlo[0]), l[1].min(wlo[1])],
+                        [h[0].max(whi[0]), h[1].max(whi[1])],
+                    ),
+                });
+                // Terrain samples inside follow the surface.
+                view.samples(lo, hi, &mut |sample| {
+                    let p = frame.world(sample.p);
                     if let Some(y) = weights(p, a, b, c)
                         && !surface.open(p)
                     {
-                        let at = &mut follow[k * w + n];
+                        let at = follow
+                            .entry((sample.level, sample.i, sample.j))
+                            .or_insert(f32::MAX);
                         *at = at.min(y - drop);
                     }
+                });
+                // And no sample next to any point of it stands above it:
+                // points at most a cell of the finest level here apart.
+                let middle = frame.local([(low[0] + high[0]) / 2., (low[1] + high[1]) / 2.]);
+                let radius = (high[0] - low[0]).hypot(high[1] - low[1]) / 2. / t.scale[0].abs();
+                let step = (view.finest_near(middle, radius) * t.scale[0].abs()).min(1.);
+                let (nx, nz) = (
+                    (((high[0] - low[0]) / step).ceil() as usize).max(1),
+                    (((high[1] - low[1]) / step).ceil() as usize).max(1),
+                );
+                // A grid over it, and its edges, so no cell along them is missed.
+                let mut points = Vec::new();
+                for j in 0..=nz {
+                    for m in 0..=nx {
+                        points.push([
+                            low[0] + (high[0] - low[0]) * m as f32 / nx as f32,
+                            low[1] + (high[1] - low[1]) * j as f32 / nz as f32,
+                        ]);
+                    }
                 }
-            }
-            // And no sample next to any point of it stands above it.
-            let (nx, nz) = (
-                ((high[0] - low[0]).ceil() as usize).max(1),
-                ((high[1] - low[1]).ceil() as usize).max(1),
-            );
-            for j in 0..=nz {
-                for m in 0..=nx {
-                    let p = [
-                        low[0] + (high[0] - low[0]) * m as f32 / nx as f32,
-                        low[1] + (high[1] - low[1]) * j as f32 / nz as f32,
-                    ];
+                for (u, v) in [(a, b), (b, c), (c, a)] {
+                    let n = ((u[0] - v[0]).hypot(u[2] - v[2]) / step * 2.)
+                        .ceil()
+                        .max(1.) as usize;
+                    for k in 0..=n {
+                        let f = k as f32 / n as f32;
+                        points.push([u[0] + (v[0] - u[0]) * f, u[2] + (v[2] - u[2]) * f]);
+                    }
+                }
+                for p in points {
                     let Some(y) = weights(p, a, b, c) else {
                         continue;
                     };
                     if surface.open(p) {
                         continue;
                     }
-                    let fx = (p[0] - t.translation[0]) / step[0];
-                    let fz = (p[1] - t.translation[2]) / step[1];
-                    for k in [fz.floor(), fz.ceil()] {
-                        for n in [fx.floor(), fx.ceil()] {
-                            if n >= 0. && k >= 0. && (n as usize) < w && (k as usize) < d {
-                                let at = &mut ceiling[k as usize * w + n as usize];
-                                *at = at.min(y - drop);
+                    let q = frame.local(p);
+                    for &level in &levels {
+                        let s = view.spacing_of(level);
+                        let (fx, fz) = (q[0] / s, q[1] / s);
+                        for k in [fz.floor(), fz.ceil()] {
+                            for n in [fx.floor(), fx.ceil()] {
+                                let key = (level, n as i64, k as i64);
+                                if view.sample(level, key.1, key.2).is_some() {
+                                    let at = ceiling.entry(key).or_insert(f32::MAX);
+                                    *at = at.min(y - drop);
+                                }
                             }
                         }
                     }
@@ -604,20 +706,24 @@ pub(crate) fn under(
             }
         }
     }
-    let mut moved = 0;
-    for ((height, follow), ceiling) in heights.iter_mut().zip(follow).zip(ceiling) {
-        let mut target = if follow < f32::MAX { follow } else { f32::MAX };
-        target = target.min(ceiling);
+    let Some((lo, hi)) = whole else {
+        return Ok(0);
+    };
+    let moved = field.edit(lo, hi, |_, sample| {
+        let key = (sample.level, sample.i, sample.j);
+        let follow = follow.get(&key).copied().unwrap_or(f32::MAX);
+        let target = follow.min(ceiling.get(&key).copied().unwrap_or(f32::MAX));
         if target == f32::MAX {
-            continue;
+            return sample.h;
         }
-        let local = (target - t.translation[1]) / t.scale[1];
+        let local = frame.down(target);
         // Samples only follow a surface down or where one was set to follow.
-        if (local - *height).abs() > 1e-4 && (follow < f32::MAX || local < *height) {
-            *height = local;
-            moved += 1;
+        if (local - sample.h).abs() > 1e-4 && (follow < f32::MAX || local < sample.h) {
+            local
+        } else {
+            sample.h
         }
-    }
+    });
     Ok(moved)
 }
 
@@ -630,8 +736,13 @@ pub(crate) const LUAU: &[crate::api::Luau] = &[
     ),
     crate::api::luau(
         "terrain.grid",
-        "(x: number, z: number) -> TerrainGrid?",
-        "The cells of the terrain under a plan point (the one `terrain.ground` reads), or nil.",
+        "(x: number, z: number, reach: number?) -> TerrainGrid?",
+        "The cells of the terrain under a plan point (the one `terrain.ground` reads): the finest drawn within `reach` m of it (default 0), or nil.",
+    ),
+    crate::api::luau(
+        "terrain.pieces",
+        "(ring: {Vec2}, holes: {{Vec2}}?) -> {{Vec2}}?",
+        "Plan triangles filling a ring less its holes, cut along the triangles the terrain under its first corner over one is drawn as (at every level of detail), so a surface draped from them lies over one terrain triangle each; nil when no corner is over a terrain.",
     ),
     crate::api::luau(
         "terrain.height",
@@ -695,14 +806,31 @@ pub(crate) fn install<'scope, 'env, 'p>(
     )?;
     terrain.set(
         "grid",
-        scope.create_function(|lua, (x, z): (f32, f32)| {
-            match crate::geometry::ground_grid(state.borrow().0, [x, z]) {
+        scope.create_function(|lua, (x, z, reach): (f32, f32, Option<f32>)| {
+            match crate::geometry::ground_grid(
+                &crate::geometry::terrains(state.borrow().0),
+                [x, z],
+                reach.unwrap_or(0.),
+            ) {
                 Some((origin, cell)) => {
                     let t = lua.create_table()?;
                     t.set("origin", origin)?;
                     t.set("cell", cell)?;
                     Ok(Some(t))
                 }
+                None => Ok(None),
+            }
+        })?,
+    )?;
+    terrain.set(
+        "pieces",
+        scope.create_function(|_, (ring, holes): (Vec<V2>, Option<Vec<Vec<V2>>>)| {
+            match crate::geometry::ground_pieces(
+                &crate::geometry::terrains(state.borrow().0),
+                &ring,
+                &holes.unwrap_or_default(),
+            ) {
+                Some(pieces) => pieces.map(Some).map_err(fail),
                 None => Ok(None),
             }
         })?,

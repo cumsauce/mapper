@@ -215,6 +215,7 @@ pub(super) fn describe_operation(kind: Option<&str>) -> Result<Value, String> {
                 material: None,
                 layers: Default::default(),
                 holes: Vec::new(),
+                tiles: Default::default(),
             },
             "Create or update a height field with at least 2 by 2 samples, positive finite spacing, and width times depth finite heights. BSN export requires no rotation and equal positive X/Z scale.",
         ),

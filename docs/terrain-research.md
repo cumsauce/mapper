@@ -112,6 +112,19 @@ That is enough for CDLOD without forking the renderer.
    for, or writes the tiles with their levels. Colliders are a heightfield
    per tile.
 
+**Built (phase 1, `src/heightfield.rs`).** The base grid stays as it was
+(paint layers, routes and contours read it, and every edit writes it too);
+sparse tiles of 32 cells at half, a quarter... of its spacing (down to
+0.25 m) lie over it where edits asked for detail. Tile heights sit on a
+2 mm lattice, planar-predicted, varint- and zstd-coded and kept as one
+base64 string field per tile, so an edit stores only the tiles it touched.
+Holes are kept per tile cell, so a tunnel mouth opens at the tile's
+spacing. Where a fine tile meets coarser ground its border vertices are
+pinned to the coarse surface (no cracks, no skirts), and `terrain.ground`
+reads the surface exactly as drawn. Normals are per vertex. Not built:
+bicubic upsampling (refining samples the drawn triangles), folding tiles
+back, `terrain_heights`, CDLOD and detail displacement.
+
 What to build first: the tiles, refine on edit, the compressed storage and
 the smooth normals. Together they make the city's banks and roads sharp at
 0.5 m where they are, and keep fields and hills at 4 m. CDLOD and detail

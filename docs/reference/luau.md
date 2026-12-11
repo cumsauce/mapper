@@ -114,7 +114,8 @@ Definitions for editors: [`types/script.d.luau`](../../types/script.d.luau).
 | Name | Type | |
 | --- | --- | --- |
 | `terrain.ground` | `(x: number, z: number) -> number?` | The terrain height under a plan point, or nil. |
-| `terrain.grid` | `(x: number, z: number) -> TerrainGrid?` | The cells of the terrain under a plan point (the one `terrain.ground` reads), or nil. |
+| `terrain.grid` | `(x: number, z: number, reach: number?) -> TerrainGrid?` | The cells of the terrain under a plan point (the one `terrain.ground` reads): the finest drawn within `reach` m of it (default 0), or nil. |
+| `terrain.pieces` | `(ring: {Vec2}, holes: {{Vec2}}?) -> {{Vec2}}?` | Plan triangles filling a ring less its holes, cut along the triangles the terrain under its first corner over one is drawn as (at every level of detail), so a surface draped from them lies over one terrain triangle each; nil when no corner is over a terrain. |
 | `terrain.height` | `(terrain: string, x: number, z: number) -> number?` | One terrain's height under a plan point, or nil off it. |
 | `terrain.route` | `(terrain: string, from: Vec2, to: Vec2, max_grade: number, water: number?, favored: {Vec2}?) -> {Vec3}` | A gentle way over a terrain; ground near `favored` points is cheaper. |
 | `terrain.level` | `(terrain: string, spec: Level) -> ()` | Level a terrain under capsules, tunnelling under deep corridors. |
@@ -229,7 +230,8 @@ Definitions for editors: [`types/generator.d.luau`](../../types/generator.d.luau
 | Name | Type | |
 | --- | --- | --- |
 | `terrain.ground` | `(x: number, z: number) -> number?` | The terrain height under a plan point, or nil. |
-| `terrain.grid` | `(x: number, z: number) -> TerrainGrid?` | The cells of the terrain under a plan point (the one `terrain.ground` reads), or nil. |
+| `terrain.grid` | `(x: number, z: number, reach: number?) -> TerrainGrid?` | The cells of the terrain under a plan point (the one `terrain.ground` reads): the finest drawn within `reach` m of it (default 0), or nil. |
+| `terrain.pieces` | `(ring: {Vec2}, holes: {{Vec2}}?) -> {{Vec2}}?` | Plan triangles filling a ring less its holes, cut along the triangles the terrain under its first corner over one is drawn as (at every level of detail), so a surface draped from them lies over one terrain triangle each; nil when no corner is over a terrain. |
 
 ### `Ctx`
 

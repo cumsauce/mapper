@@ -111,33 +111,21 @@ end
 -- Most cells one ring is cut into; a larger ring gets coarser cells.
 local MOST = 6000
 
--- `grid` (from terrain.grid), if given, cuts along the terrain's own cells
--- and the diagonals they are drawn with instead, so a draped surface's
--- pieces each lie over one terrain triangle and follow it exactly.
-function M.pieces(ring, cell, holes, grid)
+function M.pieces(ring, cell, holes)
 	local lo, hi = { math.huge, math.huge }, { -math.huge, -math.huge }
 	for _, p in ring do
 		lo = { math.min(lo[1], p[1]), math.min(lo[2], p[2]) }
 		hi = { math.max(hi[1], p[1]), math.max(hi[2], p[2]) }
 	end
-	local origin, size = { 0, 0 }, { cell, cell }
-	if grid and ((hi[1] - lo[1]) / grid.cell[1] + 1) * ((hi[2] - lo[2]) / grid.cell[2] + 1) <= MOST * 4 then
-		origin, size = grid.origin, grid.cell
-	else
-		grid = nil
-		while ((hi[1] - lo[1]) / cell + 1) * ((hi[2] - lo[2]) / cell + 1) > MOST do
-			cell *= 1.5
-		end
-		size = { cell, cell }
+	while ((hi[1] - lo[1]) / cell + 1) * ((hi[2] - lo[2]) / cell + 1) > MOST do
+		cell *= 1.5
 	end
+	local origin, size = { 0, 0 }, { cell, cell }
 	local function u(p)
 		return (p[1] - origin[1]) / size[1]
 	end
 	local function w(p)
 		return (p[2] - origin[2]) / size[2]
-	end
-	local function diagonal(p)
-		return u(p) + w(p)
 	end
 	local out = {}
 	local function emit(poly)
@@ -173,13 +161,7 @@ function M.pieces(ring, cell, holes, grid)
 				for j = math.floor(w0), math.floor(w1) do
 					local poly = cut(cut(column, w, j, true), w, j + 1, false)
 					if #poly >= 3 then
-						if grid then
-							-- The two triangles the terrain draws this cell as.
-							emit(cut(poly, diagonal, i + j + 1, false))
-							emit(cut(poly, diagonal, i + j + 1, true))
-						else
-							emit(poly)
-						end
+						emit(poly)
 					end
 				end
 			end
