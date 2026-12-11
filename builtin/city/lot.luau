@@ -292,7 +292,11 @@ local function build(ctx, e)
 					if fits and chance(7000 + count) < cars then
 						local p = world_of(q)
 						local id = e.id .. "#car" .. count
-						place.stand(ctx, d, e, props, "parked_car", id, vec.at(p, height(p)), facing)
+						-- A car model sits along the ground's slope.
+						local ahead = height(vec.add(p, vec.scale(facing, 2)))
+						local behind = height(vec.sub(p, vec.scale(facing, 2)))
+						local rise = (ahead - behind) / 4
+						place.stand(ctx, d, e, props, "parked_car", id, vec.at(p, height(p)), facing, rise)
 					end
 					x = x + BAY
 				end

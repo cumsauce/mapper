@@ -6,6 +6,7 @@
 -- (scissor) strips, split level, or a helix tower; `auto` picks the one
 -- that fits the most bays.
 local v = require("vec")
+local plinth = require("building/plinth")
 local S = require("interior/solids")
 local shape = require("interior/shape")
 local layouts = require("building/garage_layouts")
@@ -388,6 +389,7 @@ function M.build(ctx, e, facade, g, ring, col)
 	end
 	local stalls = {}
 	local d = render(G, lay, facade, stalls)
+	plinth.draw(d, e, G.concrete, ring, G.base)
 	d:emit(e.id, e.name, e.group, "all")
 	if col then
 		garage_data.publish(ctx, e, G, lay, stalls, ring, col)

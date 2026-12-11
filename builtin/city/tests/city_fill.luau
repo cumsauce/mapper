@@ -22,7 +22,7 @@ return {
 		end
 	end,
 
-	city_fill_sinks_the_terrain_and_seats_buildings_on_the_lowest_ground = function()
+	city_fill_sinks_the_terrain_and_seats_buildings_on_plinths = function()
 		t.hill_block()
 		map.shape({ op = "city_fill", id = "m", district = "houses", seed = 4 })
 		local worst, floating, buildings = -1e9, -1e9, 0
@@ -34,17 +34,18 @@ return {
 		end
 		for _, e in map.list("building") do
 			buildings += 1
+			local foot = e.transform.translation[2] - (e.kind.plinth or 0)
 			for _, p in e.kind.footprint do
 				local at = surface(block, p[1], p[2])
 				if at then
-					floating = math.max(floating, e.transform.translation[2] - at)
+					floating = math.max(floating, foot - at)
 				end
 			end
 		end
 		assert(buildings > 3, `{buildings} buildings`)
 		-- Terrain sits at least 0.2 m under every ground (sunk 0.35 m at its
 		-- nodes; the outline, a point every 6 m, runs between them), and no
-		-- building hovers.
+		-- building's plinth hovers.
 		assert(worst < -0.2, `terrain {worst} m from a ground`)
 		assert(floating < 0.05, `a building floats {floating} m`)
 		-- Without sinking, the same hills poke through the ground.
@@ -110,5 +111,66 @@ return {
 		assert(walk and ground, `walk {walk} ground {ground}`)
 		assert(walk > 4, `the sidewalk at the crest stands at {walk}`)
 		assert(math.abs(ground - walk) < 0.12, `the ground at {ground}, its sidewalk at {walk}`)
+	end,
+	buildings_step_up_a_steep_street_on_plinths = function()
+		-- Two streets climb 8% east; the block between fills with midtown.
+		local function y(x)
+			return 0.08 * x
+		end
+		for _, z in { -30, 30 } do
+			map.shape({ op = "road", id = `x{z}`, points = { { -70, y(-70), z }, { 70, y(70), z } } })
+		end
+		for _, x in { -50, 50 } do
+			map.shape({ op = "road", id = `z{x}`, points = { { x, y(x), -45 }, { x, y(x), 45 } } })
+		end
+		map.shape({ op = "city_fill", id = "b", near = { 0, 0 }, district = "midtown", seed = 2 })
+		local block = map.get("b-1").kind.outline
+		local edge = {}
+		for i, p in block do
+			edge[i] = { p[1], 0, p[3] }
+		end
+		edge[#edge + 1] = edge[1]
+		local buildings, buried, floating, widest = 0, -1e9, -1e9, 0
+		for _, e in map.list("building") do
+			buildings += 1
+			local base = e.transform.translation[2]
+			local fp = e.kind.footprint
+			-- The front: the side whose middle is nearest the street.
+			local front, near = nil, math.huge
+			for i, a in fp do
+				local b = fp[i % #fp + 1]
+				local m = { (a[1] + b[1]) / 2, (a[2] + b[2]) / 2 }
+				local d = geo.nearest(edge, m)
+				if d < near then
+					front, near = { a, b }, d
+				end
+			end
+			local a, b = front[1], front[2]
+			if math.abs(b[1] - a[1]) > math.abs(b[2] - a[2]) then
+				widest = math.max(widest, math.abs(b[1] - a[1]))
+			end
+			-- Along the front the street is never far above the floor.
+			for k = 0, 8 do
+				local p = { a[1] + (b[1] - a[1]) * k / 8, a[2] + (b[2] - a[2]) * k / 8 }
+				local at = surface(block, p[1], p[2])
+				if at then
+					buried = math.max(buried, at - base)
+				end
+			end
+			-- Nowhere under it is the plinth's foot above the ground.
+			local foot = base - (e.kind.plinth or 0)
+			for _, p in fp do
+				local at = surface(block, p[1], p[2])
+				if at then
+					floating = math.max(floating, foot - at)
+				end
+			end
+		end
+		assert(buildings > 8, `{buildings} buildings`)
+		-- A lot's front climbs at most a meter: 12.5 m at 8%.
+		assert(widest < 13, `a lot {widest} m wide along the climbing street`)
+		assert(buried < 0.6, `a front buried {buried} m`)
+		assert(floating < 0.02, `a plinth floats {floating} m`)
+		t.no_warnings("steep midtown")
 	end,
 }

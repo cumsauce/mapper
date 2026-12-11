@@ -6,6 +6,19 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
 
 ## Current checkpoint
 
+- City plugin slope awareness (Dec 10, 2026), verified on `~/Documents/city.map`
+  (all six districts refilled, audit clean). Buildings sit at the ground in
+  the middle of their front, not the lowest ground, so doors meet the
+  sidewalk; a new building `plinth` (meters, drawn in `lib/building/plinth`,
+  garages too) walls them down to the lowest ground so nothing floats; where
+  a street climbs more than 1 m across a lot, `plan.lots` narrows lots (to
+  8 m) so buildings step up the hill. Parked cars (road and lot models)
+  pitch along the grade (`props.rotation`). Tests:
+  `city_fill/buildings_step_up_a_steep_street_on_plinths` (old code: 18.6 m
+  lots), `road_props/parked_cars_sit_along_a_climbing_street` (old: ends
+  0.22 m apart). Open: the back of a building on a cross-slope still cuts
+  into the hill (lower back windows hidden); built-in lot cars are boxes and
+  do not pitch; benches and bus stops stand level.
 - Hilly city fixes (Dec 10, 2026), verified on `~/Documents/city.map` in the
   installed app (audit clean, `view_map` renders of the plaza and a
   boulevard corner):

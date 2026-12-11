@@ -405,7 +405,7 @@ the garage gets one level.
 - `{"op":"city_fill","id":"old-town","district":"midtown"}` fills blocks (ground
   fully enclosed by roads) with lots, buildings and open ground. Choose
   blocks with `near: [x, z]` or `within: [x0, z0, x1, z1]`; `seed` varies the
-  result and `lit` (0 to 1) lights windows. With a terrain on the map (or `terrain` named) it sinks the terrain at least 0.35 m under every ground it writes, and each building stands on the lowest ground under it, so on a slope the uphill side is buried and nothing hovers; `level: false` leaves the terrain alone. It writes ordinary `building` and
+  result and `lit` (0 to 1) lights windows. With a terrain on the map (or `terrain` named) it sinks the terrain at least 0.35 m under every ground it writes, and each building stands at the ground in the middle of its front (its door meets the sidewalk), on a `plinth` wall down to the lowest ground under it so nothing hovers; where a street climbs more than 1 m across a lot, lots narrow (to 8 m at least) so the buildings step up the hill with it; `level: false` leaves the terrain alone. It writes ordinary `building` and
   `ground` entities in group `id`; running it again with that `id` replaces
   them, hand edits included.
 - Districts are `downtown`, `midtown`, `houses`, `industrial`, `park`,

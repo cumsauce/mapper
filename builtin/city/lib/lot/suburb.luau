@@ -191,7 +191,7 @@ function M.layout(F, ring)
 		taken[#taken + 1] = lot.corners
 		F.house(lot)
 	end
-	for _, lot in plan.lots(ring, "suburb", clear) do
+	for _, lot in plan.lots(ring, "suburb", clear, F.height) do
 		house(lot)
 	end
 	for _, street in streets do

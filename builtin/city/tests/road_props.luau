@@ -62,4 +62,46 @@ return {
 		local err = generated.export_error()
 		assert(err == nil, `export fails: {err}`)
 	end,
+	parked_cars_sit_along_a_climbing_street = function()
+		-- An avenue climbing 8%: a car's wheels meet the road at both ends.
+		map.shape({
+			op = "road",
+			id = "a",
+			preset = "avenue",
+			points = { { -90, -7.2, 0 }, { 90, 7.2, 0 } },
+			profile = { props = { parked_car = {} } },
+		})
+		-- Each car's points in the world, by car.
+		local by_car, cars = {}, 0
+		for _, e in generated.entities("mesh_patch") do
+			local car = string.match(e.id, "^(.-#parked_car[^/]*)")
+			if car then
+				if not by_car[car] then
+					by_car[car] = {}
+					cars += 1
+				end
+				for _, p in e.kind.vertices do
+					table.insert(by_car[car], geo.transform(p, e.transform))
+				end
+			end
+		end
+		local worst = 0
+		for _, points in by_car do
+			local mid = { 0, 0 }
+			for _, p in points do
+				mid = { mid[1] + p[1] / #points, mid[2] + p[3] / #points }
+			end
+			-- The lowest point of each end over the road's 8% line: the
+			-- same at both ends when the car sits along the street.
+			local ends = {}
+			for _, p in points do
+				local half = if p[1] > mid[1] then 1 else 2
+				local gap = p[2] - 0.08 * p[1]
+				ends[half] = if ends[half] then math.min(ends[half], gap) else gap
+			end
+			worst = math.max(worst, math.abs(ends[1] - ends[2]))
+		end
+		assert(cars > 4, `{cars} parked cars`)
+		assert(worst < 0.03, `one end of a car stands {worst} m higher off the road than the other`)
+	end,
 }

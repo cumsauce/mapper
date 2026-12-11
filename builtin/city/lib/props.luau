@@ -131,6 +131,20 @@ function M.spacing(profile, kind)
 	return nil
 end
 
+-- The rotation (XYZ Euler, as a transform's) of a model facing plan
+-- direction `facing` whose front rises `rise` meters a meter: turned, then
+-- pitched about its own sideways axis, so it sits along a slope.
+function M.rotation(facing, rise)
+	local yaw = math.atan2(facing[1], facing[2])
+	if not rise or math.abs(rise) < 1e-4 then
+		return { 0, yaw, 0 }
+	end
+	-- Pitching about +X tips the front (+Z) down.
+	local pitch = -math.atan(rise)
+	local sy, cy, sp, cp = math.sin(yaw), math.cos(yaw), math.sin(pitch), math.cos(pitch)
+	return { math.atan2(sp, cy * cp), math.asin(math.clamp(sy * cp, -1, 1)), math.atan2(-sy * sp, cy) }
+end
+
 local Placer = {}
 Placer.__index = Placer
 M.Placer = Placer
@@ -142,14 +156,14 @@ function Placer.new(ctx, drawing)
 	}, Placer)
 end
 
-function Placer:model(owner, profile, kind, id, base, facing, tall)
+function Placer:model(owner, profile, kind, id, base, facing, tall, rise)
 	local prop = profile.props and profile.props[kind]
 	if not prop then
 		return false
 	end
 	local transform = {
 		translation = { base[1], base[2], base[3] },
-		rotation = { 0, math.atan2(facing[1], facing[2]), 0 },
+		rotation = M.rotation(facing, rise),
 		scale = { 1, tall, 1 },
 	}
 	if prop.prefab then
@@ -242,8 +256,9 @@ local SIGN_GREEN = "#1f6b45"
 local SIGN_WHITE = "#e8e8e2"
 local PARKED = { "#8f2f2a", "#2c4f7c", "#c9c9c4", "#2b2e31" }
 
-function Placer:stand(owner, profile, kind, id, base, facing, text)
-	if self:model(owner, profile, kind, id, base, facing, 1) then
+-- `rise`, if given, pitches it along a slope (see M.rotation).
+function Placer:stand(owner, profile, kind, id, base, facing, text, rise)
+	if self:model(owner, profile, kind, id, base, facing, 1, rise) then
 		return
 	end
 	-- A tree may take a style from the plant catalogue.
@@ -284,7 +299,7 @@ function Placer:stand(owner, profile, kind, id, base, facing, text)
 		piece = name,
 		transform = {
 			translation = { base[1], base[2], base[3] },
-			rotation = { 0, math.atan2(facing[1], facing[2]), 0 },
+			rotation = M.rotation(facing, rise),
 		},
 		group = owner.group,
 	})

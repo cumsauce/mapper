@@ -5,7 +5,7 @@
 --   plan.range(low, high), plan.count(low, high), plan.pick(list)   seeded randomness
 --   plan.PLAN[district]           lot width range, depth, setback and gap
 --   plan.facade(district, lit)    a seeded facade
---   plan.lots(ring, district, blocked)
+--   plan.lots(ring, district, blocked, height)
 --                                 lots round a ring's edge: {corners, along, into, width, depth};
 --                                 none overlaps a quad in `blocked`
 --   plan.fits(ring, corners, taken)  whether a quad lies in the ring clear of `taken` quads
@@ -206,7 +206,14 @@ end
 
 -- Lots round a block's edge, none overlapping each other or a quad of
 -- `blocked`: corners front first, which way is along and in, width and depth.
-function M.lots(ring, district, blocked)
+-- How far a lot's front may climb from one end to the other: where the
+-- street is steeper, lots narrow (to no less than MIN_STEEP m) so the
+-- buildings on them step up the hill with it.
+M.RISE = 1
+local MIN_STEEP = 8
+
+-- `height(p)`, if given, is the street's height near plan point p.
+function M.lots(ring, district, blocked, height)
 	local plan = M.PLAN[district]
 	local widths, depth, setback, gap = plan[1], plan[2], plan[3], plan[4]
 	local found = {}
@@ -218,6 +225,12 @@ function M.lots(ring, district, blocked)
 	local s = 0
 	while s < total and #found < 300 do
 		local wanted = range(widths[1], widths[2])
+		if height then
+			local rise = math.abs(height(around(ring, s + wanted)) - height(around(ring, s)))
+			if rise > M.RISE then
+				wanted = math.max(MIN_STEEP, wanted * M.RISE / rise)
+			end
+		end
 		local placed = nil
 		for _, share in { 1, 0.75, 0.6 } do
 			local width = wanted * share

@@ -71,7 +71,7 @@ function M.layout(F, ring)
 	local centre = plan.middle(ring)
 	local built = {}
 	if area >= BUILT then
-		for _, lot in plan.lots(ring, "plaza") do
+		for _, lot in plan.lots(ring, "plaza", nil, F.height) do
 			-- Only lots on the short sides: their fronts run across the grain.
 			if math.abs(v.dot(lot.along, along)) < 0.5 then
 				built[#built + 1] = lot

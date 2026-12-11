@@ -135,7 +135,7 @@ local function buildings(F, ring, holes)
 		end
 		blocked[#blocked + 1] = { lo, { hi[1], lo[2] }, hi, { lo[1], hi[2] } }
 	end
-	for _, lot in plan.lots(ring, "waterfront", blocked) do
+	for _, lot in plan.lots(ring, "waterfront", blocked, F.height) do
 		local point, rect = F.frame(lot)
 		local footprint = rect(0, lot.width, 0, lot.depth * plan.range(0.75, 1))
 		F.building(footprint, plan.facade("waterfront", F.lit), point(lot.width / 2, 0))

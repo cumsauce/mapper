@@ -1,6 +1,7 @@
 -- What lots place: boxes, and the map's model or a placeholder for the two
 -- kinds a ground uses (`tree`, `parked_car`). Places props on grounds.
 local vec = require("vec")
+local props_lib = require("props")
 local species = require("plants/species")
 
 local M = {}
@@ -22,14 +23,15 @@ function M.block(d, color, base, facing, size)
 end
 
 -- Stands the model for `kind` from `props`; false when there is none.
-function M.model(ctx, owner, props, kind, id, base, facing, tall)
+-- `rise` (meters a meter along `facing`) pitches it along a slope.
+function M.model(ctx, owner, props, kind, id, base, facing, tall, rise)
 	local prop = props[kind]
 	if not prop then
 		return false
 	end
 	local transform = {
 		translation = base,
-		rotation = { 0, math.atan2(facing[1], facing[2]), 0 },
+		rotation = props_lib.rotation(facing, rise),
 		scale = { 1, tall, 1 },
 	}
 	if prop.prefab then
@@ -53,8 +55,8 @@ local POLE = "#3a3e42"
 local BUILT = setmetatable({}, { __mode = "k" })
 
 -- A street prop: the map's model, or the built-in one.
-function M.stand(ctx, d, owner, props, kind, id, base, facing)
-	if M.model(ctx, owner, props, kind, id, base, facing, 1) then
+function M.stand(ctx, d, owner, props, kind, id, base, facing, rise)
+	if M.model(ctx, owner, props, kind, id, base, facing, 1, rise) then
 		return
 	end
 	local function up(h)

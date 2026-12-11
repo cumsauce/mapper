@@ -369,7 +369,17 @@ function M.dress(net, ctx, index, openings, placer)
 						placer:wires(before, base)
 					end
 				end
-				placer:stand(owner, profile, kind, id, base, facing)
+				-- A car stands on its wheels along the street's grade.
+				local rise = nil
+				if kind == "parked_car" then
+					local a = ax.sample(axis, math.max(here - 2, 0))
+					local b = ax.sample(axis, math.min(here + 2, axis.length))
+					local run = math.sqrt((b.p[1] - a.p[1]) ^ 2 + (b.p[2] - a.p[2]) ^ 2)
+					if run > 0.5 then
+						rise = (b.y - a.y) / run * (if dot(facing, x.d) < 0 then -1 else 1)
+					end
+				end
+				placer:stand(owner, profile, kind, id, base, facing, nil, rise)
 			end
 		end
 	end

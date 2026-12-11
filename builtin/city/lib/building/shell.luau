@@ -10,6 +10,7 @@ local facade_lib = require("building/facade")
 local garage = require("building/garage")
 local data = require("building/data")
 local service_lib = require("building/service")
+local plinth = require("building/plinth")
 
 local TRIM = 0.25
 local OUT = 0.12
@@ -622,9 +623,18 @@ function M.build(ctx, e, col, others)
 		C.RAIL,
 		C.WOOD,
 	}
+	M.plinth(d, e, facade, ring, base, others)
 	d:weather(e.id, facade.weather, 0, CLEAN)
 	d:emit(e.id, e.name, e.group, "near")
 	M.far(e, facade, tiers, level, roof, CLEAN, others)
+end
+
+-- The kind's `plinth` (lib/building/plinth), blind where a neighbour
+-- stands against the wall.
+function M.plinth(d, e, facade, ring, base, others)
+	plinth.draw(d, e, facade.ground, ring, base, function(p)
+		return touches(others, e.id, p)
+	end)
 end
 
 -- The far level export draws from the kind's `far.from_m` instead of the
@@ -712,6 +722,7 @@ function M.far(e, facade, tiers, level, roof, clean, others)
 	else
 		d:floor(facade.roof, crown, roof)
 	end
+	M.plinth(d, e, facade, tiers[1].ring, level(0), others)
 	d:weather(e.id, facade.weather, 0, clean)
 	d:emit(e.id, e.name, e.group, "far")
 end

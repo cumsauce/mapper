@@ -3,8 +3,9 @@
 -- writes is ordinary entities in the group `id`, and filling again replaces
 -- the group (a suburb's own streets included). Seeded by `seed`. Unless
 -- `level` is false it then sinks the terrain under what it made, and each
--- building stands on the lowest ground under it, buried on a slope rather
--- than floating. Unless `drape` is false its grounds follow the terrain
+-- building stands at the height of the ground at its front, on a plinth
+-- down to the lowest ground under it (see `seating`); where the street
+-- climbs, lots narrow so buildings step up the hill. Unless `drape` is false its grounds follow the terrain
 -- (lib/lot/drape). Plaza, waterfront and suburb lay out a block in their own
 -- modules (lib/lot/<district>), through the helpers `F` below. Every building
 -- gets an `address` on the street it fronts (lib/lot/address); plazas,
@@ -22,6 +23,54 @@ local aisles = require("lot/aisles")
 
 local range = plan.range
 local facade, lots, inside, surface = plan.facade, plan.lots, plan.inside, plan.surface
+
+-- The points a footprint is seated by: its corners, the middles of its
+-- sides and its middle.
+local function samples(footprint)
+	local out = { plan.middle(footprint) }
+	for i, p in footprint do
+		out[#out + 1] = p
+		out[#out + 1] = v.scale(v.add(p, footprint[i % #footprint + 1]), 0.5)
+	end
+	return out
+end
+
+-- The height a building sits at and the lowest ground under it, by
+-- `at(p)` (nil off the ground): the ground at the middle of the side
+-- nearest `front` (the street), kept within the ground under it. Nil, nil
+-- where none of it is on the ground.
+local function seating(footprint, front, at)
+	local low, high = nil, nil
+	for _, p in samples(footprint) do
+		local h = at(p)
+		if h then
+			low = if low then math.min(low, h) else h
+			high = if high then math.max(high, h) else h
+		end
+	end
+	if low == nil then
+		return nil, nil
+	end
+	local door, near = nil, math.huge
+	for i, p in footprint do
+		local m = v.scale(v.add(p, footprint[i % #footprint + 1]), 0.5)
+		local d = v.length(v.sub(m, front))
+		if d < near then
+			door, near = m, d
+		end
+	end
+	local y = door and at(door) or low
+	return math.clamp(y, low, high), low
+end
+
+-- How deep a building's plinth goes below its floor at `y` to reach the
+-- lowest ground `low`, and a little under it; none on level ground.
+local function plinth(y, low)
+	if low == nil or y - low < 0.05 then
+		return nil
+	end
+	return math.ceil((y - low + 0.3) * 100) / 100
+end
 
 -- The terrain to sink: `terrain` if given, else the only one on the map.
 local function terrain_of(args)
@@ -286,24 +335,24 @@ return function(args)
 		end
 		return kind
 	end
-	-- The lowest ground under a footprint, so it never floats.
+	-- Where a building sits: at the ground's height in the middle of its
+	-- front wall, on a plinth down to the lowest ground under it.
 	local function seat(footprint, fallback)
-		local y = nil
-		local centre = plan.middle(footprint)
-		for _, p in { footprint[1], footprint[2], footprint[3], footprint[4], centre } do
-			local at = surface(block_ground, p[1], p[2])
-			if at and (y == nil or at < y) then
-				y = at
-			end
+		local function at(p)
+			return surface(block_ground, p[1], p[2])
 		end
-		return (y or height(fallback)) + 0.02
+		local y, low = seating(footprint, fallback, at)
+		y = y or height(fallback)
+		return y + 0.02, plinth(y, low)
 	end
 	local function building(footprint, f, fallback, extra)
 		local kind = { type = "building", footprint = footprint, facade = f }
 		for key, x in extra or {} do
 			kind[key] = x
 		end
-		local e = add(kind, "Building", seat(footprint, fallback))
+		local y, depth = seat(footprint, fallback)
+		kind.plinth = depth
+		local e = add(kind, "Building", y)
 		seats[e.id] = { outline = block_ground, lift = block_lift }
 		fronts[e.id] = fallback
 		return e
@@ -520,7 +569,7 @@ return function(args)
 				table.insert(block.kind.holes, hole)
 			end
 		end
-		for _, lot in lots(ring, district) do
+		for _, lot in lots(ring, district, nil, height) do
 			local point, rect = frame(lot)
 			local footprint
 			if district == "houses" then
@@ -580,24 +629,17 @@ return function(args)
 					ring[i] = { p[1], p[3] }
 					heights[i] = p[2]
 				end
-				local footprint = entity.kind.footprint
-				local samples = { plan.middle(footprint) }
-				for i, p in footprint do
-					samples[#samples + 1] = p
-					samples[#samples + 1] = v.scale(v.add(p, footprint[i % #footprint + 1]), 0.5)
-				end
-				local low, any = nil, false
-				for _, p in samples do
+				local any = false
+				local function draped(p)
 					if terrain.ground(p[1], p[2]) ~= nil then
 						any = true
 					end
-					local h = drape.height(ring, heights, at.lift, EASE, p, surface(at.outline, p[1], p[2]))
-					if low == nil or h < low then
-						low = h
-					end
+					return drape.height(ring, heights, at.lift, EASE, p, surface(at.outline, p[1], p[2]))
 				end
-				if any and low then
-					entity.transform.translation[2] = low + 0.02
+				local y, low = seating(entity.kind.footprint, fronts[entity.id], draped)
+				if any and y then
+					entity.transform.translation[2] = y + 0.02
+					entity.kind.plinth = plinth(y, low)
 				end
 			end
 		end
