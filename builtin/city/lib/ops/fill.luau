@@ -200,9 +200,14 @@ return function(args)
 	end
 	-- What an earlier fill with this id made goes first: a suburb's streets
 	-- would change the blocks.
-	clear(id)
+	-- A caller filling many blocks (city_grid) clears them all first and
+	-- passes the blocks and streets it read once: `cleared`, `blocks`,
+	-- `streets`.
+	if not args.cleared then
+		clear(id)
+	end
 	local blocks = {}
-	for _, block in net.blocks() do
+	for _, block in args.blocks or net.blocks() do
 		local ring = block.corners
 		local middle = plan.middle(ring)
 		local near = args.near == nil or inside(ring, args.near)
@@ -219,7 +224,7 @@ return function(args)
 	local draping = args.drape ~= false
 	local planting = args.plants ~= false
 	local land = terrain_of(args)
-	local streets = net.paths()
+	local streets = args.streets or net.paths()
 	-- The streets as drawn (graded over crests and sags): their lanes'
 	-- segments in a grid of GRID-meter cells, for the height nearest a point.
 	local GRID = 12

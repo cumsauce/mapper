@@ -475,7 +475,7 @@ local function round_water(F, ring, water, waters, level, promenade)
 		end
 	end
 	if #grades > 0 and F.land and map.has(F.land) then
-		terrain.level(F.land, { margin = 2, pieces = grades, clear = 60, tunnel = 60 })
+		terrain.grade(F.land, grades, 2)
 	end
 	F.base(inner.outer, "paving", 0, 0, { holes = net.list(inner.holes) })
 	for _, g in grounds do

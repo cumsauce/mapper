@@ -79,7 +79,8 @@ return function(args)
 		end
 	end
 	local blocks, farthest = {}, 1
-	for _, block in net.blocks() do
+	local found = net.blocks()
+	for _, block in found do
 		local middle = { 0, 0 }
 		for _, p in block.corners do
 			middle = v.add(middle, v.scale(p, 1 / #block.corners))
@@ -92,6 +93,7 @@ return function(args)
 	-- The streets as drawn, read once for every block (a suburb's own
 	-- streets come after; a fill falls back to their points).
 	local lanes = generated.data("lanes") or {}
+	local streets = net.paths()
 	for n, block in blocks do
 		local share = block.out / farthest
 		local district = if share <= DOWNTOWN then "downtown" elseif share <= MIDTOWN then "midtown" else edge_district(mix)
@@ -111,6 +113,9 @@ return function(args)
 			water_level = args.water_level,
 			margin = args.margin,
 			lanes = lanes,
+			blocks = found,
+			streets = streets,
+			cleared = true,
 		})
 	end
 end

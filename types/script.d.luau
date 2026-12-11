@@ -606,6 +606,8 @@ declare terrain: {
 	carve: (terrain: string, points: {Vec3}, width: number, depth: number) -> (),
 	--- Sink a terrain under surfaces (rings, or outlines with holes left alone) so none shows through; how many samples moved.
 	under: (terrain: string, surfaces: {{Vec3} | { outline: {Vec3}, holes: {{Vec3}}? }}, drop: number?) -> number,
+	--- Grade a terrain onto sloping surfaces: samples inside one take its height, and those within `margin` meters (default 2) ease from its nearest edge back to their own, the strongest pull winning. Holes are left alone. How many samples moved.
+	grade: (terrain: string, surfaces: {{Vec3} | { outline: {Vec3}, holes: {{Vec3}}? }}, margin: number?) -> number,
 	--- Where a terrain lies below `level`, as rings (within `area` if given): outer rings counter-clockwise, holes clockwise.
 	contour: (terrain: string, level: number, area: {Ring}?) -> {Ring},
 }

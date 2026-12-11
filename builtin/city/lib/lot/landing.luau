@@ -9,8 +9,8 @@
 --   landing.style_of(run, styled, default) -> style
 --       the style of the water ground a shore run faces, else `default`
 --   landing.shelf(F, ring, run, style, waters, level, grades, water, quayside)
---       a beach or bank ground along a run; terrain grading capsules into
---       `grades` (for terrain.level)
+--       a beach or bank ground along a run; the surfaces to grade the terrain onto into
+--       `grades` (for terrain.grade)
 --   landing.jetties(F, ring, run, water, waters, level, g, middle)
 --       jetties along a run (F.args.jetties meters apart), their walks in
 --       ground `g`'s walks, joined to the promenade's `middle` walk
@@ -69,8 +69,8 @@ end
 -- A beach or bank along a shore run: a ground from the run out over the
 -- water, clipped to the block and to the water's side of the quay line
 -- (`quayside`), its outline sloping from the promenade's
--- edge to `below` meters under the water. Its terrain grading capsules go
--- in `grades`.
+-- edge to `below` meters under the water. The surfaces the terrain grades
+-- onto under it go in `grades` (`terrain.grade`).
 function M.shelf(F, ring, run, style, waters, level, grades, water, quayside)
 	local spec = SHELF[style]
 	local reach = SHORT + spec.out
@@ -104,24 +104,13 @@ function M.shelf(F, ring, run, style, waters, level, grades, water, quayside)
 				kind.outline = outline
 				kind.lift, kind.ease = nil, nil
 				F.add(kind, spec.name, 0)
+				-- The terrain under it grades onto its slope, a little below.
+				local under = {}
+				for i, p in outline do
+					under[i] = { p[1], p[2] - 0.15, p[3] }
+				end
+				grades[#grades + 1] = under
 			end
-		end
-		-- Grade the terrain under it: capsules square to the shore, kept
-		-- clear of the block's edge.
-		local total = shore.length(half)
-		local s = 1
-		while s < total and #grades < 2000 do
-			local p, d = shore.along(half, s)
-			local far = v.add(p, v.scale(v.right(d), reach))
-			local wet = shore.in_water(water, far)
-			if wet and shore.to_ring(ring, p) > 4 and shore.to_ring(ring, far) > 4 and geo.inside(far, ring) then
-				grades[#grades + 1] = {
-					a = { p[1], heights(p), p[2] },
-					b = { far[1], heights(far), far[2] },
-					half = 1.2,
-				}
-			end
-			s += 2
 		end
 	end
 end

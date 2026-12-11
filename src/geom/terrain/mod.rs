@@ -20,7 +20,7 @@ mod route;
 mod shape;
 
 pub(crate) use route::route;
-pub(crate) use shape::{Level, carve, level, sunk, under};
+pub(crate) use shape::{Level, carve, grade, level, sunk, under};
 
 fn fail(error: impl ToString) -> mlua::Error {
     mlua::Error::runtime(error.to_string())
@@ -72,6 +72,11 @@ pub(crate) const LUAU: &[crate::api::Luau] = &[
         "terrain.under",
         "(terrain: string, surfaces: {{Vec3} | { outline: {Vec3}, holes: {{Vec3}}? }}, drop: number?) -> number",
         "Sink a terrain under surfaces (rings, or outlines with holes left alone) so none shows through; how many samples moved.",
+    ),
+    crate::api::luau(
+        "terrain.grade",
+        "(terrain: string, surfaces: {{Vec3} | { outline: {Vec3}, holes: {{Vec3}}? }}, margin: number?) -> number",
+        "Grade a terrain onto sloping surfaces: samples inside one take its height, and those within `margin` meters (default 2) ease from its nearest edge back to their own, the strongest pull winning. Holes are left alone. How many samples moved.",
     ),
 ];
 
@@ -244,6 +249,22 @@ pub(crate) fn install<'scope, 'env, 'p>(
                 let mut state = state.borrow_mut();
                 let (project, touched) = &mut *state;
                 let moved = under(project, &id, &surfaces, drop.unwrap_or(0.35)).map_err(fail)?;
+                touched.insert(id);
+                Ok(moved)
+            },
+        )?,
+    )?;
+    terrain.set(
+        "grade",
+        scope.create_function(
+            |lua, (id, surfaces, margin): (String, Vec<mlua::Value>, Option<f32>)| {
+                let surfaces = surfaces
+                    .into_iter()
+                    .map(|s| sunk(lua, s))
+                    .collect::<mlua::Result<Vec<_>>>()?;
+                let mut state = state.borrow_mut();
+                let (project, touched) = &mut *state;
+                let moved = grade(project, &id, &surfaces, margin.unwrap_or(2.)).map_err(fail)?;
                 touched.insert(id);
                 Ok(moved)
             },

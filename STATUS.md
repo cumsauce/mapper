@@ -174,9 +174,10 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
   (`shores/jetties_round_a_pond_stay_apart_and_short_of_the_middle`).
   Evidence: workspace tests, plugin Luau suite (vegetation 10, shores 8,
   quays 10), Luau check, clippy; renders of a beach marina pond, a park and
-  a houses block. Open: no native for a ground's surface height or an
-  area-filtered read for generators (plants sample heights themselves); no
-  `terrain.grade` native (shores grade by capsules).
+  a houses block. Since: generators read by area with `ctx.near`, plants
+  share the ground generator's surface (`lot/drape`), and beaches and banks
+  grade the terrain onto their own sloping outlines with the generic
+  `terrain.grade(id, surfaces, margin)` (was capsules through `terrain.level`).
 - Plugin kinds in the Inspector (Dec 10, 2026): selecting an entity of a
   plugin kind shows a section titled with the kind and its plugin, a field
   per property of its `kind_docs` schema (`crates/mapper_desktop/src/kind_fields.rs`,
@@ -646,7 +647,10 @@ Measured on a 36-block city with 381 buildings (release build):
   room exactly as in a serial run. `spacing.keep` now files kept props in
   5 m cells (it scanned every prop kept on the network, quadratic). The
   `speed` benchmark (5,932 entities, same count): cold 2.13 s before, 1.83 s
-  serial with the cells, 0.75 s sharded. Installed; the installed app builds
+  serial with the cells, 0.75 s sharded. `city_grid` reads the blocks and
+  streets once and clears once for all its blocks (5x5 hilly town op 1.69 s
+  to 1.56 s; each block's layout, about 30 ms, is most of what is left).
+  Installed; the installed app builds
   a hilly 5x5 `city_grid` headless (372 entities, roads report no warnings).
 - Luau-spawned tasks are not needed: a VM is single-threaded, a task would
   copy its inputs into another VM, and results would arrive in any order.

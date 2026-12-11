@@ -500,3 +500,192 @@ pub(crate) fn under(
     });
     Ok(moved)
 }
+
+/// Grades a terrain onto sloping surfaces: samples inside one (not in its
+/// holes) take its height, and samples within `margin` of its outline ease
+/// back from the height of its nearest edge to their own, the surface that
+/// pulls a sample hardest winning. A beach or a bank laid as a ground with
+/// heights at its corners grades the land under it this way. Returns the
+/// samples moved; adds no detail.
+pub(crate) fn grade(
+    project: &mut Project,
+    terrain: &str,
+    surfaces: &[Sunk],
+    margin: f32,
+) -> Result<usize, String> {
+    let entity = project
+        .entities
+        .get_mut(terrain)
+        .ok_or_else(|| format!("no entity `{terrain}`"))?;
+    let t = entity.transform.clone();
+    if t.rotation != [0.; 3] {
+        return Err("rotated terrain cannot be graded".into());
+    }
+    let mut field =
+        FieldMut::of(&mut entity.kind).ok_or_else(|| format!("`{terrain}` is not a terrain"))?;
+    let frame = Frame(&t);
+    let margin = margin.max(0.);
+    struct Prepared<'s> {
+        surface: &'s Sunk,
+        plan: Vec<V2>,
+        triangles: Vec<[usize; 3]>,
+        low: V2,
+        high: V2,
+    }
+    let prepared: Vec<Prepared> = surfaces
+        .iter()
+        .filter(|s| s.outline.len() >= 3)
+        .map(|surface| {
+            let plan: Vec<V2> = surface.outline.iter().map(|p| [p[0], p[2]]).collect();
+            let triangles = crate::geom::rings::fill(&plan, &[]).unwrap_or_default();
+            let mut low = [f32::MAX; 2];
+            let mut high = [f32::MIN; 2];
+            for p in &plan {
+                low = [low[0].min(p[0]), low[1].min(p[1])];
+                high = [high[0].max(p[0]), high[1].max(p[1])];
+            }
+            Prepared {
+                surface,
+                plan,
+                triangles,
+                low,
+                high,
+            }
+        })
+        .collect();
+    if prepared.is_empty() {
+        return Ok(0);
+    }
+    let mut lo = [f32::MAX; 2];
+    let mut hi = [f32::MIN; 2];
+    for p in &prepared {
+        let (a, b) = frame.rect(
+            [p.low[0] - margin, p.low[1] - margin],
+            [p.high[0] + margin, p.high[1] + margin],
+        );
+        lo = [lo[0].min(a[0]), lo[1].min(a[1])];
+        hi = [hi[0].max(b[0]), hi[1].max(b[1])];
+    }
+    // The surface's height at a plan point inside it.
+    let height_in = |s: &Prepared, p: V2| -> Option<f32> {
+        let ring = &s.surface.outline;
+        s.triangles.iter().find_map(|&[i, j, k]| {
+            let (a, b, c) = (ring[i], ring[j], ring[k]);
+            let det = (b[2] - c[2]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[2] - c[2]);
+            if det.abs() < 1e-9 {
+                return None;
+            }
+            let u = ((b[2] - c[2]) * (p[0] - c[0]) + (c[0] - b[0]) * (p[1] - c[2])) / det;
+            let v = ((c[2] - a[2]) * (p[0] - c[0]) + (a[0] - c[0]) * (p[1] - c[2])) / det;
+            let w = 1. - u - v;
+            (u >= -1e-4 && v >= -1e-4 && w >= -1e-4).then(|| u * a[1] + v * b[1] + w * c[1])
+        })
+    };
+    // The nearest point of the outline: its plan distance and height.
+    let edge = |s: &Prepared, p: V2| -> (f32, f32) {
+        let ring = &s.surface.outline;
+        let mut best = (f32::MAX, 0.);
+        for i in 0..ring.len() {
+            let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
+            let d = [b[0] - a[0], b[2] - a[2]];
+            let len2 = d[0] * d[0] + d[1] * d[1];
+            let f = if len2 > 0. {
+                (((p[0] - a[0]) * d[0] + (p[1] - a[2]) * d[1]) / len2).clamp(0., 1.)
+            } else {
+                0.
+            };
+            let q = [a[0] + d[0] * f, a[2] + d[1] * f];
+            let gap = (p[0] - q[0]).hypot(p[1] - q[1]);
+            if gap < best.0 {
+                best = (gap, a[1] + (b[1] - a[1]) * f);
+            }
+        }
+        best
+    };
+    let moved = field.edit(lo, hi, |_, sample| {
+        let p = frame.world(sample.p);
+        // (pull from 0 to 1, height pulled to)
+        let mut strongest: Option<(f32, f32)> = None;
+        for s in &prepared {
+            if p[0] < s.low[0] - margin
+                || p[1] < s.low[1] - margin
+                || p[0] > s.high[0] + margin
+                || p[1] > s.high[1] + margin
+                || s.surface.open(p)
+            {
+                continue;
+            }
+            let pull = if crate::geom::inside(p, &s.plan) {
+                height_in(s, p).map(|y| (1., y))
+            } else if margin > 0. {
+                let (gap, y) = edge(s, p);
+                (gap < margin).then(|| {
+                    let x = 1. - gap / margin;
+                    (x * x * (3. - 2. * x), y)
+                })
+            } else {
+                None
+            };
+            if let Some(pull) = pull
+                && strongest.is_none_or(|(w, _)| pull.0 > w)
+            {
+                strongest = Some(pull);
+            }
+        }
+        match strongest {
+            Some((w, y)) => sample.h + (frame.down(y) - sample.h) * w,
+            None => sample.h,
+        }
+    });
+    Ok(moved)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Entity, EntityKind};
+
+    fn flat() -> Project {
+        let mut p = Project::new("t");
+        let n = 41;
+        let kind = EntityKind::from_value(serde_json::json!({
+            "type": "terrain", "width": n, "depth": n, "spacing": 1.0,
+            "heights": vec![0.0; n * n],
+        }))
+        .unwrap();
+        p.entities
+            .insert("land".into(), Entity::new("land", "land", kind));
+        p
+    }
+
+    fn height(p: &Project, x: f32, z: f32) -> f32 {
+        crate::geometry::terrain_height(&p.entities["land"], [x, z]).expect("on the terrain")
+    }
+
+    #[test]
+    fn grading_follows_a_sloping_surface_and_eases_back_round_it() {
+        let mut p = flat();
+        // A square from x 10 to 30 sloping from -1 to -5 along x.
+        let square = Sunk {
+            outline: vec![
+                [10., -1., 10.],
+                [30., -5., 10.],
+                [30., -5., 30.],
+                [10., -1., 30.],
+            ],
+            holes: Vec::new(),
+        };
+        let moved = grade(&mut p, "land", &[square], 3.).unwrap();
+        assert!(moved > 400, "{moved}");
+        assert!(
+            (height(&p, 20., 20.) + 3.).abs() < 0.05,
+            "{}",
+            height(&p, 20., 20.)
+        );
+        assert!((height(&p, 15., 20.) + 2.).abs() < 0.05);
+        // Halfway out across the margin, halfway back up.
+        let eased = height(&p, 8.5, 20.);
+        assert!(eased < -0.2 && eased > -0.8, "{eased}");
+        assert!(height(&p, 5., 20.).abs() < 1e-3);
+    }
+}

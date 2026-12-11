@@ -191,6 +191,31 @@ return {
 		end
 		assert(under >= 1, "no sand under the water")
 		assert(graded >= 1, `none of {under} points under the water has the terrain graded to it`)
+		-- Inside the sand too, not only at its corners: the terrain follows
+		-- the slope just under it.
+		local inside = 0
+		for _, e in sand do
+			local o = e.kind.outline
+			for i = 1, #o do
+				local a, b = o[i], o[(i % #o) + 1]
+				local c = o[((i + #o // 2 - 1) % #o) + 1]
+				local mid = { (a[1] + b[1] + c[1]) / 3, (a[2] + b[2] + c[2]) / 3, (a[3] + b[3] + c[3]) / 3 }
+				if geo.inside({ mid[1], mid[3] }, (function()
+					local ring = {}
+					for k, p in o do
+						ring[k] = { p[1], p[3] }
+					end
+					return ring
+				end)()) then
+					local t = terrain.height("land", mid[1], mid[3])
+					if t then
+						inside += 1
+						assert(t <= mid[2] + 0.3, `inside the sand the terrain stands {t - mid[2]} over its slope`)
+					end
+				end
+			end
+		end
+		assert(inside >= 1, "no point inside the sand to check")
 	end,
 
 	a_jetty_reaches_into_the_water_and_its_walk_joins_the_promenade = function()

@@ -135,7 +135,7 @@ export type ClipProps = {
 	--- A span's ends can be dragged to change `start` or `end` (with `drag`).
 	edges: boolean?,
 	--- Where a span or graph ends, in frames.
-	end: number?,
+	["end"]: number?,
 	--- A span's text, clipped to its length.
 	label: string?,
 	--- The value at a graph's top; the points' highest when missing.
