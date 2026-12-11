@@ -11,7 +11,7 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
   (slopkit `tip`); a tool may run another plugin's op; pending proposals
   migrate with the map (`migrate::commands`); `@own/x` and `x` are one
   loaded module; per-plugin `generators()`/`ops()` removed for
-  `registry::every_preinstalled()`. Open: split nature out of city's lots.
+  `registry::every_preinstalled()`. Water and sand surfaces and the ground tree scatter live in `nature` (`@nature/surface_water`, `surface_sand`, `trees`); `shore` stays in city (quay geometry).
 - Plugin system review, all items (Dec 11, 2026).
   - Four preinstalled plugins: `std` (vec, spacing, drape, font, art: box
     placeholders), `city` (roads, buildings, grounds; depends on std

@@ -1,13 +1,14 @@
 -- Generator for the `ground` kind: open ground between buildings, with its
 -- fence, trees, parked cars and items. A `drape`d ground follows the terrain
--- (lib/lot/drape); water is drawn by lib/lot/water, sand by lib/lot/sand,
+-- (lib/lot/drape); water is drawn by lib/surface_water, sand by @nature/surface_sand,
 -- items by lib/lot/models. A walk's `deck` lifts its points off the ground
 -- (over water, out along a jetty) to that height.
 local vec = require("@std/vec")
 local place = require("lot/place")
 local drape = require("@std/drape")
-local water = require("lot/water")
-local sand = require("lot/sand")
+local water = require("@nature/surface_water")
+local sand = require("@nature/surface_sand")
+local scatter = require("@nature/trees")
 local models = require("lot/models")
 local trodden = require("lot/trodden")
 local steps = require("lot/steps")
@@ -245,29 +246,9 @@ local function build(ctx, e)
 		return vec.add(origin, vec.add(vec.scale(along, q[1]), vec.scale(into, q[2])))
 	end
 	if trees > 0 then
-		local lo, hi = { math.huge, math.huge }, { -math.huge, -math.huge }
-		for _, p in ipairs(ring) do
-			local q = localp(p)
-			lo = { math.min(lo[1], q[1]), math.min(lo[2], q[2]) }
-			hi = { math.max(hi[1], q[1]), math.max(hi[2], q[2]) }
-		end
-		local columns = math.min(math.max(math.floor((hi[1] - lo[1]) / trees), 0), 200)
-		local rows = math.min(math.max(math.floor((hi[2] - lo[2]) / trees), 0), 200)
-		local m = 0
-		for j = 0, rows - 1 do
-			for i = 0, columns - 1 do
-				if m >= 600 then
-					break
-				end
-				local q = { lo[1] + (i + 0.5) * trees, lo[2] + (j + 0.5) * trees }
-				local wander = { chance(m * 3) - 0.5, chance(m * 3 + 1) - 0.5 }
-				local p = world_of(vec.add(q, vec.scale(wander, trees * 0.6)))
-				if on(p) then
-					local id = e.id .. "#tree" .. m
-					place.stand(ctx, d, e, props, "tree", id, vec.at(p, height(p)), along)
-				end
-				m = m + 1
-			end
+		for _, tree in ipairs(scatter.scatter(ring, localp, world_of, trees, chance, on)) do
+			local p = tree[1]
+			place.stand(ctx, d, e, props, "tree", e.id .. "#tree" .. tree[2], vec.at(p, height(p)), along)
 		end
 	end
 	-- The bays a game can park in, with the aisle point a car drives from.

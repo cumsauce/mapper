@@ -4,7 +4,7 @@
 -- count meters, and in the band they run `[meters in from the bank, meters
 -- along it]`.
 --
---   local water = require("lot/water")
+--   local water = require("@nature/surface_water")
 --   water.draw(d, ring, world, uv_of, seed)   ring {Vec2}, world {Vec3} at the same index;
 --                                             uv_of(p) gives the open water's UVs
 local vec = require("@std/vec")

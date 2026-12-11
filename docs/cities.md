@@ -640,7 +640,7 @@ A `ground` takes:
   close and long it is, so the surface rises and falls with the edges and
   meets them exactly. Items stand on it.
 - surface `plaza`: square setts with sunk joints; surface `sand`
-  (lib/lot/sand): a matt procedural sheet with low wind ripples and a
+  (nature lib/surface_sand): a matt procedural sheet with low wind ripples and a
   scatter of grains and shell bits.
 - `shore` on a water ground: how a waterfront meets it (`quay`, `beach` or
   `natural`); left out, the fill's `shore`.

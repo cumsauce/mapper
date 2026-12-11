@@ -1,9 +1,9 @@
 -- Sand for a `ground` of surface `sand` (a beach): a warm, matt procedural
 -- sheet with low wind ripples as relief and a scatter of darker grains and
 -- shell bits. Built from the generic paint sheet (see src/procedural.rs) as
--- lib/lot/water is; UVs count meters.
+-- lib/surface_water is; UVs count meters.
 --
---   local sand = require("lot/sand")
+--   local sand = require("@nature/surface_sand")
 --   sand.material(seed) -> string   the paint material's name
 local M = {}
 
