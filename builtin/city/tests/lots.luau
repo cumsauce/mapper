@@ -256,4 +256,30 @@ return {
 		end
 		places.evaluates()
 	end,
+	an_item_stands_on_a_flat_ground_that_tilts_across_its_middle = function()
+		-- Corners at different heights: the middle lies off every edge's
+		-- height, and items there stood at the nearest edge's, buried.
+		map.put({
+			id = "tilt",
+			name = "tilt",
+			transform = { translation = { 0, 0, 0 }, rotation = { 0, 0, 0 }, scale = { 1, 1, 1 } },
+			kind = {
+				type = "ground",
+				surface = "plaza",
+				outline = { { -40, 0, -40 }, { 40, 4, -40 }, { 40, 16, 40 }, { -40, 4, 40 } },
+				items = { { kind = "lamp", at = { 5, 5 } } },
+				props = { lamp = { asset = "x/lamp.gltf" } },
+			},
+		})
+		local found = nil
+		for _, e in generated.entities("linked_prop") do
+			found = e
+		end
+		assert(found, "no lamp")
+		-- Drawn as two triangles split along the diagonal between the 4 m
+		-- corners; at (5, 5) the surface stands at 4 + 12 * 0.125 = 5.5 (the
+		-- nearest edge, at 10.75, is where it stood before).
+		local y = found.transform.translation[2]
+		assert(math.abs(y - 5.5) < 0.3, `the lamp stands at {y}, the surface at 5.5`)
+	end,
 }

@@ -160,4 +160,19 @@ return {
 		local filled = under(10)
 		assert(filled > -0.5, `no embankment: {filled}`)
 	end,
+	a_deep_road_cuts_through_under_a_higher_tunnel_depth = function()
+		t.shape({
+			{ op = "terrain_create", id = "land", center = { 0, 0, 0 }, size = { 240, 200 }, spacing = 4 },
+			{ op = "terrain_sculpt", id = "land", mode = "raise", at = { 0, 0 }, radius = 60, amount = 24 },
+			{ op = "road", id = "a", points = { { -110, 0, 0 }, { 110, 0, 0 } } },
+			{ op = "road_conform", terrain = "land", tunnel = 40 },
+		})
+		local land = map.get("land")
+		assert(#(land.kind.holes or {}) == 0, "opened mouths for a tunnel")
+		local top = terrain.height("land", 0, 0)
+		assert(top < 0.5, `the hill over the road stands at {top}`)
+		for _, e in generated.entities("mesh_patch") do
+			assert(e.kind.material ~= "glow:#ffdca0", "tunnel lights in a cutting")
+		end
+	end,
 }

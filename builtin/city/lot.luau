@@ -180,7 +180,11 @@ local function build(ctx, e)
 			local uv = { localp(t[1]), localp(t[2]), localp(t[3]) }
 			d:textured(material, { a, b, c, c }, { uv[1], uv[2], uv[3], uv[3] }, { 0, 1, 0 })
 		end
-	else
+	end
+	-- The flat surface's triangles in plan with their corner heights, to
+	-- stand items on what is drawn.
+	local spans = {}
+	if surface ~= "water" and not draped then
 		local corners, flat = world, ring
 		local triangles
 		if #holes > 0 then
@@ -198,7 +202,24 @@ local function build(ctx, e)
 			local uv = { localp(flat[t[1]]), localp(flat[t[2]]), localp(flat[t[3]]) }
 			-- A repeated corner pads the triangle out to a quad.
 			d:textured(material, { p[1], p[2], p[3], p[3] }, { uv[1], uv[2], uv[3], uv[3] }, { 0, 1, 0 })
+			spans[#spans + 1] = p
 		end
+	end
+	-- The height of the drawn flat surface over a plan point, or nil off it.
+	local function span_height(q)
+		for _, t in spans do
+			local a, b, c = t[1], t[2], t[3]
+			local d0 = (b[3] - c[3]) * (a[1] - c[1]) + (c[1] - b[1]) * (a[3] - c[3])
+			if math.abs(d0) > 1e-9 then
+				local u = ((b[3] - c[3]) * (q[1] - c[1]) + (c[1] - b[1]) * (q[2] - c[3])) / d0
+				local w = ((c[3] - a[3]) * (q[1] - c[1]) + (a[1] - c[1]) * (q[2] - c[3])) / d0
+				local x = 1 - u - w
+				if u >= -1e-4 and w >= -1e-4 and x >= -1e-4 then
+					return u * a[2] + w * b[2] + x * c[2]
+				end
+			end
+		end
+		return nil
 	end
 	local function edge_height(p)
 		-- Of the nearest corner pair, along the edge.
@@ -219,7 +240,7 @@ local function build(ctx, e)
 		if draped then
 			return drape.height(ring, heights, lift, ease, p, nil)
 		end
-		return edge_height(p)
+		return span_height(p) or edge_height(p)
 	end
 	local seed = geo.seed(e.id)
 	local function chance(m)

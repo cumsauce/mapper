@@ -208,6 +208,8 @@ cuts stay inside the copy.
   again after changing them. A road more than `bridge` meters (default 3) above
   the ground is a bridge and the ground under it is left alone; raise `bridge`
   (also on `road_grid` and `city_grid`) to fill hollows into embankments.
+  Likewise a road more than `tunnel` meters (default 6) under the ground
+  tunnels; raise `tunnel` to cut through hills instead.
 - `furniture` repeats a prefab or glTF along one or both sides; local +Z faces
   the road.
 
