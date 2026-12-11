@@ -53,6 +53,12 @@ function M.worst_drawn_poke()
 		local vs, ix = e.kind.vertices, e.kind.indices
 		for i = 1, #ix, 3 do
 			local a, b, c = vs[ix[i] + 1], vs[ix[i + 1] + 1], vs[ix[i + 2] + 1]
+			-- Upright faces (the sides of steps, footed in the ground) lie
+			-- in the ground by design.
+			local plan = (b[1] - a[1]) * (c[3] - a[3]) - (b[3] - a[3]) * (c[1] - a[1])
+			if math.abs(plan) < 1e-6 then
+				continue
+			end
 			for _, wts in { { 1, 0, 0 }, { 0.5, 0.5, 0 }, { 1 / 3, 1 / 3, 1 / 3 }, { 0, 0.5, 0.5 }, { 0.5, 0, 0.5 } } do
 				local x = a[1] * wts[1] + b[1] * wts[2] + c[1] * wts[3]
 				local y = a[2] * wts[1] + b[2] * wts[2] + c[2] * wts[3]

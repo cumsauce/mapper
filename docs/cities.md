@@ -541,6 +541,10 @@ does the same, through the city's `hooks.deleted`.
 ### Ground items and draping
 
 A `ground` takes:
+- A walk (other than an `aisle`, a `jetty` or one with a `deck`) that
+  climbs steeper than 25% is drawn as a flight of level stone steps over
+  that stretch (`lib/lot/steps`): risers about 0.17 m, treads at least
+  0.28 m, each tread clear of the ground under it.
 - `items`: `{kind, at: [x, z], to, facing, size}` for `fountain`,
   `monument`, `bench`, `lamp`, `kiosk`, `bollard`, `planter`, `tree`,
   `railing` and `quay`. They stand on the ground's surface; on a slope a

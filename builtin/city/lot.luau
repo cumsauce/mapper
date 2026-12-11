@@ -10,6 +10,7 @@ local water = require("lot/water")
 local sand = require("lot/sand")
 local models = require("lot/models")
 local trodden = require("lot/trodden")
+local steps = require("lot/steps")
 local aisles = require("lot/aisles")
 
 -- Parking bays: width, depth, and the repeat of two rows and an aisle.
@@ -327,6 +328,10 @@ local function build(ctx, e)
 		local to = item.to and plan(item.to)
 		local id = e.id .. "#" .. item.kind .. m
 		models.draw(ctx, d, e, props, item, id, vec.at(at, height(at)), facing, to, height, joints[m])
+	end
+	-- A walk too steep to walk up climbs in steps.
+	if surface ~= "water" then
+		steps.draw(d, k.walks, plan, height)
 	end
 	d:emit(e.id, e.name, e.group)
 	if #bays > 0 then

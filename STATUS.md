@@ -35,7 +35,9 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
   benches and bus stops stand on their lower end; a lot's built-in box cars
   keep each axle on the ground
   (`lots/items_on_a_slope_stand_on_pads_or_their_lowest_ground`; old code:
-  rim 0.38 m under the paving). `tests/format.rs` currently
+  rim 0.38 m under the paving). Walks steeper than 25% (the park paths
+  climbed the 6 m road banks at 110%) are drawn as stone steps
+  (`lib/lot/steps`, `lots/a_walk_too_steep_to_walk_climbs_in_steps`). `tests/format.rs` currently
   flags `../modeler/tests/dent_probe.rs`, outside this repo.
 - Hilly city fixes (Dec 10, 2026), verified on `~/Documents/city.map` in the
   installed app (audit clean, `view_map` renders of the plaza and a

@@ -350,4 +350,55 @@ return {
 		local leg = ground(west, 10)
 		assert(math.abs(bench - leg) < 0.03, `the bench's foot at {bench}, its lower leg's ground at {leg}`)
 	end,
+	a_walk_too_steep_to_walk_climbs_in_steps = function()
+		-- Gravel climbing 10 m over 20 m north, and a gentle one beside it.
+		local function slope(id, x, rise)
+			map.put({
+				id = id,
+				name = id,
+				transform = { translation = { x, 0, 0 }, rotation = { 0, 0, 0 }, scale = { 1, 1, 1 } },
+				kind = {
+					type = "ground",
+					surface = "gravel",
+					outline = { { -2, 0, -10 }, { 2, 0, -10 }, { 2, rise, 10 }, { -2, rise, 10 } },
+					walks = { { points = { { 0, -10 }, { 0, 10 } }, width = 2.4, kind = "path" } },
+				},
+			})
+		end
+		slope("steep", 0, 10)
+		slope("gentle", 20, 1.6)
+		local function treads(prefix)
+			local tops = {}
+			for _, e in generated.entities("mesh_patch") do
+				if string.sub(e.id, 1, #prefix) ~= prefix or e.kind.material ~= "#a8a296" then
+					continue
+				end
+				local vs, ix = e.kind.vertices, e.kind.indices
+				for i = 1, #ix, 3 do
+					local a, b, c = vs[ix[i] + 1], vs[ix[i + 1] + 1], vs[ix[i + 2] + 1]
+					if math.abs(a[2] - b[2]) < 1e-4 and math.abs(a[2] - c[2]) < 1e-4 then
+						local z = (a[3] + b[3] + c[3]) / 3
+						tops[#tops + 1] = { z = z, y = a[2] }
+					end
+				end
+			end
+			table.sort(tops, function(p, q)
+				return p.z < q.z
+			end)
+			return tops
+		end
+		assert(#treads("gentle#") == 0, "an 8% walk is stepped")
+		local tops = treads("steep#")
+		assert(#tops > 40, `{#tops} tread triangles on a 50% climb`)
+		-- Every tread is clear of the slope (y = 0.5 (z + 10)) under
+		-- it, and no riser is a scramble.
+		local worst = 0
+		for i, t in tops do
+			assert(t.y >= 0.5 * (t.z + 10), `a tread at z {t.z} lies at {t.y}, in the slope`)
+			if i > 1 then
+				worst = math.max(worst, t.y - tops[i - 1].y)
+			end
+		end
+		assert(worst <= 0.25, `a riser {worst} m high`)
+	end,
 }
