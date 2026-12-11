@@ -18,6 +18,9 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
   - `road_conform`/`road_grid`/`city_grid` take `bridge` (fill hollows into
     embankments) and `tunnel` (cut through hills instead of tunnelling).
   - A pond off a block's middle keeps its quay.
+  - Roads meet their intersection plates at its height (a vertical curve
+    at the setback left a ~9 cm step showing terrain across the mouth);
+    st-z70-2 ends at 7.292 by a plate at 7.288.
   - Open: the full plugin suite can time out the cloverleaf test under
     heavy machine load (it passes alone; 20 s script limit).
 - KTX2 textures (Dec 10, 2026): linked models may use KTX2 textures as
