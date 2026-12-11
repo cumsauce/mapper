@@ -62,6 +62,16 @@ assert(near(p[1], 1) and near(p[2], 2) and near(p[3], 3), "untransform")
 map.shape({op = "terrain_create", id = "hill", center = {0, 0, 40}, size = {4, 4}, spacing = 1})
 assert(near(terrain.height("hill", 0, 40), 0), "terrain.height")
 assert(terrain.height("hill", 0, 0) == nil, "off the terrain")
+-- Heights written at 0.5 m read back, and fold away once flat again.
+map.shape({op = "terrain_heights", id = "hill", origin = {-1, 39}, spacing = 0.5, width = 3, depth = 3,
+    heights = {0, 0.2, 0, 0.2, 0.6, 0.2, 0, 0.2, 0}})
+local back = terrain.samples("hill", {-1, 39}, 0.5, 3, 3)
+assert(#back == 9 and near(back[5], 0.6) and near(back[2], 0.2), "terrain.samples")
+assert(not pcall(terrain.samples, "hill", {-9, 0}, 1, 2, 2), "samples off the terrain")
+map.shape({op = "terrain_heights", id = "hill", origin = {-1, 39}, spacing = 0.5, width = 3, depth = 3,
+    heights = {0, 0, 0, 0, 0, 0, 0, 0, 0}})
+map.shape({op = "terrain_simplify", id = "hill"})
+assert(next(map.get("hill").kind.tiles or {}) == nil, "simplify folds the flat tiles")
 "#;
 
 #[test]

@@ -92,7 +92,14 @@ pub(super) fn run(
                 corners.iter().map(|c| c[1]).fold(f32::MIN, f32::max),
             ];
             let detail = radius / 8. / t.scale[0].abs().max(1e-6);
-            ground.field.refine(lo, hi, detail);
+            // New samples under the brush curve smoothly through the old
+            // ones, fading to the old triangles a base cell past its reach.
+            let middle = local(at[0], at[1]);
+            let (reach, cell) = (radius / t.scale[0].abs().max(1e-6), ground.field.spacing);
+            ground.field.refine_smooth(lo, hi, detail, |p| {
+                let d = (p[0] - middle[0]).hypot(p[1] - middle[1]);
+                1. - ((d - reach - cell) / cell).clamp(0., 1.)
+            });
             let mut reached = 0;
             ground.field.edit(lo, hi, |view, sample| {
                 let world = transformed([sample.p[0], sample.h, sample.p[1]], &t);
@@ -132,6 +139,41 @@ pub(super) fn run(
             if reached == 0 {
                 return Err(format!("no sample of `{id}` is within the radius"));
             }
+            touched.insert(id.clone());
+        }
+        ShapeOp::TerrainSimplify { id, tolerance } => {
+            if !(*tolerance >= 0.) {
+                return Err("tolerance must be 0 or more".into());
+            }
+            let mut ground = ground(project, id)?;
+            let rise = ground.transform.scale[1].abs().max(1e-6);
+            ground.field.simplify(tolerance / rise);
+            touched.insert(id.clone());
+        }
+        ShapeOp::TerrainHeights {
+            id,
+            origin,
+            spacing,
+            width,
+            depth,
+            heights,
+        } => {
+            let mut ground = ground(project, id)?;
+            let t = ground.transform.clone();
+            if t.rotation != [0.; 3] || t.scale[0] <= 0. || (t.scale[0] - t.scale[2]).abs() > 1e-6 {
+                return Err("terrain_heights needs an unrotated, unmirrored terrain scaled alike in X and Z".into());
+            }
+            let lo = [
+                (origin[0] - t.translation[0]) / t.scale[0],
+                (origin[1] - t.translation[2]) / t.scale[2],
+            ];
+            let spacing = spacing / t.scale[0];
+            let (w, d) = (*width as usize, *depth as usize);
+            let local: Vec<f32> = heights
+                .iter()
+                .map(|y| (y - t.translation[1]) / t.scale[1])
+                .collect();
+            ground.field.write_grid(lo, spacing, w, d, &local)?;
             touched.insert(id.clone());
         }
         ShapeOp::TerrainNoise {

@@ -126,7 +126,7 @@ names and field types for an entity's `components` object.
 | --- | --- |
 | `brush` | `operation` is `add` or `subtract`, `size` is XYZ. A subtract brush cuts every additive brush it overlaps unless `targets` lists the additive brush IDs to cut. The origin is the box center. Additive boxes can rotate. Legacy cuts work on axis-aligned brushes. |
 | `mesh_patch` | Local XYZ `vertices`, triangle `indices`, optional per-vertex `uvs`, and optional `material`. Optional `detail`: `all` (the usual), `near` or `far`, the level of detail it is exported at (see [Levels of detail](#levels-of-detail-collision-and-heights-in-a-game)); `far` patches are only drawn by export. |
-| `terrain` | `width`, `depth`, positive `spacing`, and `width × depth` row-major `heights`. X varies fastest. Samples start at local X = Z = 0. Terrain edits add finer `tiles` where they need detail (`level:x:z` to compressed samples, 32 cells a side at half, a quarter... of `spacing`, down to 0.25 m); copy them unchanged and edit heights with the terrain ops. A brush refines to an eighth of its radius, levelling under a road to 0.5 m, a carved channel to an eighth of its width; untouched ground stays at `spacing`. The base `heights` follow every edit at their own spacing. |
+| `terrain` | `width`, `depth`, positive `spacing`, and `width × depth` row-major `heights`. X varies fastest. Samples start at local X = Z = 0. Terrain edits add finer `tiles` where they need detail (`level:x:z` to compressed samples, 32 cells a side at half, a quarter... of `spacing`, down to 0.25 m); copy them unchanged and edit heights with the terrain ops. A brush refines to an eighth of its radius (new samples follow a bicubic surface through the old ones, so the ground stays smooth), levelling under a road to 0.5 m, a carved channel to an eighth of its width; untouched ground stays at `spacing`. The base `heights` follow every edit at their own spacing. |
 | `linked_prop` | Project-relative `asset` for glTF or GLB, and optional project-relative Modeler `source`. Textures may be PNG, JPEG or KTX2 (BC1, BC3, BC4, BC5 or BC7, or RGBA8; zstd or no supercompression; Basis Universal is not read). Linked models contribute visual geometry. Author a collider separately when movement should be blocked. |
 | `light` | `light_type` (`point` by default, `spot`, `directional`, or `rect`), RGB `color`, `intensity`, and `range`. All but point shine along local -Z. Intensity is lumens, or lux for directional, which ignores range. Lit viewport mode previews authored lights. |
 | `collider` | `shape` is a tagged `box` with XYZ `size`, `sphere` with `radius`, or `capsule` with `radius` and total Y-axis `height`. Legacy ownerless `mesh` colliders lack geometry for diagnostics or export. |
@@ -204,6 +204,8 @@ timeout inspect before sending them again.
 | `terrain_create` | `id`, `center`, `size` [x, z], `spacing`, optional `material` |
 | `terrain_sculpt` | `id`, `mode` (`raise`, `lower`, `smooth`, `flatten`), `at` [x, z] world, `radius`, `amount`, `height` for flatten |
 | `terrain_noise` | `id`, `amount`, `feature` (meters between hills), `seed` |
+| `terrain_heights` | `id`, `origin` [x, z] world, `spacing`, `width`, `depth`, and `width × depth` world `heights` row by row, X fastest; refines to the grid's spacing (down to 0.25 m) and lies on it. Read heights back with Luau `terrain.samples`. Unrotated, unmirrored terrains |
+| `terrain_simplify` | `id`, optional `tolerance` (meters, default 0.01): folds back finer tiles that add less than it to the ground drawn without them; tiles with openings stay |
 | `brush_to_mesh` | `id`; applies its cuts, keeps the main material only |
 | `mesh_move` | `id`, `vertices`, `by` |
 | `mesh_extrude` | `id`, `triangles`, `distance` |
@@ -299,6 +301,16 @@ Export writes `NAME.mapper.glb` (what is drawn), `NAME.collision`, and a
   Bevy `VisibilityRange` (`mapper_terrain::Lod`) that cross-fades within 5% of
   the switching distance, measured from the node's origin. A game that does
   not use it must do the same, or it draws both levels.
+- **Terrain from its heights.** Instead of the glb's terrain mesh, a game
+  can draw a terrain's `.heights` with continuous levels of detail:
+  `Heights::read` the file and spawn `mapper_terrain::TerrainLod::new(heights)`
+  (with `MapperTerrainPlugin`). It draws one 32-cell grid per quadtree patch,
+  dense by the active camera and twice as coarse each time the distance
+  doubles; vertices morph to the coarser grid before a patch gives way, so
+  nothing pops or cracks (CDLOD, Strugar 2010). Open cells are not drawn.
+  `detail` (default 4) is how many patch sizes the finest level reaches;
+  `surface` is its `StandardMaterial`. `cargo run -p mapper_terrain --example
+  snapshot -- NAME.terrain-0.heights out.png eye target` draws one.
 - **Repeated pieces.** The copies a prefab makes (an `instance`, or a
   generator's `place` of a group or of a piece it built with `out.piece`)
   are drawn once: copies whose triangles agree, in the

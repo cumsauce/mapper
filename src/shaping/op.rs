@@ -65,6 +65,29 @@ pub enum ShapeOp {
         #[serde(default)]
         seed: u32,
     },
+    /// Fold back a terrain's finer tiles wherever they add less than
+    /// `tolerance` meters to the ground drawn without them (tiles nobody
+    /// edited, or edits smoothed away). Tiles with tunnel openings stay.
+    TerrainSimplify {
+        id: String,
+        /// Meters a tile may add and still fold. Default 0.01.
+        #[serde(default = "default_simplify")]
+        tolerance: f32,
+    },
+    /// Set a rectangle of a terrain to a grid of world heights: `width` by
+    /// `depth` samples from `origin` (world `[x, z]`), `spacing` meters
+    /// apart, row by row with X fastest. The terrain gets samples as fine as
+    /// the grid there (down to a sixteenth of its spacing, 0.25 m at
+    /// finest) and lies on the grid between them. Read heights back with
+    /// the `terrain.samples` Luau native.
+    TerrainHeights {
+        id: String,
+        origin: [f32; 2],
+        spacing: f32,
+        width: u32,
+        depth: u32,
+        heights: Vec<f32>,
+    },
     /// Replace a brush, with its cuts applied, by an editable mesh patch. The
     /// patch keeps the brush's main material; face overrides are dropped.
     BrushToMesh {
@@ -283,4 +306,8 @@ impl Serialize for ShapeOp {
             other => ShapeOp::serialize(other, ser),
         }
     }
+}
+
+fn default_simplify() -> f32 {
+    0.01
 }

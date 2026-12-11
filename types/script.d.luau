@@ -287,6 +287,19 @@ export type ShapeOp = {
 	seed: number?,
 } | {
 	id: string,
+	op: "terrain_simplify",
+	--- Meters a tile may add and still fold. Default 0.01.
+	tolerance: number?,
+} | {
+	depth: number,
+	heights: {number},
+	id: string,
+	op: "terrain_heights",
+	origin: {number},
+	spacing: number,
+	width: number,
+} | {
+	id: string,
 	op: "brush_to_mesh",
 } | {
 	--- Local meters.
@@ -583,6 +596,8 @@ declare terrain: {
 	pieces: (ring: {Vec2}, holes: {{Vec2}}?) -> {{Vec2}}?,
 	--- One terrain's height under a plan point, or nil off it.
 	height: (terrain: string, x: number, z: number) -> number?,
+	--- One terrain's drawn heights on a grid: `width` by `depth` samples from `origin`, `spacing` meters apart, row by row with X fastest (as the `terrain_heights` op takes them). Fails where the grid runs off the terrain.
+	samples: (terrain: string, origin: Vec2, spacing: number, width: number, depth: number) -> {number},
 	--- A gentle way over a terrain; ground near `favored` points is cheaper.
 	route: (terrain: string, from: Vec2, to: Vec2, max_grade: number, water: number?, favored: {Vec2}?) -> {Vec3},
 	--- Level a terrain under capsules, tunnelling under deep corridors.

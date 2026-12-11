@@ -8,6 +8,9 @@
 //! game does (with `jackdaw_bsn`): an entity per part of the map and per copy
 //! of a repeated piece, each spawning its glTF scene.
 //!
+//! Given a terrain's `.heights` instead, it draws them with continuous levels
+//! of detail ([`TerrainLod`]).
+//!
 //! SNAPSHOT_TIME=1 draws at 2560x1440 and reports the mean time a frame took.
 use bevy::{
     app::{AppExit, ScheduleRunnerPlugin},
@@ -19,7 +22,9 @@ use bevy::{
     },
     world_serialization::WorldAssetRoot,
 };
-use mapper_terrain::{LayeredMaterial, MapperTerrainPlugin, TerrainMaterial};
+use mapper_terrain::{
+    LayeredMaterial, MapperTerrainPlugin, TerrainLod, TerrainLodMaterial, TerrainMaterial,
+};
 use std::path::PathBuf;
 
 #[derive(Resource)]
@@ -44,7 +49,11 @@ fn main() {
     let eye = first.as_deref().and_then(point);
     let aim = args.next().as_deref().and_then(point);
     let meters: f32 = first.and_then(|v| v.parse().ok()).unwrap_or(64.);
-    let scene_file = bsn.is_some();
+    let heights = (glb.extension().is_some_and(|e| e == "heights")).then(|| {
+        let bytes = std::fs::read(&glb).expect("a readable .heights");
+        mapper_terrain::heights::Heights::read(&bytes).expect("a heights file")
+    });
+    let scene_file = bsn.is_some() || heights.is_some();
     let folder = glb.parent().unwrap().to_string_lossy().into_owned();
     let file = glb.file_name().unwrap().to_string_lossy().into_owned();
     App::new()
@@ -97,6 +106,9 @@ fn main() {
                     DirectionalLight::default(),
                     Transform::from_xyz(3., 8., 5.).looking_at(Vec3::ZERO, Vec3::Y),
                 ));
+                if let Some(h) = heights.clone() {
+                    commands.spawn(TerrainLod::new(h));
+                }
                 if !scene_file {
                     commands.spawn(WorldAssetRoot(
                         assets.load(GltfAssetLabel::Scene(0).from_asset(file.clone())),
@@ -123,11 +135,18 @@ fn timing() -> bool {
     std::env::var_os("SNAPSHOT_TIME").is_some()
 }
 
+/// What the picture waits for: a painted terrain, road or terrain drawn
+/// from its heights.
+type Painted = Or<(
+    With<MeshMaterial3d<TerrainMaterial>>,
+    With<MeshMaterial3d<LayeredMaterial>>,
+    With<MeshMaterial3d<TerrainLodMaterial>>,
+)>;
+
 fn capture(
     mut commands: Commands,
     mut job: ResMut<Job>,
-    terrains: Query<(), With<MeshMaterial3d<TerrainMaterial>>>,
-    roads: Query<(), With<MeshMaterial3d<LayeredMaterial>>>,
+    drawn: Query<(), Painted>,
     levels: Query<(), With<bevy::camera::visibility::VisibilityRange>>,
     time: Res<Time>,
     mut since: Local<f32>,
@@ -138,7 +157,7 @@ fn capture(
         exit.write(AppExit::error());
     }
     // Give pipelines time to compile once the material is in place.
-    if (terrains.is_empty() && roads.is_empty()) || time.elapsed_secs() < 3. {
+    if drawn.is_empty() || time.elapsed_secs() < 3. {
         return;
     }
     job.settled += 1;

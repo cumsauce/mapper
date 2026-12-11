@@ -29,9 +29,17 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
   `~/Documents/city.map`, `road_conform` refined every road at 0.5 m for
   +423 KB (1.90 to 2.32 MB) and the city renders cleanly. Debug-build plugin
   tests are slower (hilly town about 10 s, draped lot about 4 s, against
-  20 s limits) and can time out on a loaded machine. Open: fold unedited
-  tiles back, bicubic refinement, a `terrain_heights` op, and CDLOD. The
-  editor viewport draws the same evaluated mesh, so it shows the tiles.
+  20 s limits) and can time out on a loaded machine. The editor viewport
+  draws the same evaluated mesh, so it shows the tiles.
+- Terrain phase 2 (Dec 11, 2026): `terrain_simplify` folds tiles back,
+  brushes refine bicubically, `terrain_heights` and `terrain.samples` write
+  and read world grids, and `mapper_terrain::TerrainLod` draws exported
+  heights with CDLOD (`heights.rs` selection, `cdlod.rs`, `cdlod.wesl`).
+  The snapshot example drew a 513² test field with a hole: no cracks once
+  morphing starts past the farthest finer patch, 2 ms a frame at
+  2560x1440. `src/heightfield/` and `src/geom/terrain/` were split by job.
+  Open: the editor viewport still meshes on the CPU, and `.heights` export
+  resamples tiles to one grid.
 - City plugin slope awareness (Dec 10, 2026), verified on `~/Documents/city.map`
   (all six districts refilled, audit clean). Buildings sit at the ground in
   the middle of their front, not the lowest ground, so doors meet the

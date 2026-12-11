@@ -121,14 +121,26 @@ base64 string field per tile, so an edit stores only the tiles it touched.
 Holes are kept per tile cell, so a tunnel mouth opens at the tile's
 spacing. Where a fine tile meets coarser ground its border vertices are
 pinned to the coarse surface (no cracks, no skirts), and `terrain.ground`
-reads the surface exactly as drawn. Normals are per vertex. Not built:
-bicubic upsampling (refining samples the drawn triangles), folding tiles
-back, `terrain_heights`, CDLOD and detail displacement.
+reads the surface exactly as drawn. Normals are per vertex.
+
+Built (phase 2): a brush refines with Catmull-Rom (bicubic) samples through
+the old ones, blended to the drawn surface at its rim. `terrain_simplify`
+folds back tiles, deepest first, that add less than a tolerance (1 cm) to
+the ground without them. `terrain_heights` writes a world grid of heights
+and the `terrain.samples` native reads one. `mapper_terrain::TerrainLod`
+draws an exported `.heights` file with CDLOD: a min/max quadtree picks
+32-cell patches by distance, one shared grid mesh per patch size, and a
+vertex shader lifts and morphs vertices from an `Rg32Float` height texture
+(height, open flag), with matching depth and shadow passes. The morph
+starts at `0.5 + 0.8 / detail` of a level's reach, past the farthest a
+finer patch can lie, so levels meet without cracks. Not built: the editor
+viewport still draws the evaluated mesh, the exported `.heights` resample
+every tile to one grid, and detail displacement.
 
 What to build first: the tiles, refine on edit, the compressed storage and
 the smooth normals. Together they make the city's banks and roads sharp at
-0.5 m where they are, and keep fields and hills at 4 m. CDLOD and detail
-displacement can wait until maps outgrow one mesh per tile.
+0.5 m where they are, and keep fields and hills at 4 m. Detail displacement
+can wait until maps outgrow one mesh per tile.
 
 ## Overhangs and caves
 

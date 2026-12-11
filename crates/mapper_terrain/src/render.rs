@@ -11,6 +11,8 @@ use bevy::{
     shader::ShaderRef,
 };
 
+#[path = "cdlod.rs"]
+mod cdlod;
 #[path = "gltf.rs"]
 mod gltf;
 #[path = "layered.rs"]
@@ -19,6 +21,7 @@ mod layered;
 mod loader;
 #[path = "lod.rs"]
 mod lod;
+pub use cdlod::{LodHeights, TerrainLod, TerrainLodMaterial};
 pub use layered::{LayeredMaterial, LayeredSurface};
 pub use lod::{FADE, Lod};
 
@@ -30,10 +33,14 @@ impl Plugin for MapperTerrainPlugin {
     fn build(&self, app: &mut App) {
         embedded_asset!(app, "terrain.wesl");
         embedded_asset!(app, "layered.wesl");
+        embedded_asset!(app, "cdlod.wesl");
+        embedded_asset!(app, "cdlod_prepass.wesl");
         app.add_plugins((
             MaterialPlugin::<TerrainMaterial>::default(),
             MaterialPlugin::<LayeredMaterial>::default(),
+            MaterialPlugin::<TerrainLodMaterial>::default(),
         ))
+        .add_systems(Update, (cdlod::start, cdlod::update).chain())
         .add_systems(
             Update,
             (
