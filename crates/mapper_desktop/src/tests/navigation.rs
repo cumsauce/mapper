@@ -8,9 +8,9 @@ fn perspective_is_default_and_forward_moves_the_camera() {
     let forward = *camera.forward();
     let mut projection = View::default().camera_mode.projection();
     assert!(matches!(&projection, Projection::Perspective(_)));
-    navigate_camera(&mut camera, &mut projection, Vec3::Z, 0.25);
+    navigate_camera(&mut camera, &mut projection, Vec3::Z, 0.25, SCROLL_SPEED);
     assert!((camera.translation - start - forward * 1.5).length() < 1e-5);
-    navigate_camera(&mut camera, &mut projection, Vec3::Z, -0.25);
+    navigate_camera(&mut camera, &mut projection, Vec3::Z, -0.25, SCROLL_SPEED);
     assert!((camera.translation - start).length() < 1e-5);
 }
 
@@ -19,15 +19,21 @@ fn orthographic_fly_forward_zooms_and_pan_stays_in_the_view_plane() {
     let mut camera = courtyard_camera();
     let start = camera.translation;
     let mut projection = Projection::Orthographic(courtyard_orthographic_projection());
-    navigate_camera(&mut camera, &mut projection, Vec3::Z, 0.25);
+    navigate_camera(&mut camera, &mut projection, Vec3::Z, 0.25, SCROLL_SPEED);
     assert!((camera.translation - start).length() < 1e-5);
     assert!(matches!(&projection, Projection::Orthographic(ortho) if ortho.scale < 1.));
-    navigate_camera(&mut camera, &mut projection, -Vec3::Z, 0.25);
+    navigate_camera(&mut camera, &mut projection, -Vec3::Z, 0.25, SCROLL_SPEED);
     assert!((camera.translation - start).length() < 1e-5);
     assert!(
         matches!(&projection, Projection::Orthographic(ortho) if (ortho.scale - 1.).abs() < 1e-5)
     );
-    navigate_camera(&mut camera, &mut projection, Vec3::new(1., 1., 0.), 0.25);
+    navigate_camera(
+        &mut camera,
+        &mut projection,
+        Vec3::new(1., 1., 0.),
+        0.25,
+        SCROLL_SPEED,
+    );
     let movement = camera.translation - start;
     assert!(movement.length() > 1.);
     assert!(movement.dot(*camera.forward()).abs() < 1e-5);

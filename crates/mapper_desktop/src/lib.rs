@@ -101,6 +101,7 @@ mod plugin_script;
 mod plugin_ui;
 mod plugin_view;
 mod plugins;
+mod prefs;
 mod runs;
 mod scene;
 mod scene_ui;
@@ -408,6 +409,7 @@ pub fn run(workspace: SharedWorkspace, network: Option<mapper_network::Collabora
     .insert_resource(theme)
     .insert_resource(Session(workspace))
     .init_resource::<dialogs::Asking>()
+    .init_resource::<prefs::Prefs>()
     .insert_resource(View {
         snap: true,
         show_grid: true,
@@ -415,7 +417,7 @@ pub fn run(workspace: SharedWorkspace, network: Option<mapper_network::Collabora
         ..default()
     })
     .add_systems(Startup, setup)
-    .add_systems(Update, (materials::watch, plugins_changed))
+    .add_systems(Update, (materials::watch, plugins_changed, prefs::watch))
     .add_systems(Update, (selection::modifiers, selection::outlines))
     .add_systems(
         Update,

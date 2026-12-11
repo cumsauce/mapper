@@ -14,6 +14,7 @@ pub(super) fn camera(
     mut view: ResMut<View>,
     mut cameras: Query<(&mut Transform, &mut Projection), With<Camera3d>>,
     hovered: Option<Res<bevy::picking::hover::HoverMap>>,
+    prefs: Res<prefs::Prefs>,
     nodes: Query<(), With<ComputedNode>>,
 ) {
     // The wheel over a panel, flyout or menu scrolls that, not the view.
@@ -49,14 +50,20 @@ pub(super) fn camera(
             MouseScrollUnit::Line => 0.09,
             MouseScrollUnit::Pixel => 0.002,
         };
-        navigate_camera(&mut camera, &mut projection, Vec3::Z, scroll.delta.y * rate);
+        navigate_camera(
+            &mut camera,
+            &mut projection,
+            Vec3::Z,
+            scroll.delta.y * rate,
+            SCROLL_SPEED,
+        );
     }
     if mouse.pressed(MouseButton::Right) && view.brush.is_none() {
         let (yaw, pitch, _) = camera.rotation.to_euler(EulerRot::YXZ);
         camera.rotation = Quat::from_euler(
             EulerRot::YXZ,
-            yaw - motion.delta.x * 0.003,
-            (pitch - motion.delta.y * 0.003).clamp(-1.55, 1.55),
+            yaw - motion.delta.x * prefs.camera.look,
+            (pitch - motion.delta.y * prefs.camera.look).clamp(-1.55, 1.55),
             0.,
         );
     }
@@ -68,9 +75,8 @@ pub(super) fn camera(
         amount(KeyCode::KeyE, KeyCode::KeyQ),
         amount(KeyCode::KeyW, KeyCode::KeyS),
     );
-    let speed_multiplier = if keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight)
-    {
-        3.
+    let sprint = if keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight) {
+        prefs.camera.sprint
     } else {
         1.
     };
@@ -78,9 +84,13 @@ pub(super) fn camera(
         &mut camera,
         &mut projection,
         input,
-        time.delta_secs() * speed_multiplier,
+        time.delta_secs() * sprint,
+        prefs.camera.speed,
     );
 }
+
+/// Meters a scroll step's worth moves the camera, whatever it flies at.
+pub(super) const SCROLL_SPEED: f32 = 6.;
 
 fn zoom_orthographic(projection: &mut OrthographicProjection, amount: f32) {
     if amount != 0. {
@@ -93,6 +103,8 @@ pub(super) fn navigate_camera(
     projection: &mut Projection,
     input: Vec3,
     seconds: f32,
+    // Meters a second.
+    speed: f32,
 ) {
     let horizontal = *camera.right() * input.x;
     let displacement = match projection {
@@ -102,7 +114,7 @@ pub(super) fn navigate_camera(
         }
         _ => (horizontal + Vec3::Y * input.y + *camera.forward() * input.z).normalize_or_zero(),
     };
-    camera.translation += displacement * 6. * seconds;
+    camera.translation += displacement * speed * seconds;
 }
 
 pub(super) fn sync_presence(

@@ -42,6 +42,11 @@ optional walkable interiors; districts, rivers and tunnels; and sandboxed Luau
 plugins. These are driven through MCP for now. See [the city
 guide](docs/cities.md) and [plugins](docs/plugins.md).
 
+## Editor settings
+
+Camera speed and other editor settings are a Luau file Mapper writes and
+re-reads as you save it. See [editor settings](docs/settings.md).
+
 ## Shared editing
 
 Agents on the same machine need no invite: `mapper --mcp` works in whatever map is open in a Mapper window. For other people or machines, **Settings > Invite…** or **Invite agent…** starts sharing and saves an invite; a running MCP process joins it with `join_map`. From the command line, the host chooses a saved project and writes a separate invite file for each collaborator. An invite is a credential. Give it directly to its intended participant.
