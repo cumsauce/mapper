@@ -26,6 +26,19 @@ local function clear()
 	end
 end
 
+-- The painted marks of road a-1 as {x0, x1, s0, s1} rectangles (across, along).
+local function painted()
+	local out = {}
+	for _, m in generated.meshes({ entity = "a-1" }) do
+		if string.sub(m.material or "", 1, 8) == "surface:" then
+			for x0, x1, s0, s1 in string.gmatch(m.material, '"rect":%[(%-?[%d%.]+),(%-?[%d%.]+),(%-?[%d%.]+),(%-?[%d%.]+)%]') do
+				out[#out + 1] = { tonumber(x0), tonumber(x1), tonumber(s0), tonumber(s1) }
+			end
+		end
+	end
+	return out
+end
+
 local function none()
 	local found = generated.coincident()
 	assert(#found == 0, `{#found} coincident pairs: {found[1] and found[1].entity_a} {found[1] and found[1].entity_b}`)
@@ -159,5 +172,32 @@ return {
 		for _, road in net().roads do
 			assert(#midblock.stations(net(), road) == 0)
 		end
+	end,
+
+	lane_lines_break_for_the_stripes_and_stop_lines_stand_before_them = function()
+		build({ midblock = { spacing = 200 } }, false)
+		local list = midblock.stations(net(), net().roads[1])
+		assert(#list == 2, `{#list} stations`)
+		local long, stops = 0, 0
+		for _, r in painted() do
+			local along = r[4] - r[3]
+			local thin = r[2] - r[1] <= 0.2
+			for _, station in list do
+				-- A lane line (thin, long) must not run through the crosswalk.
+				if thin and along > 3.5 then
+					assert(not (r[3] < station + 1.5 and r[4] > station - 1.5), `line {r[3]}..{r[4]} crosses the stripes at {station}`)
+				end
+				-- A stop line: wide across, a short step along, just before or after the stripes.
+				local middle = (r[3] + r[4]) / 2
+				if r[2] - r[1] > 2 and along > 0.3 and along < 0.5 and math.abs(middle - station) > 1.5 and math.abs(middle - station) < 3.5 then
+					stops += 1
+				end
+			end
+			if thin and along > 3.5 then
+				long += 1
+			end
+		end
+		assert(long > 0, "no lane lines left at all")
+		assert(stops == 2 * #list, `{stops} stop lines for {#list} crosswalks`)
 	end,
 }

@@ -19,6 +19,10 @@ local KERB = kerb.KERB
 local DEPTH = kerb.DEPTH
 local DASHES = 9
 local CROSSWALK = 3
+-- A mid-block crosswalk's stop lines stand this far from its stripes; lane
+-- lines break this far either side of its middle.
+local MID_STOP = 1
+local MID_GAP = CROSSWALK / 2 + MID_STOP + 0.4 + 0.5
 local STOP = 4.8
 local STEP = axis.STEP
 
@@ -176,6 +180,20 @@ function M.surface_of(road, ends, openings, d)
 				table.insert(polys, { white, rect({ offset, offset + 0.5 }, zebra) })
 				offset = offset + 1
 			end
+			-- A stop line across each direction's lanes, before the stripes.
+			local inset = profile.parking + profile.bike
+			if profile.lanes_forward > 0 then
+				local across = { divide + median, half - inset }
+				if (across[2] - across[1]) > 0.5 then
+					table.insert(polys, { white, rect(across, { zebra[1] - MID_STOP - 0.4, zebra[1] - MID_STOP }) })
+				end
+			end
+			if profile.lanes_back > 0 then
+				local across = { -half + inset, divide - median }
+				if (across[2] - across[1]) > 0.5 then
+					table.insert(polys, { white, rect(across, { zebra[2] + MID_STOP, zebra[2] + MID_STOP + 0.4 }) })
+				end
+			end
 		end
 	end
 	-- Where traffic runs.
@@ -204,6 +222,10 @@ function M.surface_of(road, ends, openings, d)
 					table.insert(gaps, pgeo.slip_span(o.slip))
 				end
 			end
+		end
+		-- Every line stops short of a mid-block crosswalk and its stop lines.
+		for _, m in road.mid or {} do
+			table.insert(gaps, { m - MID_GAP, m + MID_GAP })
 		end
 		table.sort(gaps, function(a, b)
 			return a[1] < b[1]
