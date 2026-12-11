@@ -175,4 +175,15 @@ return {
 			assert(e.kind.material ~= "glow:#ffdca0", "tunnel lights in a cutting")
 		end
 	end,
+	a_graded_road_meets_its_intersections_at_their_height = function()
+		-- A road climbing 6 m between two intersections, each with a 10 m
+		-- setback: where each plate begins it stands at the plate's height
+		-- (a vertical curve there left a step, terrain showing through).
+		local ax = require("road/axis")
+		local a = ax.new({ { 0, 0 }, { 50, 0 }, { 100, 0 } }, 30, 0)
+		ax.grade(a, { 0, 2, 6 }, { 10, 10 })
+		local head, tail = ax.sample(a, 10).y, ax.sample(a, a.length - 10).y
+		assert(math.abs(head - 0) < 0.005, `the road starts at {head} by a plate at 0`)
+		assert(math.abs(tail - 6) < 0.005, `the road ends at {tail} by a plate at 6`)
+	end,
 }

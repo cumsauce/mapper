@@ -214,6 +214,9 @@ impl Curve {
             all.push(s);
             s += STEP;
         }
+        // The plates' edges exactly, so the road's ends are not read
+        // between stations.
+        all.extend([head, end]);
         all.sort_by(f32::total_cmp);
         all.dedup_by(|a, b| (*a - *b).abs() < 0.05);
         let slope = |i: usize| {
@@ -230,6 +233,15 @@ impl Curve {
                 - 1;
             let mut y = knots[i].1 + slope(i) * (s - knots[i].0);
             for k in 1..knots.len() - 1 {
+                // Where an intersection's flat plate begins the road meets
+                // it at its height: a curve there would lift the road's
+                // end over the plate, leaving a step.
+                let at = knots[k].0;
+                if (head > 0.01 && (at - head).abs() < 1e-3)
+                    || (tail > 0.01 && (at - end).abs() < 1e-3)
+                {
+                    continue;
+                }
                 let half = (CREST / 2.)
                     .min((knots[k].0 - knots[k - 1].0) / 2.)
                     .min((knots[k + 1].0 - knots[k].0) / 2.);
