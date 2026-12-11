@@ -15,6 +15,10 @@ local STEEP = 0.25
 M.STEEP = STEEP
 -- A riser's usual height, and the shortest tread.
 local RISER, TREAD = 0.17, 0.28
+-- The steepest comfortable flight.
+local PITCH = RISER / TREAD
+-- The highest riser where the ground forces one.
+local HIGHEST = 0.19
 -- Meters between the heights sampled along a walk.
 local SAMPLE = 0.5
 -- Walks that are driven, decked or level by design are never stepped.
@@ -70,7 +74,7 @@ local function flight(d, foot, head, half, height)
 	local rise = high - low
 	local n = math.max(2, math.min(math.ceil(rise / RISER), math.floor(length / TREAD)))
 	local run = length / n
-	local below = low
+	local treads = {}
 	for k = 1, n do
 		local s0, s1 = (k - 1) * run, k * run
 		local p0, p1 = vec.add(foot, vec.scale(dir, s0)), vec.add(foot, vec.scale(dir, s1))
@@ -85,10 +89,16 @@ local function flight(d, foot, head, half, height)
 			local h = height(q)
 			gmin, gmax = math.min(gmin, h), math.max(gmax, h)
 		end
-		-- On the line from foot to head, but never under the ground or
-		-- below the step before.
-		local top = math.max(low + rise * k / n, gmax + 0.04, below)
-		local bottom = gmin - 0.15
+		treads[k] = { corners = corners, low = gmin, top = math.max(low + rise * k / n, gmax + 0.04) }
+	end
+	-- From the head down, no riser over HIGHEST: where the ground bulges
+	-- over the line, the treads below it rise to meet it gradually.
+	for k = n - 1, 1, -1 do
+		treads[k].top = math.max(treads[k].top, treads[k + 1].top - HIGHEST)
+	end
+	local below = low
+	for _, t in treads do
+		local corners, top, bottom = t.corners, math.max(t.top, below), t.low - 0.15
 		d:floor(STONE, corners, top)
 		if top > below + 0.005 then
 			d:wall(STONE, corners[1], corners[2], math.min(below, bottom), top, vec.scale(dir, -1))
@@ -112,8 +122,21 @@ function M.draw(d, walks, plan, height)
 			for _, s in found do
 				if s[2] - s[1] >= 0.8 then
 					local p, q = lerp(a, b, s[1] / length), lerp(a, b, s[2] / length)
+					local up = true
 					if height(p) > height(q) then
 						p, q = q, p
+						up = false
+					end
+					-- Too steep for comfortable stairs: the flight is built
+					-- out from the foot of the climb along the walk, standing
+					-- on its own walls over the lower ground.
+					local run = vec.length(vec.sub(q, p))
+					local need = (height(q) - height(p)) / PITCH
+					if need > run then
+						-- How far the walk goes on past the foot.
+						local room = if up then s[1] else length - s[2]
+						local out = math.min(need - run, room)
+						p = vec.add(p, vec.scale(vec.unit(vec.sub(p, q)), out))
 					end
 					flight(d, p, q, half, height)
 				end

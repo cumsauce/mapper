@@ -395,10 +395,76 @@ return {
 		local worst = 0
 		for i, t in tops do
 			assert(t.y >= 0.5 * (t.z + 10), `a tread at z {t.z} lies at {t.y}, in the slope`)
+			if i > 1 and t.y - tops[i - 1].y > 0.2 then error(`riser at z {t.z}: {tops[i-1].y} -> {t.y}, ground {g}, first {tops[1].z} {tops[1].y} last {tops[#tops].z} {tops[#tops].y}`) end
 			if i > 1 then
 				worst = math.max(worst, t.y - tops[i - 1].y)
 			end
 		end
 		assert(worst <= 0.25, `a riser {worst} m high`)
+	end,
+	a_flight_up_a_steep_bank_is_built_out_from_its_foot = function()
+		-- A terrain rising 6.4 m to a ridge at z = 14, at up to 120%, and
+		-- draped gravel with a path straight up it.
+		map.shape({ op = "terrain_create", id = "land", center = { 0, 0, 0 }, size = { 80, 80 }, spacing = 2 })
+		-- A ridge along z = 14: raised the same all along it.
+		for x = -36, 36, 2 do
+			map.shape({ op = "terrain_sculpt", id = "land", mode = "raise", at = { x, 14 }, radius = 8, amount = 1.6 })
+		end
+		map.put({
+			id = "bank",
+			name = "bank",
+			transform = { translation = { 0, 0, 0 }, rotation = { 0, 0, 0 }, scale = { 1, 1, 1 } },
+			kind = {
+				type = "ground",
+				surface = "gravel",
+				drape = true,
+				outline = { { -10, 0, -20 }, { 10, 0, -20 }, { 10, 0, 22 }, { -10, 0, 22 } },
+				walks = { { points = { { 0, -20 }, { 0, 14 } }, width = 2.4, kind = "path" } },
+			},
+		})
+		local tops, gravel = {}, {}
+		for _, e in generated.entities("mesh_patch") do
+			if string.sub(e.id, 1, 5) ~= "bank#" then
+				continue
+			end
+			local vs, ix = e.kind.vertices, e.kind.indices
+			for i = 1, #ix, 3 do
+				local a, b, c = vs[ix[i] + 1], vs[ix[i + 1] + 1], vs[ix[i + 2] + 1]
+				if e.kind.material ~= "#a8a296" then
+					gravel[#gravel + 1] = { a, b, c }
+				elseif math.abs(a[2] - b[2]) < 1e-4 and math.abs(a[2] - c[2]) < 1e-4 then
+					tops[#tops + 1] = { z = (a[3] + b[3] + c[3]) / 3, y = a[2] }
+				end
+			end
+		end
+		local function ground(x, z)
+			for _, t in gravel do
+				local a, b, c = t[1], t[2], t[3]
+				local det = (b[3] - c[3]) * (a[1] - c[1]) + (c[1] - b[1]) * (a[3] - c[3])
+				if math.abs(det) > 1e-9 then
+					local u = ((b[3] - c[3]) * (x - c[1]) + (c[1] - b[1]) * (z - c[3])) / det
+					local w = ((c[3] - a[3]) * (x - c[1]) + (a[1] - c[1]) * (z - c[3])) / det
+					if u >= -1e-4 and w >= -1e-4 and 1 - u - w >= -1e-4 then
+						return u * a[2] + w * b[2] + (1 - u - w) * c[2]
+					end
+				end
+			end
+			return -math.huge
+		end
+		table.sort(tops, function(p, q)
+			return p.z < q.z
+		end)
+		assert(#tops > 0, "the bank has no steps")
+		-- It reaches out past the bank's foot (z 6) onto the level.
+		assert(tops[1].z < 5, `the flight starts at z {tops[1].z}`)
+		local worst = 0
+		for i, t in tops do
+			local g = ground(0, t.z)
+			assert(t.y >= g - 1e-3, `a tread at z {t.z} lies at {t.y}, under the ground at {g}`)
+			if i > 1 then
+				worst = math.max(worst, t.y - tops[i - 1].y)
+			end
+		end
+		assert(worst <= 0.2, `a riser {worst} m high`)
 	end,
 }

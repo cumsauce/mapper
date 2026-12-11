@@ -544,7 +544,10 @@ A `ground` takes:
 - A walk (other than an `aisle`, a `jetty` or one with a `deck`) that
   climbs steeper than 25% is drawn as a flight of level stone steps over
   that stretch (`lib/lot/steps`): risers about 0.17 m, treads at least
-  0.28 m, each tread clear of the ground under it.
+  0.28 m, each tread clear of the ground under it. A climb too steep for
+  that is built out from its foot along the walk, the lower treads standing
+  on their own walls over the level, and where the ground bulges over the
+  flight's line the treads below rise to meet it, no riser over 0.19 m.
 - `items`: `{kind, at: [x, z], to, facing, size}` for `fountain`,
   `monument`, `bench`, `lamp`, `kiosk`, `bollard`, `planter`, `tree`,
   `railing` and `quay`. They stand on the ground's surface; on a slope a

@@ -37,7 +37,11 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
   (`lots/items_on_a_slope_stand_on_pads_or_their_lowest_ground`; old code:
   rim 0.38 m under the paving). Walks steeper than 25% (the park paths
   climbed the 6 m road banks at 110%) are drawn as stone steps
-  (`lib/lot/steps`, `lots/a_walk_too_steep_to_walk_climbs_in_steps`). `tests/format.rs` currently
+  (`lib/lot/steps`, `lots/a_walk_too_steep_to_walk_climbs_in_steps`); a
+  bank too steep for comfortable stairs gets a flight built out from its
+  foot, no riser over 0.19 m
+  (`lots/a_flight_up_a_steep_bank_is_built_out_from_its_foot`; before, the
+  park's bank stairs had 0.33 m risers). `tests/format.rs` currently
   flags `../modeler/tests/dent_probe.rs`, outside this repo.
 - Hilly city fixes (Dec 10, 2026), verified on `~/Documents/city.map` in the
   installed app (audit clean, `view_map` renders of the plaza and a
