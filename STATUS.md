@@ -826,4 +826,5 @@ resuming. Record the next verified outcome and any specific blockers here.
 
 - `stunt` now depends on `city`. `stunt_place` and `stunt_chain` align a piece to a road's heading, grade, banking and width; `start_grid`, `checkpoint` and `race_course` kinds and the `race_course` op lay out a course and publish one `race` data list (docs/stunt.md, docs/race.md).
 - Checked: stunt tests (18), workspace, Luau check, installed-app run of a race road with a placed kicker, a chain and a six-gate course (audit clean apart from a half pipe deliberately placed over the finish gate).
-- Open: a piece placed mid-road lies on the surface and z-fights; chains are straight, not following curves; a point-to-point course has no separate start line; nothing here has been looked at in a render.
+- Also: a piece put at a distance lifts 6 mm off the road; `stunt_chain` with `follow` curves with the road; `race_course` lays a start line (`<id>-cp-0`, index 0, `start`) unless `start_line` is false.
+- Open: nothing here has been looked at in a render; a followed chain is still made of straight pieces.

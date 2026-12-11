@@ -11,10 +11,12 @@ local CELL = 0.5
 function M.build(ctx, e, marks)
 	local k = e.kind
 	local lap = k.lap
+	local start = k.start == true
+	local chequered = lap or start
 	local half = k.width / 2
 	local tilt = k.tilt or 0
-	local posts = if lap then "#1a1a1a" else "#3b3d40"
-	local banner = if lap then "#f2f2ee" else "#e07b22"
+	local posts = if chequered then "#1a1a1a" else "#3b3d40"
+	local banner = if lap then "#f2f2ee" elseif start then "#3f9d5a" else "#e07b22"
 	local d = draw.new()
 	local m = marks.new(d, e.transform)
 	for _, side in { -1, 1 } do
@@ -28,7 +30,7 @@ function M.build(ctx, e, marks)
 		m.box(posts, x0, x1, foot, POST_TOP, -POST / 2, POST / 2, 0)
 	end
 	m.box(banner, -half - 0.1, half + 0.1, BANNER_LO, BANNER_HI, -BANNER_DEEP / 2, BANNER_DEEP / 2, 0)
-	if lap then
+	if chequered then
 		local cells = math.floor(k.width / CELL)
 		local x0 = -cells * CELL / 2
 		for row = 0, 1 do
@@ -48,6 +50,7 @@ function M.build(ctx, e, marks)
 		heading = marks.heading(e.transform),
 		width = k.width,
 		lap = lap,
+		start = start,
 	}
 end
 

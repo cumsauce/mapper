@@ -34,10 +34,9 @@ roll; on a banked bend the roll matches the cross slope, with the inner edge
 low. At `start` the pitch and roll are mirrored, because the piece faces the
 other way over the same surface.
 
-A piece put at a distance lies on the road's own surface, which z-fights
-where the two overlap; end the road where the piece starts, or split it
-(`road_split`) and put the piece in the gap. At `end` and `start` it only
-continues the road.
+A piece put at a distance lies 6 mm above the road's surface, so its flat
+faces and the road's do not z-fight (the audit flags faces within 2 mm). At
+`end` and `start` it only continues the road, with no lift.
 
 What the caller leaves out of `piece` comes from the road: `width` is the
 drivable width (curb to curb; a half pipe's `flat`), `material` the road's
@@ -52,9 +51,15 @@ curb colour (`profile.curb`). Anything given wins.
 {"op": "stunt_chain", "id": "run", "road": "track-1", "at": "end", "gap": 8, "pieces": [{"shape": "half_pipe", "length": 20, "radius": 4, "flat": 6}, {"shape": "corkscrew", "length": 40, "radius": 5, "turns": 1}, {"shape": "kicker", "length": 12, "height": 3}]}
 ```
 
-Every piece keeps the first piece's rotation: a chain is a straight line in
-the road's frame at the first point, not a curve that follows the road. Each
-piece starts where the one before ends:
+Each piece starts where the one before ends, and by default every piece keeps
+the first piece's rotation: a chain is a straight line in the road's frame at
+the first point. With `"follow": true` (and `at` in meters) the chain follows
+the road instead: piece *n* starts at the road's own point as far along as
+the pieces before it, turned, graded and banked like the road there, so a
+chain on a bend curves with it. Each piece is still straight, so use short
+pieces on tight bends. A loop's sideways step carries on to the pieces after
+it. It is refused past an end (`at` `start` or `end`: there is no road to
+follow) and when the chain is longer than the road from `at`.
 
 | Shape | Ends at (local) | Chains |
 | --- | --- | --- |

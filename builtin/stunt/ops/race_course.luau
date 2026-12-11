@@ -81,10 +81,27 @@ return function(args)
 		}
 	end
 	local names = {}
+	if args.start_line ~= false then
+		-- Just ahead of the grid's front row (or 6 m in without a grid).
+		local ahead = if cars > 0 then math.ceil(cars / 2) * 8 + 5 else 6
+		if ahead + 6 > length / count then
+			fail("the road is too short for a start line before the first checkpoint")
+		end
+		local st = station(legs, ahead)
+		local gate = `{id}-cp-0`
+		names[1] = gate
+		parts[#parts + 1] = {
+			id = gate,
+			name = `{id} start line`,
+			group = id,
+			transform = placed(st),
+			kind = { type = "checkpoint", index = 0, start = true, width = args.width or 12, tilt = math.clamp(st.tilt, -0.5, 0.5) },
+		}
+	end
 	for i = 1, count do
 		local st = station(legs, length * i / count)
 		local gate = `{id}-cp-{i}`
-		names[i] = gate
+		names[#names + 1] = gate
 		parts[#parts + 1] = {
 			id = gate,
 			name = `{id} checkpoint {i}`,

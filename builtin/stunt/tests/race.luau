@@ -2,7 +2,7 @@
 -- they publish and what their kinds refuse.
 local function track()
 	map.shape({ op = "road", id = "track", preset = "race", points = { { 0, 0, 0 }, { 600, 0, 0 } } })
-	map.shape({ op = "race_course", id = "gp", road = "track-1", checkpoints = 6, laps = 3, grid = 8 })
+	map.shape({ op = "race_course", id = "gp", road = "track-1", checkpoints = 6, laps = 3, grid = 8, start_line = false })
 end
 
 local function entries(kind)
@@ -85,7 +85,7 @@ return {
 		assert(plugin.check({ type = "checkpoint", index = 2, width = 12, lap = false }) == nil)
 		assert(plugin.check({ type = "start_grid", slots = 8, columns = 2 }) == nil)
 		for i, kind in {
-			{ type = "checkpoint", index = 0 },
+			{ type = "checkpoint", index = -1 },
 			{ type = "checkpoint", index = 1.5 },
 			{ type = "checkpoint" },
 			{ type = "checkpoint", index = 1, width = 1 },
@@ -106,5 +106,35 @@ return {
 		assert(not ok, "a missing road was accepted")
 		ok = pcall(map.shape, { op = "race_course", id = "short", road = "track-1", checkpoints = 200 })
 		assert(not ok, "a grid longer than the first stretch was accepted")
+	end,
+
+	a_start_line_stands_ahead_of_the_grid_and_ends_no_lap = function()
+		map.shape({ op = "road", id = "track", preset = "race", points = { { 0, 0, 0 }, { 600, 0, 0 } } })
+		map.shape({ op = "race_course", id = "gp", road = "track-1", checkpoints = 6 })
+		local start, grid = map.get("gp-cp-0"), map.get("gp-grid")
+		assert(start and start.kind.index == 0 and start.kind.start and not start.kind.lap, "no start line")
+		assert(start.transform.translation[1] > grid.transform.translation[1], "the line is behind the grid's front row")
+		assert(start.transform.translation[1] < 100, "the line is past the first gate")
+		local course = map.get("gp-course")
+		assert(#course.kind.checkpoints == 7 and course.kind.checkpoints[1] == "gp-cp-0", "the course does not begin at the line")
+		local found
+		for _, g in entries("checkpoint") do
+			if g.id == "gp-cp-0" then
+				found = g
+			end
+		end
+		assert(found and found.start == true and found.lap == false and found.index == 0, "published data")
+		assert(#generated.meshes({ entity = "gp-cp-0" }) > #generated.meshes({ entity = "gp-cp-1" }), "no chequered strip")
+		assert(#generated.coincident() == 0, "faces overlap")
+		-- Only the finish line ends a lap.
+		for _, g in entries("checkpoint") do
+			assert(g.lap == (g.id == "gp-cp-6"), `lap on {g.id}`)
+		end
+	end,
+
+	start_line_false_leaves_it_out = function()
+		track()
+		assert(not map.has("gp-cp-0"), "a start line")
+		assert(#map.get("gp-course").kind.checkpoints == 6, "course gates")
 	end,
 }

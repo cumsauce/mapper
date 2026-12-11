@@ -15,12 +15,20 @@ local ax = require("@city/road/axis")
 
 local M = {}
 
+-- A piece put on the road's surface lifts this much so its flat faces clear
+-- the road's (the audit flags faces within 2 mm).
+local LIFT = 0.006
+
 local function fail(text)
 	error(text, 0)
 end
 
 local function cross(a, b)
 	return { a[2] * b[3] - a[3] * b[2], a[3] * b[1] - a[1] * b[3], a[1] * b[2] - a[2] * b[1] }
+end
+
+function M.fail(text)
+	fail(text)
 end
 
 function M.free(id)
@@ -62,7 +70,8 @@ end
 -- The frame a piece starts in. `at`: "start" (the piece heads away from the
 -- road), "end" (it continues the road) or meters from the start, heading
 -- the way the road goes. `gap` moves the start that far on from there,
--- straight on past an end. x is the piece's left, y its up, z its heading.
+-- straight on past an end. A piece put at meters along the road is lifted 6 mm
+-- off the surface. x is the piece's left, y its up, z its heading.
 function M.frame(road, at, gap)
 	local axis = road.axis
 	local len = axis.length
@@ -101,7 +110,7 @@ function M.frame(road, at, gap)
 	local x = { left[1] * cr + up[1] * sr, left[2] * cr + up[2] * sr, left[3] * cr + up[3] * sr }
 	local y = { up[1] * cr - left[1] * sr, up[2] * cr - left[2] * sr, up[3] * cr - left[3] * sr }
 	return {
-		translation = { p[1], st.y + st.lift, p[2] },
+		translation = { p[1], st.y + st.lift + (if type(at) == "number" then LIFT else 0), p[2] },
 		rotation = euler(x, y, f, h),
 		x = x,
 		y = y,

@@ -2,17 +2,57 @@
   "params_schema": {
     "type": "object",
     "properties": {
-      "id": { "type": "string", "description": "The course's ID and its group; its parts are `<id>-grid`, `<id>-cp-<n>` and `<id>-course`." },
+      "id": {
+        "type": "string",
+        "description": "The course's ID and its group; its parts are `<id>-grid`, `<id>-cp-<n>` and `<id>-course`."
+      },
       "road": {
-        "type": ["string", "array"],
-        "items": { "type": "string" },
+        "type": [
+          "string",
+          "array"
+        ],
+        "items": {
+          "type": "string"
+        },
         "description": "The road to race along, or roads in order of travel. The `road` op's `track` is the entity `track-1`; either spelling is taken."
       },
-      "checkpoints": { "type": "integer", "minimum": 1, "maximum": 200, "default": 6, "description": "Gates spaced evenly by length; the last, at the end, is the finish line." },
-      "laps": { "type": "integer", "minimum": 1, "maximum": 99, "default": 3, "description": "Laps, stored on the course entity." },
-      "grid": { "type": "integer", "minimum": 0, "maximum": 64, "default": 8, "description": "Cars on the start grid; 0 leaves it out." },
-      "width": { "type": "number", "minimum": 4, "maximum": 100, "default": 12, "description": "Meters each checkpoint spans." }
+      "checkpoints": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 200,
+        "default": 6,
+        "description": "Gates spaced evenly by length; the last, at the end, is the finish line. A start line (`start_line`) comes before them."
+      },
+      "laps": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 99,
+        "default": 3,
+        "description": "Laps, stored on the course entity."
+      },
+      "grid": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 64,
+        "default": 8,
+        "description": "Cars on the start grid; 0 leaves it out."
+      },
+      "width": {
+        "type": "number",
+        "minimum": 4,
+        "maximum": 100,
+        "default": 12,
+        "description": "Meters each checkpoint spans."
+      },
+      "start_line": {
+        "type": "boolean",
+        "default": true,
+        "description": "Also lay a start line, checkpoint 0 (`<id>-cp-0`), just ahead of the grid's front row. A lap does not end there; the finish line does."
+      }
     },
-    "required": ["id", "road"]
+    "required": [
+      "id",
+      "road"
+    ]
   }
 }

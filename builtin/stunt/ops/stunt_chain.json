@@ -2,22 +2,50 @@
   "params_schema": {
     "type": "object",
     "properties": {
-      "id": { "type": "string", "description": "Base ID: the pieces are `<id>-1` to `<id>-n`; none may be in use." },
-      "road": { "type": "string", "description": "A road entity ID, e.g. `track-1`." },
+      "id": {
+        "type": "string",
+        "description": "Base ID: the pieces are `<id>-1` to `<id>-n`; none may be in use."
+      },
+      "road": {
+        "type": "string",
+        "description": "A road entity ID, e.g. `track-1`."
+      },
       "at": {
-        "type": ["string", "number"],
+        "type": [
+          "string",
+          "number"
+        ],
         "description": "`end` (default), `start` or meters along the road, as for `stunt_place`.",
         "default": "end"
       },
       "pieces": {
         "type": "array",
-        "items": { "type": "object" },
+        "items": {
+          "type": "object"
+        },
         "minItems": 1,
         "description": "The `piece` of each stunt entity, in order along the heading; defaults as for `stunt_place`."
       },
-      "gap": { "type": "number", "default": 0, "description": "Meters of air between a kicker and the piece after it; over 0 whenever a kicker is not last." },
-      "start_gap": { "type": "number", "default": 0, "description": "Meters from the road point to the first piece." }
+      "gap": {
+        "type": "number",
+        "default": 0,
+        "description": "Meters of air between a kicker and the piece after it; over 0 whenever a kicker is not last."
+      },
+      "start_gap": {
+        "type": "number",
+        "default": 0,
+        "description": "Meters from the road point to the first piece."
+      },
+      "follow": {
+        "type": "boolean",
+        "default": false,
+        "description": "Follow the road's curves: each piece starts at the road's own point, turned and banked with it, instead of all running straight from the first. Needs `at` in meters; refused when the chain is longer than the road from there."
+      }
     },
-    "required": ["id", "road", "pieces"]
+    "required": [
+      "id",
+      "road",
+      "pieces"
+    ]
   }
 }

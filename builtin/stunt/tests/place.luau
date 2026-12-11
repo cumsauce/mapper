@@ -183,4 +183,58 @@ return {
 		local f = found[1]
 		assert(#found == 0, `{#found} coincident pairs, the most {f and f.entity_a} and {f and f.entity_b}: {f and f.area_m2} m2 at {f and f.at[1]},{f and f.at[2]},{f and f.at[3]} facing {f and f.facing[1]},{f and f.facing[2]},{f and f.facing[3]}`)
 	end,
+
+	a_piece_mid_road_clears_the_surface = function()
+		straight()
+		map.shape({ op = "stunt_place", id = "m", road = "track-1", at = 50, piece = { shape = "half_pipe", length = 20, radius = 4 } })
+		map.shape({ op = "stunt_place", id = "n", road = "track-1", at = 30, piece = { shape = "loop", radius = 6 } })
+		local found = generated.coincident()
+		local f = found[1]
+		assert(#found == 0, `{#found} coincident pairs: {f and f.entity_a} and {f and f.entity_b}`)
+		local o = at("m", { 0, 0, 0 })
+		assert(o[2] > 0.004 and o[2] < 0.05, `lifted {o[2]} m off the surface`)
+	end,
+
+	a_following_chain_turns_with_the_road = function()
+		race({ { -120, 0, 0 }, { 0, 0, 0 }, { 60, 0, 60 }, { 60, 0, 160 } })
+		local road
+		for _, r in network.new(mapctx()).roads do
+			if r.id == "track-1" then
+				road = r
+			end
+		end
+		local len = road.axis.length
+		local pieces = {}
+		for i = 1, 4 do
+			pieces[i] = { shape = "half_pipe", length = 30, radius = 4, flat = 6 }
+		end
+		map.shape({ op = "stunt_chain", id = "s", road = "track-1", at = 80, pieces = pieces })
+		map.shape({ op = "stunt_chain", id = "f", road = "track-1", at = 80, follow = true, pieces = pieces })
+		local ax = require("@city/road/axis")
+		local straight_turn, follow_turn = 0, 0
+		for i = 1, 4 do
+			local h = heading(`f-{i}`)
+			local base = heading("f-1")
+			follow_turn = math.max(follow_turn, math.abs(math.atan2(h[1], h[3]) - math.atan2(base[1], base[3])))
+			local g = heading(`s-{i}`)
+			local sb = heading("s-1")
+			straight_turn = math.max(straight_turn, math.abs(math.atan2(g[1], g[3]) - math.atan2(sb[1], sb[3])))
+			-- Each followed piece starts on the road's axis, 30 m on from the last.
+			local st = ax.sample(road.axis, 80 + (i - 1) * 30.0)
+			local t = map.get(`f-{i}`).transform.translation
+			assert(math.abs(t[1] - st.p[1]) < 0.05 and math.abs(t[3] - st.p[2]) < 0.05, `piece {i} off the axis`)
+		end
+		assert(straight_turn < 1e-3, "a plain chain turned")
+		assert(follow_turn > 0.2, `a following chain barely turned: {follow_turn} rad`)
+		assert(len > 200, `road {len}`)
+	end,
+
+	following_needs_a_distance_and_enough_road = function()
+		straight()
+		local pieces = { { shape = "half_pipe", length = 30, radius = 4 } }
+		refused({ op = "stunt_chain", id = "a", road = "track-1", follow = true, pieces = pieces }, "follow")
+		refused({ op = "stunt_chain", id = "a", road = "track-1", at = "start", follow = true, pieces = pieces }, "follow")
+		refused({ op = "stunt_chain", id = "a", road = "track-1", at = 90, follow = true, pieces = pieces }, "road")
+		assert(not map.has("a-1"), "a refused chain left a piece")
+	end,
 }
