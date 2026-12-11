@@ -646,7 +646,8 @@ Measured on a 36-block city with 381 buildings (release build):
   room exactly as in a serial run. `spacing.keep` now files kept props in
   5 m cells (it scanned every prop kept on the network, quadratic). The
   `speed` benchmark (5,932 entities, same count): cold 2.13 s before, 1.83 s
-  serial with the cells, 0.75 s sharded.
+  serial with the cells, 0.75 s sharded. Installed; the installed app builds
+  a hilly 5x5 `city_grid` headless (372 entities, roads report no warnings).
 - Luau-spawned tasks are not needed: a VM is single-threaded, a task would
   copy its inputs into another VM, and results would arrive in any order.
   Parallelism belongs where jobs are already independent (per-entity runs,
