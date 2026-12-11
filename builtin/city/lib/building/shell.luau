@@ -34,6 +34,8 @@ M.footprints, M.neighbours, M.yield = near.footprints, near.neighbours, near.yie
 
 -- A request for a copy of a group, facing `outward`.
 local art = require("@std/art")
+-- Half the width of a fire escape, and a hand.
+local fire_escape_half = art.size("fire_escape")[1] / 2 + 0.1
 
 local function copy(e, prefab, id, place, outward)
 	return {
@@ -378,14 +380,21 @@ function M.build(ctx, e, col, others)
 						-- Kept off the wall's ends, where another wall may turn
 						-- out across them.
 						local clear = not within(others, e.id, point(middle, -1.5))
+						-- A slab as wide as the bay: no neighbour's wall may start
+						-- or end along it (the middle alone can be free).
+						local spans_free = not (against(left) or against(left + bay))
 						local inside_ends = middle - 1.4 >= 1.3 and middle + 1.4 <= width - 1.3
 						-- A fire escape up the back, a landing at every upper floor.
 						local escaping = fit.fire_escape and t == 0 and edge == escape and n == bays // 2
-						if escaping and clear and floor > 0 and middle - 1.6 >= 0.3 and middle + 1.6 <= width - 0.3 then
+						-- Its landings span the art's width: no neighbour's wall may
+						-- start or end within them.
+						local reach = fire_escape_half
+						local landed = not (against(middle - reach) or against(middle) or against(middle + reach))
+						if escaping and clear and landed and floor > 0 and middle - 1.6 >= 0.3 and middle + 1.6 <= width - 0.3 then
 							art.place(ctx, built, "fire_escape", e.id .. "#fe" .. tag, v.at(point(middle, 0), low), outward, e.group)
 						elseif escaping then
 							-- Nothing else in its column.
-						elseif clear and inside_ends and floor > 0 and not door and fit.balcony and column < fit.balcony and bay >= 2.9 and not facade.slots.balcony then
+						elseif clear and inside_ends and spans_free and floor > 0 and not door and fit.balcony and column < fit.balcony and bay >= 2.9 and not facade.slots.balcony then
 							-- Its slab's top a hand over the floor's line, off any band.
 							art.place(ctx, built, "balcony", e.id .. "#fb" .. tag, v.at(point(middle, 0), low - 0.165), outward, e.group)
 						elseif clear and middle >= 0.95 and middle <= width - 0.95 and floor > 0 and not door and fit.window_ac and (spot % 997) / 997 < fit.window_ac then

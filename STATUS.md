@@ -51,10 +51,11 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
     - Planters were given 0.7 m of room but a rotated 1.4 m block reaches
       1.0 m, so neighbours overlapped; and yard trees take a random yaw so
       their canopy facets do not line up with fire escapes.
-  - Open: a midtown draw (`city_fill` seed 4, 60 m block) puts the
-    ground-floor cornice of a 5-floor building (`d-4`) on its party wall
-    with a 6-floor one (`d-5`), where it overlaps `d-5`'s wall (about
-    0.4 m²).
+  - Balconies and fire escapes are as wide as a bay, but only the bay's
+    middle was checked against a neighbour's wall, so one beside the end of
+    a taller party wall put its slabs on that wall (midtown `city_fill`
+    seed 4). Both now need the whole span clear; `filled_blocks_do_not_z_fight`
+    covers six draws of each district.
 
 - Towers, house types and block interiors (Dec 11, 2026).
   - Downtown towers are composed as base, shaft and top: masonry with

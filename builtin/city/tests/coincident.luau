@@ -38,7 +38,7 @@ return {
 	-- and trees turned any way keep their room, and nothing overlaps itself.
 	filled_blocks_do_not_z_fight = function()
 		for _, district in { "midtown", "downtown" } do
-			for seed = 1, 3 do
+			for seed = 1, 6 do
 				places.reset()
 				places.block(60)
 				map.shape({ op = "city_fill", id = "d", district = district, seed = seed })
