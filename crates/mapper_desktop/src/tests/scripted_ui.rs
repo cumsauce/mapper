@@ -140,7 +140,7 @@ fn a_failing_script_shows_its_error_in_place() {
             .as_str()
             .is_some_and(|t| t.contains("too long"))
     );
-    let unknown = scripted("return { world = function(ctx) return ui.setting end }");
+    let unknown = scripted("return { world = function(ctx) return ui.element end }");
     let made = plugin_view::described(
         &View::default(),
         &unknown,
@@ -407,13 +407,20 @@ end }}"#,
         .split(',')
         .map(str::to_owned)
         .collect();
-    // `ui.<kind>` comes from `ui`'s metatable, so only `ui.element` is a field.
+    // `ui.<kind>` for each element kind is a field of slopkit's `ui` module.
+    let lua = mlua::Lua::new();
+    let kinds: Vec<String> = slopkit::element::lua::module(&lua)
+        .unwrap()
+        .pairs::<String, mlua::Value>()
+        .map(|p| format!("ui.{}", p.unwrap().0))
+        .collect();
     let declared: std::collections::BTreeSet<String> = plugin_script::LUAU
         .iter()
         .chain(plugin_view::CTX)
         .map(|i| i.name.to_owned())
         // The editor's own places get these; a plugin's never do.
         .filter(|n| !plugin_view::EDITOR_ONLY.contains(&n.as_str()))
+        .chain(kinds)
         .collect();
     assert_eq!(found, declared, "{text}");
 }
