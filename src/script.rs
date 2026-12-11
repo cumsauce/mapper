@@ -213,6 +213,12 @@ pub fn run(
     .map_err(|e| format!("script: {e}"))
 }
 
+thread_local! {
+    /// While a plugin test runs, when it must finish: the ops it runs share
+    /// its time rather than each having [`TIME`].
+    static TEST_END: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
+}
+
 /// Runs a plugin op: `source` returns `function(args)`, which is called with
 /// the op's arguments. Errors raised with `error(text, 0)` come back as `text`.
 pub fn run_op(
@@ -231,7 +237,9 @@ pub fn run_op(
         modules,
         None,
         touched,
-        TIME,
+        TEST_END
+            .get()
+            .map_or(TIME, |end| end.saturating_duration_since(Instant::now())),
     )
     .map(|_| ())
     .map_err(|e| message(&e))
@@ -245,7 +253,8 @@ pub fn run_test(
     args: &serde_json::Value,
     touched: &mut BTreeSet<String>,
 ) -> Result<(), String> {
-    execute(
+    let outer = TEST_END.replace(Some(Instant::now() + TEST_TIME));
+    let result = execute(
         project,
         Program::Op(source),
         args,
@@ -254,9 +263,9 @@ pub fn run_test(
         None,
         touched,
         TEST_TIME,
-    )
-    .map(|_| ())
-    .map_err(|e| message(&e))
+    );
+    TEST_END.set(outer);
+    result.map(|_| ()).map_err(|e| message(&e))
 }
 
 /// Runs a plugin's `deleted` hook: `source` returns `function(deleted,

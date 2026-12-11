@@ -17,6 +17,16 @@ export type SkeletonFace = { edge: number, points: {Vec3} }
 export type TraceSpec = { width: number, depth: number, cell: number, edge: number, clear: number, segments: {{Vec2}}?, boxes: {{number}}?, starts: {Vec2}?, targets: {Vec2}?, outline: boolean?, grow: number?, simplify: number? }
 --- The way to target number `target`, from a start's cell to its cell.
 export type TracePath = { target: number, points: {Vec2} }
+--- What `geo.streamlines` lays out. `levels` default to one of 60 m; `noise.amount` is the most it turns the field, in degrees, over `scale` meters. `min_gap` is the shortest stretch between two crossings: at a pair nearer, the finer line goes; dead-end tails shorter than `stub` (no less than `min_gap`) are cut; an end within `join` of another line is moved onto it; lines crossing fewer than `min_crossings` others are dropped; a dead end inside the area reaches up to `connect` meters on (or bends, within 0.6 of that) to meet a line. Defaults: step 1, lookahead 40, min_length 30, max_length 3000, min_gap 30, stub min_gap, join 6, min_crossings 1, connect 1.5 times the finest spacing, simplify 1.
+export type StreamSpec = { bounds: Ring, avoid: {Ring}?, elements: {StreamElement}?, heights: StreamHeights?, noise: { amount: number, scale: number, seed: number? }?, levels: {{ spacing: number }}?, seeds: {Vec2}?, step: number?, lookahead: number?, min_length: number?, max_length: number?, stub: number?, min_gap: number?, join: number?, connect: number?, min_crossings: number?, simplify: number? }
+--- A basis field: `grid` (`angle` degrees, everywhere or round `at`), `radial` (round `at`) or `along` (`line`). Its weight (default 1) falls off as exp(-(d / decay)^2) with distance from `at` or `line`; without `decay` it holds everywhere.
+export type StreamElement = { kind: "grid" | "radial" | "along", at: Vec2?, angle: number?, line: {Vec2}?, decay: number?, weight: number? }
+--- A heightfield as `terrain.samples` gives it; its field's strength is the slope times `weight` (default 10, so a 10% slope counts as much as one element).
+export type StreamHeights = { origin: Vec2, spacing: number, width: number, depth: number, values: {number}, weight: number? }
+--- One traced line: its level (1 coarsest) and family.
+export type StreamLine = { points: {Vec2}, level: number, major: boolean }
+--- Where lines `a` and `b` (indices into `lines`) cross, and how far along each.
+export type StreamCrossing = { a: number, b: number, at: Vec2, along_a: number, along_b: number }
 --- A point of an alignment: distance along it, plan point, height, direction, bank and lift.
 export type Station = { s: number, p: Vec2, y: number, d: Vec2, tilt: number, lift: number }
 --- An alignment from `curve.new`; pass it back to the other `curve` functions.
@@ -260,6 +270,8 @@ declare geo: {
 	skeleton: (ring: Ring) -> {SkeletonFace},
 	--- The walk grid of `grid.flood` traced: a shortest way from a start to each target it reaches, and with `outline` the outlines of the reached area grown by `grow` and simplified within `simplify`.
 	flood_trace: (spec: TraceSpec) -> { reached: {boolean}, paths: {TracePath}, rings: {Ring} },
+	--- Evenly spaced lines through a blended tensor field (grid, radial, along a line, a heightfield's contours, turned by noise), traced coarse level first: street layouts that bend, ring a centre and follow the land. Lines are simplified, short dead-end tails cut and lines crossing nothing dropped; every crossing is listed.
+	streamlines: (spec: StreamSpec) -> { lines: {StreamLine}, crossings: {StreamCrossing} },
 	--- The union, difference (a less b) or intersection of two sets of rings: outer rings counter-clockwise, holes clockwise.
 	boolean: (a: {Ring}, b: {Ring}, op: "union" | "difference" | "intersection") -> {Ring},
 	--- Rings grown by `by` meters (shrunk when negative), corners round unless `join` says: outer rings counter-clockwise, holes clockwise.

@@ -100,7 +100,9 @@ local function plan_streets(ring)
 		local across = reach(ring, v.add(edge, v.scale(into, 0.5)), into)
 		local long_way = across - BULB - WALK - ROW
 		local start = street_at(edge)
-		if long_way >= 30 and across < math.huge and start then
+		-- Not so near a corner that the junctions crowd each other.
+		local crowded = start ~= nil and net.node_near(start, 26) ~= nil
+		if long_way >= 30 and across < math.huge and start and not crowded then
 			local bend = plan.range(-1, 1) * math.min(8, long_way * 0.15)
 			local p1 = v.add(edge, v.add(v.scale(into, long_way * 0.5), v.scale(along, bend)))
 			local p2 = v.add(edge, v.add(v.scale(into, long_way), v.scale(along, bend * 1.6)))

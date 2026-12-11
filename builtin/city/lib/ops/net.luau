@@ -22,6 +22,8 @@
 --                                the point that far along a path from its point
 --                                nearest `from`, heading `toward`, or nil
 --   net.draw(road)               adds a road through points; see below
+--   net.fitting(points, most, spiral)
+--                                the largest curve radius up to `most` that fits every bend
 --   net.list(t)                  t, or nil when empty (Luau cannot tell [] from {})
 local v = require("vec")
 local util = require("road/util")
@@ -116,15 +118,58 @@ local function copy(t)
 end
 M.copy = copy
 
+-- The largest curve radius (at most `most`) that fits a curve at every bend
+-- between [x, y, z] points: each side's tangent runs, together, no longer
+-- than it. `spiral` is the spiral length as a share of the radius.
+function M.fitting(points, most, spiral)
+	local function turn(i)
+		if i <= 1 or i >= #points then
+			return 0
+		end
+		local a = { points[i][1] - points[i - 1][1], points[i][3] - points[i - 1][3] }
+		local b = { points[i + 1][1] - points[i][1], points[i + 1][3] - points[i][3] }
+		local cos = (a[1] * b[1] + a[2] * b[2]) / math.max(math.sqrt((a[1] ^ 2 + a[2] ^ 2) * (b[1] ^ 2 + b[2] ^ 2)), 1e-6)
+		local t = math.tan(math.acos(math.clamp(cos, -1, 1)) / 2)
+		-- A spiral (a share of the radius) adds about half its length.
+		return if t > 1e-3 then t + spiral / 2 else 0
+	end
+	local r = most
+	for i = 1, #points - 1 do
+		local need = turn(i) + turn(i + 1)
+		if need > 1e-4 then
+			local run = geo.length({ points[i][1], points[i][3] }, { points[i + 1][1], points[i + 1][3] })
+			r = math.min(r, 0.7 * run / need)
+		end
+	end
+	r = math.max(r, 4)
+	-- Checked against the alignment itself.
+	if r < most or #points > 2 then
+		local plan = {}
+		for i, p in points do
+			plan[i] = { p[1], p[3] }
+		end
+		for _ = 1, 8 do
+			local ok, a = pcall(curve.new, plan, r, spiral * r)
+			if not ok or a.min_radius >= r * 0.99 or r <= 4 then
+				break
+			end
+			r = math.max(a.min_radius * 0.97, 4)
+		end
+	end
+	return r
+end
+
 -- Cuts `entity`, a road through `points`, in two at intersection `id`, which
--- lies `t` along it (segment plus fraction, from 0). Points within `snap` of
--- the intersection go. The first piece keeps the road's ID; returns the
+-- lies `t` along it (segment plus fraction, from 0). Points within `snap` (or 0.4 of the
+-- radius) of the intersection go, and a piece takes the radius that fits. The first piece keeps the road's ID; returns the
 -- second's. Ramps hanging off the road move to the piece nearest them.
 function M.cut(entity, points, t, id, snap)
 	local at = map.get(id).transform.translation
 	local cut = math.floor(t) -- the segment, counted from 0
+	-- A bend nearer the new end than this has no room for its curve.
+	local room = math.max(snap, (entity.kind.radius or 0) * 0.4)
 	local function keep(p)
-		return dist(flat(p), flat(at)) > snap
+		return dist(flat(p), flat(at)) > room
 	end
 	local before, after = {}, {}
 	for i = 2, cut + 1 do
@@ -143,6 +188,23 @@ function M.cut(entity, points, t, id, snap)
 	first.kind.via = M.list(before)
 	second.kind.from = id
 	second.kind.via = M.list(after)
+	-- A piece whose bends now sit nearer its ends takes the curve that fits.
+	local radius = entity.kind.radius
+	if radius and radius > 0 then
+		local share = (entity.kind.spiral or 0) / radius
+		for _, piece in { { first, points[1], before, at }, { second, at, after, points[#points] } } do
+			local pts = { piece[2] }
+			for _, p in piece[3] do
+				pts[#pts + 1] = p
+			end
+			pts[#pts + 1] = piece[4]
+			local fits = M.fitting(pts, radius, share)
+			if fits < radius then
+				piece[1].kind.radius = fits
+				piece[1].kind.spiral = share * fits
+			end
+		end
+	end
 	map.put(first)
 	map.put(second)
 	M.rehost(entity.id, { first.id, second.id })
@@ -377,14 +439,30 @@ function M.draw(road)
 		ids[n] = id
 	end
 	local first = road.first
+	-- As in M.cut: bends this near an end have no room, and each piece takes
+	-- the curve that fits.
+	local room = math.max(snap, (road.radius or 0) * 0.4)
+	local share = if road.radius and road.radius > 0 then (road.spiral or 0) / road.radius else 0
 	for n = 1, #stops - 1 do
 		if ids[n] ~= ids[n + 1] then
 			local from, to = stops[n].s, stops[n + 1].s
 			local via = {}
 			for i, p in points do
 				local s = i - 1
-				if s > from and s < to and dist(flat(p), flat(stops[n].p)) > snap and dist(flat(p), flat(stops[n + 1].p)) > snap then
+				if s > from and s < to and dist(flat(p), flat(stops[n].p)) > room and dist(flat(p), flat(stops[n + 1].p)) > room then
 					via[#via + 1] = p
+				end
+			end
+			local radius, spiral = road.radius, road.spiral
+			if radius and radius > 0 then
+				local pts = { stops[n].p }
+				for _, p in via do
+					pts[#pts + 1] = p
+				end
+				pts[#pts + 1] = stops[n + 1].p
+				local fits = M.fitting(pts, radius, share)
+				if fits < radius then
+					radius, spiral = fits, share * fits
 				end
 			end
 			local piece = first or M.unused(road.id)
@@ -398,8 +476,8 @@ function M.draw(road)
 					to = ids[n + 1],
 					via = M.list(via),
 					profile = M.clean(road.profile),
-					radius = road.radius,
-					spiral = road.spiral,
+					radius = radius,
+					spiral = spiral,
 					furniture = M.list(road.furniture),
 				},
 			})

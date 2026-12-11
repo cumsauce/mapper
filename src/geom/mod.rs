@@ -24,6 +24,7 @@ pub(crate) mod rings;
 pub(crate) mod simplify;
 pub(crate) mod skeleton;
 pub(crate) mod stone;
+pub(crate) mod streets;
 pub(crate) mod terrain;
 
 /// The `geo` natives (see [`crate::api`]).
@@ -225,6 +226,7 @@ pub(crate) fn geo(lua: &Lua) -> mlua::Result<Table> {
     )?;
     skeleton::add(lua, &geo)?;
     flood_trace::add(lua, &geo)?;
+    streets::add_native(lua, &geo)?;
     rings::add(lua, &geo)?;
     Ok(geo)
 }

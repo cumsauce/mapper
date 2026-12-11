@@ -3671,6 +3671,363 @@
       }
     },
     {
+      "id": "road_streets",
+      "script": "ops/road_streets.luau",
+      "about": "Streets that bend, ring a centre and follow the land, laid out by a field (Chen et al. 2008): `grid`, `radial` and `along` elements blended by distance, a terrain's contours and noise, traced as evenly spaced lines at each `levels` spacing (main streets first). Heights are set where streets cross, eased under `max_grade`, and the terrain is conformed under them unless `conform` is false. Short dead ends are cut and streets crossing nothing dropped. For straight blocks use `road_grid`.",
+      "params_schema": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Streets are `id-s<n>` (pieces `id-s<n>-<k>`)."
+          },
+          "center": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "World `[x, z]` of the middle of the area. Default `[0, 0]`."
+          },
+          "size": {
+            "description": "The area's width and depth round `center`: one number or `[x, z]`. Default 600.",
+            "oneOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 2,
+                "maxItems": 2
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "area": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "description": "A plan ring `[[x, z], ...]` to lay streets in, instead of `center` and `size`."
+          },
+          "avoid": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              }
+            },
+            "description": "Plan rings streets stay out of (a park, a castle). Water grounds are avoided anyway."
+          },
+          "elements": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "object",
+              "required": [
+                "kind"
+              ],
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "grid",
+                    "radial",
+                    "along"
+                  ],
+                  "description": "`grid`: one direction (`angle`); `radial`: rings round `at` with streets running out from it; `along`: following `line`."
+                },
+                "at": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "description": "World `[x, z]` the element is centred on; a `grid` without it holds everywhere."
+                },
+                "angle": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "description": "A `grid`'s direction, degrees from +X toward +Z."
+                },
+                "line": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 2,
+                    "maxItems": 2
+                  },
+                  "description": "An `along` element's plan line `[[x, z], ...]`."
+                },
+                "decay": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "description": "Meters over which its pull fades (exp(-(d/decay)^2)); none holds everywhere."
+                },
+                "weight": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "description": "How strongly it pulls. Default 1."
+                }
+              }
+            },
+            "description": "The field's elements, blended by distance. Default one `grid` at `angle`."
+          },
+          "angle": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "With no `elements`, the grid's direction in degrees. Default 0."
+          },
+          "noise": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "amount": {
+                "type": "number",
+                "description": "Most the streets turn, degrees."
+              },
+              "scale": {
+                "type": "number",
+                "description": "Meters over which the turn changes."
+              },
+              "seed": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "amount",
+              "scale"
+            ],
+            "description": "Bends the streets by a smooth random turn: 10-20 degrees over 150-300 m reads as an old town."
+          },
+          "levels": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "object",
+              "properties": {
+                "spacing": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "spacing"
+              ]
+            },
+            "description": "Street spacings, coarsest first: level 1 are main streets (`main_preset`), the rest `preset`. Default `[{spacing: 150}, {spacing: 75}]`."
+          },
+          "seeds": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "description": "Where the first streets start. Default the middle of the area and each element's `at`."
+          },
+          "follow": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "With `terrain`, how strongly streets follow its contours: a slope of 1/follow counts as much as one element. Default 10; 0 ignores the land."
+          },
+          "water": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Keep streets off water grounds and run them along their shores. Default true."
+          },
+          "shore_reach": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Meters from a shore its pull reaches. Default 60."
+          },
+          "lookahead": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "How far a street that stops short looks on for one to end on. Default 40."
+          },
+          "min_length": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Shorter streets are dropped. Default 30."
+          },
+          "stub": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Dead-end tails shorter than this past a street's last crossing are cut. Default 25."
+          },
+          "simplify": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Meters a street may stray from its traced line when simplified. Default 2."
+          },
+          "radius": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Curve radius at each bend, meters. Default 20."
+          },
+          "terrain": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A terrain to follow and to level under the roads."
+          },
+          "height": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Street height with no terrain. Default 0."
+          },
+          "max_grade": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Steepest grade, rise over run. Default 0.07."
+          },
+          "preset": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Road preset of the streets. Default `street`."
+          },
+          "main_preset": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Preset of the `main_x` and `main_z` lines. Default `avenue`."
+          },
+          "profile": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Road profile fields to change on every road."
+          },
+          "conform": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Level the terrain under the roads (default true with a `terrain`)."
+          },
+          "margin": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "How far the levelling eases back. Default 6."
+          },
+          "bridge": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Meters a road may stand above the ground and still have it filled up under it; higher is a bridge, the ground left alone. Default 3; raise it for embankments across hollows."
+          },
+          "tunnel": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Meters a street may lie under the ground before it tunnels rather than cutting the hill away. Default 1000: town streets cut into hills."
+          },
+          "max_block": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Cross every block larger than this many m² with a street across its long way until none is. Default none."
+          },
+          "min_gap": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "The shortest stretch of street between two crossings; at a pair nearer, the finer street goes. Default 40."
+          }
+        }
+      }
+    },
+    {
       "id": "city_grid",
       "script": "ops/city_grid.luau",
       "about": "A whole town in one call: a graded street grid like `road_grid` with the terrain levelled under it, then every block filled like `city_fill` (towers in the middle, then midtown, then houses, industry, parks and parking at the edge, or the `edge` mix given; with `waterfront`, blocks beside water are waterfront). Running it again with the same `id` replaces the buildings and grounds (and suburb streets, joining the roads they split back), not the grid roads.",
@@ -3961,6 +4318,462 @@
               "null"
             ],
             "description": "Meters a road may lie under the ground and still have it cut down to it; deeper, it tunnels and the ground is opened only at its mouths. Default 6; raise it to cut through hills instead of tunnelling."
+          }
+        }
+      }
+    },
+    {
+      "id": "city_streets",
+      "script": "ops/city_streets.luau",
+      "about": "A whole town whose streets bend, ring a centre and follow the land: streets as `road_streets`, the terrain levelled under them, then every block filled as `city_grid` fills its own (towers round `centre`, then midtown, then the `edge` mix; waterfront beside water). Running it again with the same `id` replaces the buildings and grounds, not the streets.",
+      "params_schema": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Streets are `id-s<n>`; blocks are filled into groups `id-b<n>`."
+          },
+          "center": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "World `[x, z]` of the middle of the area. Default `[0, 0]`."
+          },
+          "size": {
+            "description": "The area's width and depth round `center`: one number or `[x, z]`. Default 600.",
+            "oneOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 2,
+                "maxItems": 2
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "area": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "description": "A plan ring `[[x, z], ...]` to lay streets in, instead of `center` and `size`."
+          },
+          "avoid": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              }
+            },
+            "description": "Plan rings streets stay out of (a park, a castle). Water grounds are avoided anyway."
+          },
+          "elements": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "object",
+              "required": [
+                "kind"
+              ],
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "grid",
+                    "radial",
+                    "along"
+                  ],
+                  "description": "`grid`: one direction (`angle`); `radial`: rings round `at` with streets running out from it; `along`: following `line`."
+                },
+                "at": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "description": "World `[x, z]` the element is centred on; a `grid` without it holds everywhere."
+                },
+                "angle": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "description": "A `grid`'s direction, degrees from +X toward +Z."
+                },
+                "line": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 2,
+                    "maxItems": 2
+                  },
+                  "description": "An `along` element's plan line `[[x, z], ...]`."
+                },
+                "decay": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "description": "Meters over which its pull fades (exp(-(d/decay)^2)); none holds everywhere."
+                },
+                "weight": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "description": "How strongly it pulls. Default 1."
+                }
+              }
+            },
+            "description": "The field's elements, blended by distance. Default one `grid` at `angle`."
+          },
+          "angle": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "With no `elements`, the grid's direction in degrees. Default 0."
+          },
+          "noise": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "amount": {
+                "type": "number",
+                "description": "Most the streets turn, degrees."
+              },
+              "scale": {
+                "type": "number",
+                "description": "Meters over which the turn changes."
+              },
+              "seed": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "amount",
+              "scale"
+            ],
+            "description": "Bends the streets by a smooth random turn: 10-20 degrees over 150-300 m reads as an old town."
+          },
+          "levels": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "object",
+              "properties": {
+                "spacing": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "spacing"
+              ]
+            },
+            "description": "Street spacings, coarsest first: level 1 are main streets (`main_preset`), the rest `preset`. Default `[{spacing: 150}, {spacing: 75}]`."
+          },
+          "seeds": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "description": "Where the first streets start. Default the middle of the area and each element's `at`."
+          },
+          "follow": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "With `terrain`, how strongly streets follow its contours: a slope of 1/follow counts as much as one element. Default 10; 0 ignores the land."
+          },
+          "water": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Keep streets off water grounds and run them along their shores. Default true."
+          },
+          "shore_reach": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Meters from a shore its pull reaches. Default 60."
+          },
+          "lookahead": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "How far a street that stops short looks on for one to end on. Default 40."
+          },
+          "min_length": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Shorter streets are dropped. Default 30."
+          },
+          "stub": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Dead-end tails shorter than this past a street's last crossing are cut. Default: all of them, so the town ends at its last street and every street bounds a block."
+          },
+          "simplify": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Meters a street may stray from its traced line when simplified. Default 2."
+          },
+          "radius": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Curve radius at each bend, meters. Default 20."
+          },
+          "terrain": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A terrain to follow and to level under the roads."
+          },
+          "height": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Street height with no terrain. Default 0."
+          },
+          "max_grade": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Steepest grade, rise over run. Default 0.07."
+          },
+          "preset": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Road preset of the streets. Default `street`."
+          },
+          "main_preset": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Preset of the `main_x` and `main_z` lines. Default `avenue`."
+          },
+          "profile": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Road profile fields to change on every road."
+          },
+          "conform": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Level the terrain under the roads (default true with a `terrain`)."
+          },
+          "margin": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "How far the levelling eases back. Default 6."
+          },
+          "bridge": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Meters a road may stand above the ground and still have it filled up under it; higher is a bridge, the ground left alone. Default 3; raise it for embankments across hollows."
+          },
+          "tunnel": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Meters a street may lie under the ground before it tunnels rather than cutting the hill away. Default 1000: town streets cut into hills."
+          },
+          "seed": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "lit": {
+            "type": "number",
+            "description": "Share of windows lit, for a night map."
+          },
+          "level": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Sink the terrain under what is built (default true)."
+          },
+          "edge": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "minItems": 1,
+            "maxItems": 9,
+            "items": {
+              "type": "object",
+              "properties": {
+                "district": {
+                  "enum": [
+                    "downtown",
+                    "midtown",
+                    "houses",
+                    "industrial",
+                    "park",
+                    "parking",
+                    "plaza",
+                    "waterfront",
+                    "suburb"
+                  ]
+                },
+                "share": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                }
+              },
+              "required": [
+                "district",
+                "share"
+              ],
+              "additionalProperties": false
+            },
+            "description": "The districts of the edge blocks and their shares. Default houses 0.4, industrial, park and parking 0.2 each."
+          },
+          "waterfront": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Make blocks beside water (grounds of surface water, or terrain under `water_level`) waterfront (default false)."
+          },
+          "water_level": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Terrain under this height counts as water."
+          },
+          "drape": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Grounds follow the terrain (default true)."
+          },
+          "plants": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Parks and house yards get plantings, as in `city_fill` (default true)."
+          },
+          "garages": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Some downtown parking lots become car park buildings (default false)."
+          },
+          "centre": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "Where downtown is. Default the first `radial` element's `at`, else `center`."
+          },
+          "max_block": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Cross every block larger than this many m² with a street across its long way until none is. Default 1.4 times the finest spacing squared; 0 leaves the blocks as traced."
+          },
+          "min_gap": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "The shortest stretch of street between two crossings; at a pair nearer, the finer street goes. Default 40."
           }
         }
       }

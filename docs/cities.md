@@ -34,7 +34,9 @@ look, edit or override those scripts; the authored data stays the same.
 6. `plugin_report` (`roads`) for warnings, `view_map` to look, `audit_map` before export.
 
 Or in one call: [`city_grid`](#a-whole-town-at-once) does steps 2 to 4 over a
-terrain, and `road_grid` steps 2 and 3.
+terrain, and `road_grid` steps 2 and 3; [`city_streets` and
+`road_streets`](#streets-that-bend) do the same with streets that curve, ring a
+centre and follow the land.
 
 ## Reusable blocks
 
@@ -634,6 +636,42 @@ choose the edge blocks' mix (default houses 0.4, industrial, park and parking
 under `water_level`) a waterfront, and passes `drape` and `garages` on to
 `city_fill`. Running it again removes its earlier `id-b<n>` groups before
 looking for blocks.
+
+### Streets that bend
+
+`road_streets` and `city_streets` lay streets out by a field, as in Chen et
+al., "Interactive Procedural Street Modeling" (2008), through the generic
+`geo.streamlines` native. Each of `elements` pulls the streets one way, more
+weakly with distance (`decay`): `grid` (`angle`), `radial` (rings round `at`
+with streets running out from it) and `along` (following a `line`). Over a
+`terrain` the streets also follow its contours, more so where it is steep
+(`follow`, default 10). Water grounds are kept clear, and streets near a
+shore run along it. `noise` bends everything:
+
+`{"op":"city_streets","id":"old","terrain":"land","size":560,
+"elements":[{"kind":"radial","at":[-40,20],"decay":200},{"kind":"grid","angle":20}],
+"noise":{"amount":15,"scale":220},"levels":[{"spacing":140},{"spacing":70}]}`
+
+`levels` are the spacings, coarsest first. Level 1 streets are `main_preset`
+(an avenue), and the rest are `preset`. Lines are traced evenly spaced. Then:
+- A dead end reaches on to the street ahead of it.
+- At two crossings nearer than `min_gap` (40 m), the finer street goes.
+- Short stubs are cut.
+
+Heights are set where streets cross and eased under `max_grade`, as in
+`road_grid`. Streets are cut into hills rather than tunnelled (`tunnel`,
+default 1000).
+
+`city_streets` also does the following:
+- It cuts every dead end back to its last crossing, so the town ends at its
+  last street.
+- It crosses any block over `max_block` m² (default 1.4 times the finest
+  spacing squared) with a street across its long way.
+- It fills the blocks like `city_grid`, with towers round `centre` (default
+  the first radial element).
+
+`road_streets` gives the streets alone. Pass it `max_block` to split blocks
+there too.
 
 ## Vegetation
 

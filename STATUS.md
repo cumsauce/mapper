@@ -1,10 +1,41 @@
 # Mapper handoff
 
-Last verified December 10, 2026. Read [AGENTS.md](AGENTS.md) before editing a
+Last verified December 11, 2026. Read [AGENTS.md](AGENTS.md) before editing a
 map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts, and
 [the history](docs/history.md) records what was checked and how.
 
 ## Current checkpoint
+
+- Streets that bend (Dec 11, 2026). The new generic native
+  `geo.streamlines` (`src/geom/streets.rs`) traces evenly spaced lines
+  through a blended tensor field, after Chen et al. 2008. The field's
+  elements are `grid`, `radial` and `along`, plus a heightfield's contours and
+  noise; finer levels are traced after coarser ones. Then it tidies:
+  - Dead ends reach on to the next line.
+  - Near-miss ends snap onto the line.
+  - At two crossings nearer than `min_gap`, the finer line goes.
+  - Short stubs are cut.
+
+  The city plugin adds two ops on top of it:
+  - `road_streets` grades the lines at their crossings, as `road_grid`
+    does, and draws them.
+  - `city_streets` also cuts dead ends back, crosses big blocks with a
+    street (`max_block`) and fills the blocks through `ops/town`, now shared
+    with `city_grid`.
+
+  Fixed on the way:
+  - Pieces that `net.draw` and `net.cut` make drop bends within 0.4 of the
+    radius of a new end. Each piece now takes the radius that fits,
+    checked with `curve.new`.
+  - Suburb cul-de-sacs keep 26 m from intersections.
+  - Ops run inside a plugin test share the test's 300 s instead of 20 s
+    each.
+
+  Checked: 4 Rust tests and 4 plugin tests for streets, the whole plugin
+  suite (191), check-luau, docs, reference, agents_md and format tests, and
+  clippy (no new warnings). Installed app: a 560 m `city_streets` town on 22 m
+  hills built in 2.5 s with 479 entities and no roads-report warnings, every
+  block filled. The `city_grid` smoke test still takes 1.7 s.
 
 - Tiled terrain, phase 1 (Dec 11, 2026; `src/heightfield.rs`, design in
   [terrain research](docs/terrain-research.md)). Terrain keeps its base grid
