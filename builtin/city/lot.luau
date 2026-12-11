@@ -56,13 +56,12 @@ local function build(ctx, e)
 		ring[i] = { world[i][1], world[i][3] }
 	end
 	-- Holes, such as a pond the ground goes round: nothing is laid in them.
-	local holes, hole_world = {}, {}
+	local holes = {}
 	for _, hole in k.holes or {} do
 		if #hole >= 3 then
 			local plan_ring = {}
 			for i, p in hole do
 				local w = geo.transform(p, e.transform)
-				hole_world[#hole_world + 1] = w
 				plan_ring[i] = { w[1], w[3] }
 			end
 			holes[#holes + 1] = plan_ring
@@ -164,83 +163,34 @@ local function build(ctx, e)
 	local lift, ease = k.lift or 0.1, k.ease or 3
 	if surface == "water" then
 		water.draw(d, ring, world, localp, geo.seed(e.id) % 9973)
-	elseif draped then
+	else
 		local known = {}
 		local function at(p)
 			local key = string.format("%.3f %.3f", p[1], p[2])
 			local h = known[key]
 			if h == nil then
-				h = drape.height(ring, heights, lift, ease, p)
+				if draped then
+					h = drape.height(ring, heights, lift, ease, p)
+				else
+					h = drape.spanned(ring, heights, p)
+				end
 				known[key] = h
 			end
 			return { p[1], h, p[2] }
 		end
-		for _, t in ipairs(drape.pieces(ring, CELL, holes)) do
+		-- A spanned surface is smooth: a large ground is cut coarser.
+		local cell = if draped then CELL else math.max(CELL, math.sqrt(math.abs(geo.area(ring))) / 24)
+		for _, t in ipairs(drape.pieces(ring, cell, holes)) do
 			local a, b, c = at(t[1]), at(t[2]), at(t[3])
 			local uv = { localp(t[1]), localp(t[2]), localp(t[3]) }
 			d:textured(material, { a, b, c, c }, { uv[1], uv[2], uv[3], uv[3] }, { 0, 1, 0 })
 		end
 	end
-	-- The flat surface's triangles in plan with their corner heights, to
-	-- stand items on what is drawn.
-	local spans = {}
-	if surface ~= "water" and not draped then
-		local corners, flat = world, ring
-		local triangles
-		if #holes > 0 then
-			corners, flat = table.clone(world), table.clone(ring)
-			for _, w in hole_world do
-				corners[#corners + 1] = w
-				flat[#flat + 1] = { w[1], w[3] }
-			end
-			triangles = geo.fill(ring, holes)
-		else
-			triangles = geo.triangulate(ring)
-		end
-		for _, t in ipairs(triangles) do
-			local p = { corners[t[1]], corners[t[2]], corners[t[3]] }
-			local uv = { localp(flat[t[1]]), localp(flat[t[2]]), localp(flat[t[3]]) }
-			-- A repeated corner pads the triangle out to a quad.
-			d:textured(material, { p[1], p[2], p[3], p[3] }, { uv[1], uv[2], uv[3], uv[3] }, { 0, 1, 0 })
-			spans[#spans + 1] = p
-		end
-	end
-	-- The height of the drawn flat surface over a plan point, or nil off it.
-	local function span_height(q)
-		for _, t in spans do
-			local a, b, c = t[1], t[2], t[3]
-			local d0 = (b[3] - c[3]) * (a[1] - c[1]) + (c[1] - b[1]) * (a[3] - c[3])
-			if math.abs(d0) > 1e-9 then
-				local u = ((b[3] - c[3]) * (q[1] - c[1]) + (c[1] - b[1]) * (q[2] - c[3])) / d0
-				local w = ((c[3] - a[3]) * (q[1] - c[1]) + (a[1] - c[1]) * (q[2] - c[3])) / d0
-				local x = 1 - u - w
-				if u >= -1e-4 and w >= -1e-4 and x >= -1e-4 then
-					return u * a[2] + w * b[2] + x * c[2]
-				end
-			end
-		end
-		return nil
-	end
-	local function edge_height(p)
-		-- Of the nearest corner pair, along the edge.
-		local bestgap, h
-		for i = 1, n do
-			local j = i % n + 1
-			local dd = vec.sub(ring[j], ring[i])
-			local t = math.clamp(vec.dot(vec.sub(p, ring[i]), dd) / math.max(vec.dot(dd, dd), 1e-6), 0, 1)
-			local gap = vec.length(vec.sub(p, vec.add(ring[i], vec.scale(dd, t))))
-			if not bestgap or gap < bestgap then
-				bestgap = gap
-				h = world[i][2] + (world[j][2] - world[i][2]) * t
-			end
-		end
-		return h or 0
-	end
 	local function height(p)
 		if draped then
 			return drape.height(ring, heights, lift, ease, p, nil)
 		end
-		return span_height(p) or edge_height(p)
+		return drape.spanned(ring, heights, p)
 	end
 	local seed = geo.seed(e.id)
 	local function chance(m)

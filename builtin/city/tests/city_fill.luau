@@ -1,22 +1,11 @@
 -- Filling blocks with districts, on flat ground and on hills.
 local t = require("test/shapes")
 
--- The height of the ring `o` (plan points `{x, y, z}`, fanned from its first)
--- over a plan point, or nil off it.
-local function surface(o, x, z)
-	local a = o[1]
-	for i = 2, #o - 1 do
-		local b, c = o[i], o[i + 1]
-		local det = (b[3] - c[3]) * (a[1] - c[1]) + (c[1] - b[1]) * (a[3] - c[3])
-		local u = ((b[3] - c[3]) * (x - c[1]) + (c[1] - b[1]) * (z - c[3])) / det
-		local w = ((c[3] - a[3]) * (x - c[1]) + (a[1] - c[1]) * (z - c[3])) / det
-		local r = 1 - u - w
-		if u >= -1e-4 and w >= -1e-4 and r >= -1e-4 then
-			return u * a[2] + w * b[2] + r * c[2]
-		end
-	end
-	return nil
-end
+-- The height of the ring `o` (plan points `{x, y, z}`) over a plan point,
+-- as the ground draws it, or nil off it.
+local surface = require("lot/plan").surface
+
+local drawn_top = require("test/common").drawn_top
 
 return {
 	districts_fill_blocks_and_refill_replaces_them = function()
@@ -53,8 +42,10 @@ return {
 			end
 		end
 		assert(buildings > 3, `{buildings} buildings`)
-		-- Terrain sits at least 0.3 m under every ground, and no building hovers.
-		assert(worst < -0.3, `terrain {worst} m from a ground`)
+		-- Terrain sits at least 0.2 m under every ground (sunk 0.35 m at its
+		-- nodes; the outline, a point every 6 m, runs between them), and no
+		-- building hovers.
+		assert(worst < -0.2, `terrain {worst} m from a ground`)
 		assert(floating < 0.05, `a building floats {floating} m`)
 		-- Without sinking, the same hills poke through the ground.
 		t.clear()
@@ -97,5 +88,27 @@ return {
 		-- Not one ground has the terrain showing through it.
 		local worst = t.worst_poke()
 		assert(worst < 0, `terrain pokes {worst} m through a ground`)
+	end,
+	a_block_meets_its_sidewalk_along_a_street_over_a_crest = function()
+		-- The north street rises 6 m to a crest between the corners: the
+		-- block's ground follows it rather than spanning flat under it.
+		map.shape({ op = "road", id = "n", points = { { -60, 0, -30 }, { 0, 6, -30 }, { 60, 0, -30 } } })
+		map.shape({ op = "road", id = "s", points = { { -60, 0, 30 }, { 60, 0, 30 } } })
+		map.shape({ op = "road", id = "w", points = { { -50, 0, -40 }, { -50, 0, 40 } } })
+		map.shape({ op = "road", id = "e", points = { { 50, 0, -40 }, { 50, 0, 40 } } })
+		map.shape({ op = "city_fill", id = "b", near = { 0, 0 }, district = "plaza", seed = 1, level = false })
+		local block = map.get("b-1")
+		local edge = -1e9
+		for _, p in block.kind.outline do
+			if math.abs(p[1]) < 20 and p[3] < 0 then
+				edge = math.max(edge, p[3])
+			end
+		end
+		assert(edge > -30, "no north edge")
+		local walk = drawn_top("n", 0, edge - 0.4)
+		local ground = drawn_top("b-1#", 0, edge + 0.4)
+		assert(walk and ground, `walk {walk} ground {ground}`)
+		assert(walk > 4, `the sidewalk at the crest stands at {walk}`)
+		assert(math.abs(ground - walk) < 0.12, `the ground at {ground}, its sidewalk at {walk}`)
 	end,
 }

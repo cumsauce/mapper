@@ -276,10 +276,10 @@ return {
 			found = e
 		end
 		assert(found, "no lamp")
-		-- Drawn as two triangles split along the diagonal between the 4 m
-		-- corners; at (5, 5) the surface stands at 4 + 12 * 0.125 = 5.5 (the
-		-- nearest edge, at 10.75, is where it stood before).
 		local y = found.transform.translation[2]
-		assert(math.abs(y - 5.5) < 0.3, `the lamp stands at {y}, the surface at 5.5`)
+		local surface = require("test/common").drawn_top("tilt#", 5, 5)
+		assert(surface and math.abs(y - surface) < 0.1, `the lamp stands at {y}, the surface at {surface}`)
+		-- Between the corners' heights, not at the nearest edge's (10.75).
+		assert(y > 4 and y < 10, `the lamp stands at {y}`)
 	end,
 }

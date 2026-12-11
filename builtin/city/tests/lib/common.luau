@@ -122,4 +122,32 @@ function M.hill_block()
 	})
 end
 
+-- The top of the generated meshes whose IDs start `prefix` over a plan
+-- point (a road split at its junctions is several entities), or nil.
+function M.drawn_top(prefix, x, z)
+	local top = nil
+	for _, e in generated.entities("mesh_patch") do
+		if string.sub(e.id, 1, #prefix) ~= prefix then
+			continue
+		end
+		local vs, ix = e.kind.vertices, e.kind.indices
+		for i = 1, #ix, 3 do
+			local a, b, c = vs[ix[i] + 1], vs[ix[i + 1] + 1], vs[ix[i + 2] + 1]
+			local det = (b[3] - c[3]) * (a[1] - c[1]) + (c[1] - b[1]) * (a[3] - c[3])
+			if math.abs(det) > 1e-9 then
+				local u = ((b[3] - c[3]) * (x - c[1]) + (c[1] - b[1]) * (z - c[3])) / det
+				local w = ((c[3] - a[3]) * (x - c[1]) + (a[1] - c[1]) * (z - c[3])) / det
+				local r = 1 - u - w
+				if u >= -1e-4 and w >= -1e-4 and r >= -1e-4 then
+					local y = u * a[2] + w * b[2] + r * c[2]
+					if top == nil or y > top then
+						top = y
+					end
+				end
+			end
+		end
+	end
+	return top
+end
+
 return M

@@ -96,9 +96,12 @@ function M.shelf(F, ring, run, style, waters, level, grades, water, quayside)
 		for _, piece in clipped do
 			if geo.area(piece) > 1 then
 				local kind = F.ground(piece, 0.08, spec.surface, 0, 0, 0, false, { drape = false })
+				-- Its own outline: the piece's corners at the slope's heights.
+				local outline = {}
 				for i, p in piece do
-					kind.outline[i] = { p[1], heights(p), p[2] }
+					outline[i] = { p[1], heights(p), p[2] }
 				end
+				kind.outline = outline
 				kind.lift, kind.ease = nil, nil
 				F.add(kind, spec.name, 0)
 			end

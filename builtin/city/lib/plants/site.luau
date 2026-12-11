@@ -271,7 +271,7 @@ function M.new(ctx, bounds, avoid, reach)
 			if g.draped then
 				h = drape.height(g.ring, g.heights, g.lift, g.ease, p, nil)
 			else
-				h = (drape.edge(g.ring, g.heights, p))
+				h = drape.spanned(g.ring, g.heights, p)
 			end
 			if best == nil or h > best then
 				best = h

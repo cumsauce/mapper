@@ -158,15 +158,81 @@ return function(args)
 	local planting = args.plants ~= false
 	local land = terrain_of(args)
 	local streets = net.paths()
+	-- The streets as drawn (graded over crests and sags): their lanes'
+	-- segments in a grid of GRID-meter cells, for the height nearest a point.
+	local GRID = 12
+	local street_ids, cells = {}, {}
+	for _, street in streets do
+		street_ids[street.id] = true
+	end
+	-- `lanes` may come from a caller filling many blocks of the same streets.
+	for _, lane in args.lanes or generated.data("lanes") or {} do
+		if street_ids[lane.on] then
+			local pts = lane.points
+			for i = 1, #pts - 1 do
+				local a, b = pts[i], pts[i + 1]
+				local seg = { a, b }
+				for cx = math.floor(math.min(a[1], b[1]) / GRID), math.floor(math.max(a[1], b[1]) / GRID) do
+					for cz = math.floor(math.min(a[3], b[3]) / GRID), math.floor(math.max(a[3], b[3]) / GRID) do
+						local key = cx * 100003 + cz
+						local list = cells[key]
+						if not list then
+							list = {}
+							cells[key] = list
+						end
+						list[#list + 1] = seg
+					end
+				end
+			end
+		end
+	end
+	-- The street's height nearest p, as drawn (within two cells); its curb
+	-- stands over that, so grounds `lift`ed less meet the sidewalk's back.
 	local function height(p)
-		local best, nearest = 0, nil
+		local best, nearest = nil, nil
+		local cx, cz = math.floor(p[1] / GRID), math.floor(p[2] / GRID)
+		for dx = -2, 2 do
+			for dz = -2, 2 do
+				for _, seg in cells[(cx + dx) * 100003 + cz + dz] or {} do
+					local a, b = seg[1], seg[2]
+					local ex, ez = b[1] - a[1], b[3] - a[3]
+					local len2 = ex * ex + ez * ez
+					local t = 0
+					if len2 > 1e-12 then
+						t = math.clamp(((p[1] - a[1]) * ex + (p[2] - a[3]) * ez) / len2, 0, 1)
+					end
+					local qx, qz = a[1] + ex * t - p[1], a[3] + ez * t - p[2]
+					local d = qx * qx + qz * qz
+					if nearest == nil or d < nearest then
+						best, nearest = a[2] + (b[2] - a[2]) * t, d
+					end
+				end
+			end
+		end
+		if nearest then
+			nearest = math.sqrt(nearest)
+		end
+		-- A street with no lanes read (one laid since) by its points, if nearer.
 		for _, street in streets do
 			local d, _, q = geo.nearest(street.points, p)
-			if nearest == nil or d < nearest then
+			if nearest == nil or d < nearest - 6 then
 				best, nearest = q[2], d
 			end
 		end
-		return best
+		return best or 0
+	end
+	-- A ring with a corner every few meters, so its heights follow the
+	-- street's along each side and not just at the corners.
+	local function dense(ring)
+		local out = {}
+		for i, a in ring do
+			local b = ring[i % #ring + 1]
+			local steps = math.max(1, math.ceil(v.length(v.sub(b, a)) / 6))
+			for k = 0, steps - 1 do
+				out[#out + 1] = v.add(a, v.scale(v.sub(b, a), k / steps))
+			end
+		end
+		return out
 	end
 	local made = {}
 	-- Per entity: the ground a building sits on, and grounds not to sink.
@@ -194,7 +260,7 @@ return function(args)
 	-- follow the terrain right to it.
 	local function ground(ring, lift, surface, fence, trees, cars, edge, extra)
 		local outline = {}
-		for i, p in ring do
+		for i, p in dense(ring) do
 			outline[i] = { p[1], height(p) + lift, p[2] }
 		end
 		local kind = { type = "ground", outline = outline, surface = surface, fence = fence, trees = trees, cars = cars }

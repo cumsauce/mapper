@@ -439,14 +439,15 @@ the garage gets one level.
     as `road_conform` does (`margin`).
 - Grounds `city_fill` writes are draped (`drape: true` on the ground): they
   follow the terrain inside their outline, and the block's own ground eases
-  over 3 m to the street heights at its edge. The outline itself still holds
-  the street heights. With `level` on (the default) the terrain is first
+  over 3 m to the street heights at its edge. The outline itself holds
+  the street heights as drawn (over crests and sags, from the `lanes` data),
+  with a corner every 6 m or so, so a lot meets its sidewalk all along. With `level` on (the default) the terrain is first
   sunk under those flat outlines as before (never under a ground's `holes`:
   a pond's terrain stays as it was), so a draped lot follows hollows
   and downhill ground and is cut flat where the hill stands above the
   street; with `level: false` it follows the whole slope. Each building
   stands on the lowest point of the draped block under its footprint.
-  `drape: false` writes flat lots as before. A suburb with streets does not
+  `drape: false` spans lots from those outline heights instead. A suburb with streets does not
   sink the terrain: its grounds follow the levelled terrain.
 - Remove a district with the core op `{"op":"delete","group":"old-town"}`:
   it deletes everything `city_fill` wrote in that group.
@@ -549,7 +550,10 @@ A `ground` takes:
   `ease` (meters over which it meets the outline heights at its edge,
   default 3; 0 follows the terrain to the edge). A draped ground is cut at a
   3 m world grid (coarser on very large grounds) and each vertex lifted onto
-  `terrain.ground`; off a terrain it is the flat outline as before.
+  `terrain.ground`; off a terrain, and when not draped, the ground spans
+  its outline: each point weighs the nearest height on every edge by how
+  close and long it is, so the surface rises and falls with the edges and
+  meets them exactly. Items stand on it.
 - surface `plaza`: square setts with sunk joints; surface `sand`
   (lib/lot/sand): a matt procedural sheet with low wind ripples and a
   scatter of grains and shell bits.

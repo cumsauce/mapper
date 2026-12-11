@@ -10,11 +10,12 @@
 --                                 none overlaps a quad in `blocked`
 --   plan.fits(ring, corners, taken)  whether a quad lies in the ring clear of `taken` quads
 --   plan.overlap(a, b), plan.inside(ring, p), plan.perimeter(ring), plan.around(ring, s)
---   plan.surface(outline, x, z)   height of a ring of [x, y, z] points fanned from the first
+--   plan.surface(outline, x, z)   height of a ring of [x, y, z] points spanned from its edges (lot/drape)
 --   plan.middle(ring), plan.grain(ring) -> along, into   the centre and the longest side's frame
 --   plan.clip(ring, dir, offset, keep_below) -> ring, cuts
 --                                 the part with dot(p, dir) <= offset (or >=), and where it was cut
 local v = require("vec")
+local drape = require("lot/drape")
 
 local M = {}
 
@@ -285,20 +286,18 @@ end
 -- The height of a ring of [x, y, z] points, fanned from the first, at [x, z];
 -- nil outside it.
 function M.surface(outline, x, z)
-	local a = outline[1]
-	for i = 2, #outline - 1 do
-		local b, c = outline[i], outline[i + 1]
-		local det = (b[3] - c[3]) * (a[1] - c[1]) + (c[1] - b[1]) * (a[3] - c[3])
-		if math.abs(det) > 1e-9 then
-			local u = ((b[3] - c[3]) * (x - c[1]) + (c[1] - b[1]) * (z - c[3])) / det
-			local w = ((c[3] - a[3]) * (x - c[1]) + (a[1] - c[1]) * (z - c[3])) / det
-			local t = 1 - u - w
-			if u >= -1e-4 and w >= -1e-4 and t >= -1e-4 then
-				return u * a[2] + w * b[2] + t * c[2]
-			end
-		end
+	local ring, heights = {}, {}
+	for i, p in outline do
+		ring[i] = { p[1], p[3] }
+		heights[i] = p[2]
 	end
-	return nil
+	if #ring < 3 then
+		return nil
+	end
+	if not geo.inside({ x, z }, ring) and select(2, drape.edge(ring, heights, { x, z })) > 1e-3 then
+		return nil
+	end
+	return drape.spanned(ring, heights, { x, z })
 end
 
 function M.middle(ring)

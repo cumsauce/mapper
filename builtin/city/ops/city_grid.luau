@@ -89,6 +89,9 @@ return function(args)
 		local wet = args.waterfront and waterfront.side(block.corners, waters, args.water_level) ~= nil
 		blocks[#blocks + 1] = { middle = middle, out = out, wet = wet }
 	end
+	-- The streets as drawn, read once for every block (a suburb's own
+	-- streets come after; a fill falls back to their points).
+	local lanes = generated.data("lanes") or {}
 	for n, block in blocks do
 		local share = block.out / farthest
 		local district = if share <= DOWNTOWN then "downtown" elseif share <= MIDTOWN then "midtown" else edge_district(mix)
@@ -107,6 +110,7 @@ return function(args)
 			garages = args.garages,
 			water_level = args.water_level,
 			margin = args.margin,
+			lanes = lanes,
 		})
 	end
 end

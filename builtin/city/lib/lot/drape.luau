@@ -6,6 +6,9 @@
 --
 --   local drape = require("lot/drape")
 --   drape.edge(ring, heights, p) -> h, gap   the outline's height nearest p, and how far
+--   drape.spanned(ring, heights, p) -> number
+--                                 a surface spanned from every edge's heights,
+--                                 exactly the outline's along it (undraped grounds)
 --   drape.height(ring, heights, lift, ease, p, flat) -> number
 --                                 the draped height at p; `flat` (or the edge) off the terrain
 --   drape.pieces(ring, cell, holes) -> {{Vec2}}
@@ -33,6 +36,38 @@ function M.edge(ring, heights, p)
 		end
 	end
 	return h, best or 0
+end
+
+-- Each edge's height nearest p, weighted by the inverse square of how far
+-- it is: smooth inside, and the outline's own height on it, so a ground
+-- whose outline follows the street's rises and falls with it.
+function M.spanned(ring, heights, p)
+	local n = #ring
+	local sum, weight = 0, 0
+	for i = 1, n do
+		local j = i % n + 1
+		local a, b = ring[i], ring[j]
+		local dx, dz = b[1] - a[1], b[2] - a[2]
+		local len2 = dx * dx + dz * dz
+		local t = 0
+		if len2 > 1e-12 then
+			t = math.clamp(((p[1] - a[1]) * dx + (p[2] - a[2]) * dz) / len2, 0, 1)
+		end
+		local ex, ez = a[1] + dx * t - p[1], a[2] + dz * t - p[2]
+		local gap2 = ex * ex + ez * ez
+		local h = heights[i] + (heights[j] - heights[i]) * t
+		if gap2 < 1e-8 then
+			return h
+		end
+		-- Long edges count for more than short ones nearby.
+		local w = math.sqrt(len2) / gap2
+		sum += h * w
+		weight += w
+	end
+	if weight == 0 then
+		return heights[1] or 0
+	end
+	return sum / weight
 end
 
 function M.height(ring, heights, lift, ease, p, flat)
