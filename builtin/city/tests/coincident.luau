@@ -23,7 +23,35 @@ local function none(context)
 	end
 end
 
+-- Two lots from a town whose lot splitter left them 3 cm over each other.
+local function overlapping_pair()
+	local facade = { floors = 3, shopfront = true, parapet = 0.8, roof_shape = "flat", ground_height = 4, roof_height = 2 }
+	local at = { translation = { 0, 0.1, 0 }, rotation = { 0, 0, 0 }, scale = { 1, 1, 1 } }
+	map.put({ id = "t-b4-13", name = "a", transform = at, kind = { type = "building", facade = facade,
+		footprint = { { -7.9, 172.0744 }, { -20.67682, 172.1 }, { -20.69154, 164.75466 }, { -7.91472, 164.72906 } } } })
+	map.put({ id = "t-b4-14", name = "b", transform = at, kind = { type = "building", facade = facade,
+		footprint = { { -20.65125, 172.1 }, { -33.79643, 172.1 }, { -33.79643, 165.29869 }, { -20.65125, 165.29869 } } } })
+end
+
 return {
+	-- Yards, courts and their things over a few draws of a district: planters
+	-- and trees turned any way keep their room, and nothing overlaps itself.
+	filled_blocks_do_not_z_fight = function()
+		for _, district in { "midtown", "downtown" } do
+			for seed = 1, 3 do
+				places.reset()
+				places.block(60)
+				map.shape({ op = "city_fill", id = "d", district = district, seed = seed })
+				none(`{district} block, seed {seed}`)
+			end
+		end
+	end,
+
+	lots_that_overlap_a_little_do_not_z_fight = function()
+		overlapping_pair()
+		none("two lots 3 cm over each other")
+	end,
+
 	-- A yard outline closing with an edge of a few millimetres (as block
 	-- backs can) stands one post at that corner, not two.
 	a_fence_post_stands_once_on_a_tiny_edge = function()

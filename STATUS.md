@@ -42,9 +42,19 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
     few millimetres or centimetres, which stood a second post in the first
     or a post against a rail's side. The fence now drops corners within
     12 cm of the one before (`lot.luau`; two `coincident` tests).
-  - Open, from the same town's audit: neighbouring lots' paving overlaps
-    (`t-b4-13`/`t-b4-14`, `t-b16-53`, 0.1–0.2 m²) and a building wall meets
-    a green patch (`t-b7-14`/`t-b7-26`, 0.01 m²).
+  - Overlaps from that town's audit, fixed (the 360 m town now audits
+    clean):
+    - Lots 3 cm over each other: `near.yield` kept a lot whole when the
+      cut left a millimetre sliver; it now drops slivers.
+    - A no-garage house on a narrow lot reached into its driveway lane;
+      the drive now starts at the house wall.
+    - Planters were given 0.7 m of room but a rotated 1.4 m block reaches
+      1.0 m, so neighbours overlapped; and yard trees take a random yaw so
+      their canopy facets do not line up with fire escapes.
+  - Open: a midtown draw (`city_fill` seed 4, 60 m block) puts the
+    ground-floor cornice of a 5-floor building (`d-4`) on its party wall
+    with a 6-floor one (`d-5`), where it overlaps `d-5`'s wall (about
+    0.4 m²).
 
 - Towers, house types and block interiors (Dec 11, 2026).
   - Downtown towers are composed as base, shaft and top: masonry with

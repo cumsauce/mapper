@@ -188,7 +188,10 @@ function M.plan(lot, point, rect, setback, gap, range, pick, lit)
 	local lane0 = lot.width - LANE - LANE_EDGE
 	local slack = math.max(0, lane0 - 0.4 - side - wide)
 	local x0 = side + slack * range(0.1, 0.6)
-	drive = rect(lane0, lot.width - LANE_EDGE, 0, setback + 5)
+	-- A house kept wide on a narrow lot may reach into the lane: the drive
+	-- then starts at its wall, never inside it.
+	local from = math.max(lane0, x0 + wide + 0.3)
+	drive = rect(from, math.max(lot.width - LANE_EDGE, from + 0.6), 0, setback + 5)
 	return { facade = f, footprint = rect(x0, x0 + wide, y0, y1), drive = drive, garden_from = garden_from }
 end
 

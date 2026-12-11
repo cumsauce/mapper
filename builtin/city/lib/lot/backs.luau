@@ -45,7 +45,7 @@ local ROOM = {
 	bench = 1.1,
 	picnic_table = 1.3,
 	lamp = 0.4,
-	planter = 0.7,
+	planter = 1.0,
 	shed = 1.4,
 }
 
@@ -172,6 +172,12 @@ function M.court(F, ring, placed, district, keep)
 	-- An item standing free inside a piece, its room clear.
 	local function spot(piece, items, kind, p, facing)
 		local r = ROOM[kind] or 1
+		if kind == "tree" then
+			-- A tree is round: any yaw will do, and a random one keeps its
+			-- canopy's flat facets from lining up with a wall or fire escape.
+			local turn = math.random() * math.pi * 2
+			facing = { math.sin(turn), math.cos(turn) }
+		end
 		if not within(piece, p) then
 			return false
 		end

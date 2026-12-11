@@ -45,7 +45,7 @@ end
 -- `ring` less where it overlaps the footprint of a neighbour in `others`
 -- with an earlier ID, so of two lots that overlap a little (a lot splitter's
 -- rounding) exactly one gives way and no floor, roof or wall is drawn twice.
--- A ring that would lose more than a tenth, or split, is kept as it is.
+-- A ring that would lose more than a tenth, or split in two, is kept as it is.
 function M.yield(ring, id, others)
 	local lo, hi = { math.huge, math.huge }, { -math.huge, -math.huge }
 	for _, p in ring do
@@ -63,10 +63,18 @@ function M.yield(ring, id, others)
 	end
 	local left = geo.boolean({ ring }, cut, "difference")
 	local whole = geo.area(ring)
-	if #left ~= 1 then
+	-- Slivers (a corner a millimetre over a slanted neighbour) are dropped;
+	-- two real pieces mean the lot is split, which it keeps whole.
+	local pieces = {}
+	for _, piece in left do
+		if math.abs(geo.area(piece)) > whole * 0.01 then
+			pieces[#pieces + 1] = piece
+		end
+	end
+	if #pieces ~= 1 then
 		return ring
 	end
-	local kept = left[1]
+	local kept = pieces[1]
 	if geo.area(kept) < 0 then
 		local flipped = {}
 		for i = #kept, 1, -1 do

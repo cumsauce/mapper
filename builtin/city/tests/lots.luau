@@ -8,7 +8,37 @@ local function plan(p)
 	return { p[1], p[3] }
 end
 
+-- A house and its driveway on a lot as wide as `width`, over many draws.
+local function house_beside_drive(width)
+	local house = require("lot/house")
+	local function rect(x0, x1, y0, y1)
+		return { { x0, y0 }, { x1, y0 }, { x1, y1 }, { x0, y1 } }
+	end
+	local function range(a, b)
+		return a + (b - a) * math.random()
+	end
+	local function pick(list)
+		return list[math.random(#list)]
+	end
+	for seed = 1, 200 do
+		math.randomseed(seed)
+		local lot = { width = width, depth = 30 }
+		local plan = house.plan(lot, function(x, y) return { x, y } end, rect, 5, 2, range, pick, 0)
+		if plan.garage == nil then
+			local drive_from = plan.drive[1][1]
+			local house_to = plan.footprint[2][1]
+			assert(drive_from >= house_to + 0.25, `seed {seed}: a {width} m lot has its drive from {drive_from} inside a house to {house_to}`)
+		end
+	end
+end
+
 return {
+	a_drive_never_runs_through_a_house_on_a_narrow_lot = function()
+		for _, width in { 7, 8, 9, 10, 12, 16 } do
+			house_beside_drive(width)
+		end
+	end,
+
 	a_parking_lot_publishes_its_bays_with_an_aisle_behind_each = function()
 		places.block(28)
 		places.fill("parking")
