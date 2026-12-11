@@ -182,6 +182,68 @@ pub fn run(
     })
 }
 
+/// Migrates the entities that `commands` put (a pending proposal's), as
+/// [`run`] does the map's, returning how many it rewrote. A proposal made
+/// before an older plugin schema was current still carries that shape.
+pub fn commands(
+    commands: &mut [crate::editor::Command],
+    recorded: &BTreeMap<String, u32>,
+) -> Result<usize, String> {
+    use crate::editor::Command;
+    let active = registry::active();
+    let plans = plan(&active, recorded);
+    if plans.is_empty() {
+        return Ok(0);
+    }
+    let known: BTreeSet<String> = active.kinds().into_iter().map(|(kind, _)| kind).collect();
+    let mut changed = 0;
+    for plan in &plans {
+        let plugin = active
+            .plugin(&plan.plugin)
+            .expect("planned from the active plugins");
+        let script = plugin.manifest.hooks.migrate.as_deref().unwrap_or_default();
+        let source = plugin.file(script)?.to_owned();
+        let modules = active.modules(&plan.plugin);
+        for command in commands.iter_mut() {
+            let Command::Put { entity } = command else {
+                continue;
+            };
+            let EntityKind::Custom { kind, .. } = &entity.kind else {
+                continue;
+            };
+            if !(plan.kinds.contains(kind) || !known.contains(kind)) {
+                continue;
+            }
+            let id = entity.id.clone();
+            let problem = |e: String| {
+                format!(
+                    "plugin `{}` could not migrate `{id}` in a proposal from schema {}: {e}",
+                    plan.plugin, plan.from
+                )
+            };
+            let mut value = serde_json::to_value(&*entity).map_err(|e| problem(e.to_string()))?;
+            let before = value.clone();
+            for from in steps(plan.from, plan.to) {
+                if let Some(next) = crate::script::run_migration(&source, &modules, &value, from)
+                    .map_err(problem)?
+                {
+                    value = next;
+                }
+            }
+            if value != before {
+                let next: Entity =
+                    serde_json::from_value(value).map_err(|e| problem(e.to_string()))?;
+                if next.id != id {
+                    return Err(problem(format!("it returned the ID `{}`", next.id)));
+                }
+                *entity = next;
+                changed += 1;
+            }
+        }
+    }
+    Ok(changed)
+}
+
 /// [`run`], returning the IDs of the entities it changed.
 pub fn migrate(
     project: &mut Project,

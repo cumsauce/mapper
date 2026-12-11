@@ -1,9 +1,9 @@
--- Generic stand-in models: rooftop plant, facade fittings and yard things,
--- made in Modeler and shipped as `art/<name>.glb` in this plugin, read with
--- `assets.mesh`. Each is
--- drawn once per run as the piece `art/<name>` and placed as copies, which
--- export stores once. A game swaps one by passing its own prefab or glTF:
--- `own = {prefab}` or `{asset}` places that instead.
+-- Generic stand-in models: rooftop plant, facade fittings and yard things.
+-- Each is a few boxes (`art_models`, drawn with `box`): placeholders that read
+-- as what they are, no more. Each is drawn once per run as the piece
+-- `art/<name>` and placed as copies, which export stores once. A game swaps
+-- one by passing its own prefab or glTF: `own = {prefab}` or `{asset}` places
+-- that instead.
 --
 --   local art = require("art")
 --   art.NAMES                              every model
@@ -21,39 +21,27 @@ M.NAMES = {
 	"fire_escape", "chimney", "bike_rack", "bin_store", "clothesline", "garage_door",
 }
 
-local loaded = {}
+local models = require("art_models")
+local box = require("box")
 -- Pieces drawn in each run, by its ctx.
 local runs = setmetatable({}, { __mode = "k" })
 
-local function model(name)
-	local m = loaded[name]
-	if m == nil then
-		m = assets.mesh(`@std/art/{name}.glb`)
-		loaded[name] = m
-	end
-	return m
-end
-
 function M.size(name)
-	local m = model(name)
-	return { m.max[1] - m.min[1], m.max[2] - m.min[2], m.max[3] - m.min[3] }
+	local lo, hi = { math.huge, math.huge, math.huge }, { -math.huge, -math.huge, -math.huge }
+	for _, b in models[name] do
+		for i = 1, 3 do
+			lo[i] = math.min(lo[i], b[2][i])
+			hi[i] = math.max(hi[i], b[3][i])
+		end
+	end
+	return { hi[1] - lo[1], hi[2] - lo[2], hi[3] - lo[3] }
 end
 
--- Draws the model into a new drawing and makes it the piece `art/<name>`.
+-- Draws the model's boxes into a new drawing and makes it the piece `art/<name>`.
 local function build(name)
-	local m = model(name)
 	local d = draw.new()
-	for _, part in m.parts do
-		local p = part.points
-		for i = 1, #p - 8, 9 do
-			local a = { p[i], p[i + 1], p[i + 2] }
-			local b = { p[i + 3], p[i + 4], p[i + 5] }
-			local c = { p[i + 6], p[i + 7], p[i + 8] }
-			local u = { b[1] - a[1], b[2] - a[2], b[3] - a[3] }
-			local v = { c[1] - a[1], c[2] - a[2], c[3] - a[3] }
-			local n = { u[2] * v[3] - u[3] * v[2], u[3] * v[1] - u[1] * v[3], u[1] * v[2] - u[2] * v[1] }
-			d:triangle(part.color, { a, b, c }, n)
-		end
+	for _, b in models[name] do
+		box.add(d, b[1], b[2], b[3])
 	end
 	d:piece(`art/{name}`)
 end

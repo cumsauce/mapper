@@ -490,14 +490,11 @@ fn label_of(id: &str) -> String {
         .unwrap_or_default()
 }
 
-/// The op an `op` tool of `plugin` names, without the plugin: `fill` for
-/// `fill` or `<plugin>/fill`. A tool runs only its own plugin's ops.
-pub fn own_op<'a>(op: &'a str, plugin: &str) -> Result<&'a str, String> {
-    match op.split_once('/') {
-        None => Ok(op),
-        Some((p, name)) if p == plugin => Ok(name),
-        Some(_) => Err(format!("op `{op}` is not an op of this plugin")),
-    }
+/// The plugin and name of the op an `op` tool of `plugin` runs: `fill` or
+/// `<plugin>/fill` is its own plugin's, `<other>/fill` another's (one it
+/// depends on, or any in use: the tool is checked when it runs).
+pub fn op_of<'a>(op: &'a str, plugin: &'a str) -> (&'a str, &'a str) {
+    op.split_once('/').unwrap_or((plugin, op))
 }
 
 /// Checks that each tool has a `script` or an `op`, not both, and gives each
@@ -518,7 +515,11 @@ pub fn derive_params<'a>(
             (None, Some(op)) => op.clone(),
             _ => return Err(at("give a `script` or an `op`".into())),
         };
-        let name = own_op(&op, plugin).map_err(at)?;
+        let (owner, name) = op_of(&op, plugin);
+        if owner != plugin {
+            // Another plugin's op: its settings are written out in `params`.
+            continue;
+        }
         let schema = schema_of(name).ok_or_else(|| at(format!("no op `{op}`")))?;
         let mut params: Vec<Param> = params_from_schema(schema)
             .into_iter()
@@ -763,7 +764,10 @@ mod tests {
         derive_params("city", &mut tools, of).unwrap();
         assert_eq!(tools[0].params, params);
         let refused = |extra: Value| derive_params("city", &mut [tool(extra)], of).unwrap_err();
-        assert!(refused(json!({"op": "other/fill"})).contains("not an op of this plugin"));
+        // Another plugin's op is checked when the tool runs; its settings are written out.
+        let mut foreign = [tool(json!({"op": "other/fill"}))];
+        derive_params("city", &mut foreign, of).unwrap();
+        assert!(foreign[0].params.is_empty());
         assert!(refused(json!({"op": "nope"})).contains("no op"));
         assert!(refused(json!({})).contains("`script` or an `op`"));
         assert!(refused(json!({"op": "fill", "script": "t.luau"})).contains("`script` or an `op`"));

@@ -357,6 +357,7 @@ pub(super) fn control(
 ) -> Element {
     use plugin::ParamKind::*;
     let label = param.label.clone();
+    let tip = Some(param.about.clone()).filter(|a| !a.is_empty());
     match param.kind {
         Number | Integer => Element::of(props::Number {
             label,
@@ -366,11 +367,13 @@ pub(super) fn control(
             max: param.max,
             unit: None,
             commit,
+            tip,
         }),
         Boolean => Element::of(props::Toggle {
             label,
             bind,
             value: value.as_bool().unwrap_or(false),
+            tip,
         }),
         Choice => Element::of(props::Choice {
             label,
@@ -382,12 +385,14 @@ pub(super) fn control(
                 .to_owned(),
             options: param.options.clone(),
             labels: None,
+            tip,
         }),
         String | Point => Element::of(props::Text {
             label,
             bind,
             value: shown(value),
             commit,
+            tip,
             ..Default::default()
         }),
     }

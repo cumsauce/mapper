@@ -300,7 +300,7 @@
               "object",
               "null"
             ],
-            "description": "Built-in fittings from the generic art (made in Modeler, lib/art): `balcony` and `window_ac` are the share of upper window bays given one (balconies by whole columns, on bays at least 2.9 m wide, unless `slots.balcony` is set), `sign` hangs one blank blade sign by the first shop bay, `lamp` a light by the main door. A flat roof with `clutter` gets a stair hut, a water tank (4 to 14 floors), condensers, vents and a dish instead, unless `slots.roof` is set. `garage_door` makes the main door a garage door; `fire_escape` climbs the back wall.",
+            "description": "Built-in fittings from the generic art (drawn from boxes, lib/art): `balcony` and `window_ac` are the share of upper window bays given one (balconies by whole columns, on bays at least 2.9 m wide, unless `slots.balcony` is set), `sign` hangs one blank blade sign by the first shop bay, `lamp` a light by the main door. A flat roof with `clutter` gets a stair hut, a water tank (4 to 14 floors), condensers, vents and a dish instead, unless `slots.roof` is set. `garage_door` makes the main door a garage door; `fire_escape` climbs the back wall.",
             "properties": {
               "balcony": {
                 "type": [

@@ -727,18 +727,17 @@ pub fn call(
     let source = match (&tool.script, &tool.op) {
         (Some(script), None) => found.file(script)?.to_owned(),
         (None, Some(op)) => {
-            let name = ui::own_op(op, plugin)?;
-            let decl = found
-                .manifest
-                .ops
-                .iter()
-                .find(|o| o.id == name)
-                .ok_or_else(|| format!("tool `{}`: no op `{op}`", tool.id))?;
+            let (owner, name) = ui::op_of(op, plugin);
+            let decl = active
+                .op(&format!("{owner}/{name}"))
+                .ok_or_else(|| format!("tool `{}`: no op `{op}`", tool.id))?
+                .decl
+                .clone();
             let takes = |arg: &str| decl.params_schema.pointer(&format!("/properties/{arg}"));
             let quoted = |text: &str| Value::String(text.to_owned()).to_string();
             let mut source = format!(
                 "local op = {{ op = {} }}\nfor key, value in pairs(args) do\n\top[key] = value\nend\n",
-                quoted(&format!("{plugin}/{name}"))
+                quoted(&format!("{owner}/{name}"))
             );
             if takes("id").is_some() {
                 source += &format!("op.id = run or {}\n", quoted(&tool.id));

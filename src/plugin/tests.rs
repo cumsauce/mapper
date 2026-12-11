@@ -463,8 +463,8 @@ fn a_project_can_turn_a_preinstalled_plugin_off_and_on() {
     let off = registry::for_project(Some(&library.0), Some(&folder.0));
     assert!(off.plugin(&id).is_none());
     // Its ops, kinds and tools go with it.
-    for op in shipped.ops() {
-        assert!(off.op(&op.decl.id).is_none(), "{}", op.decl.id);
+    for op in &shipped.manifest.ops {
+        assert!(off.op(&op.id).is_none(), "{}", op.id);
     }
     assert!(off.kinds().iter().all(|(_, plugin)| *plugin != id));
     if let Some(tool) = shipped.manifest.tools.first() {
@@ -619,4 +619,74 @@ fn reports_cannot_nest_without_end() {
         )
     });
     assert!(found.is_err_and(|e| e.contains("nest")));
+}
+
+/// A plugin at schema 2 rewrites what was saved at schema 1: the map's
+/// entities, and the commands of a proposal made before.
+#[test]
+fn a_migrate_hook_rewrites_old_entities_and_proposals() {
+    use crate::editor::Command;
+    let (_home, plugin) = throwaway(
+        "mig",
+        json!({
+            "schema": 2,
+            "generators": [{"script": "g.luau", "kinds": ["thing"]}],
+            "hooks": {"migrate": "migrate.luau"},
+        }),
+        &[
+            ("g.luau", "return function(ctx) end"),
+            (
+                "migrate.luau",
+                "return function(entity, from)\n\
+                 \tif from ~= 1 or entity.kind.size == nil then return nil end\n\
+                 \tentity.kind.width = entity.kind.size\n\
+                 \tentity.kind.size = nil\n\
+                 \treturn entity\n\
+                 end",
+            ),
+        ],
+    );
+    let entity = |id: &str| -> crate::Entity {
+        serde_json::from_value(json!({
+            "id": id, "name": id, "revision": 0,
+            "transform": {"translation": [0, 0, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1]},
+            "kind": {"type": "thing", "size": 3},
+        }))
+        .unwrap()
+    };
+    let active = std::sync::Arc::new(registry::Active::new(vec![std::sync::Arc::new(plugin)]));
+    registry::with_active(active, || {
+        let mut project = crate::Project::new("m");
+        project.entities.insert("a".into(), entity("a"));
+        let recorded = std::collections::BTreeMap::new();
+        let done = migrate::run(&mut project, &recorded).unwrap();
+        assert_eq!(done.len(), 1);
+        assert_eq!(done[0].entities, ["a"]);
+        let crate::EntityKind::Custom { data, .. } = &project.entities["a"].kind else {
+            panic!("a custom kind");
+        };
+        assert_eq!(data["width"], 3);
+        assert!(!data.contains_key("size"));
+        // Already at schema 2: nothing runs again.
+        let recorded = std::collections::BTreeMap::from([("mig".to_owned(), 2)]);
+        assert!(migrate::run(&mut project, &recorded).unwrap().is_empty());
+        // A proposal's commands are rewritten the same way.
+        let mut commands = vec![
+            Command::Put {
+                entity: entity("b"),
+            },
+            Command::Delete { id: "c".into() },
+        ];
+        assert_eq!(
+            migrate::commands(&mut commands, &std::collections::BTreeMap::new()).unwrap(),
+            1
+        );
+        let Command::Put { entity } = &commands[0] else {
+            panic!()
+        };
+        let crate::EntityKind::Custom { data, .. } = &entity.kind else {
+            panic!("a custom kind");
+        };
+        assert_eq!(data["width"], 3);
+    });
 }

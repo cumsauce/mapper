@@ -64,21 +64,24 @@
           "boolean",
           "null"
         ],
-        "description": "Sink the terrain under what is made (default true)."
+        "description": "Sink the terrain under what is made (default true).",
+        "default": true
       },
       "drape": {
         "type": [
           "boolean",
           "null"
         ],
-        "description": "Grounds follow the terrain inside their outlines (default true); false spans them from the streets' drawn heights along their edges."
+        "description": "Grounds follow the terrain inside their outlines (default true); false spans them from the streets' drawn heights along their edges.",
+        "default": true
       },
       "garages": {
         "type": [
           "boolean",
           "null"
         ],
-        "description": "Downtown lots it leaves for parking become car park buildings where large enough (default false)."
+        "description": "Downtown lots it leaves for parking become car park buildings where large enough (default false).",
+        "default": false
       },
       "water_level": {
         "type": [
@@ -119,7 +122,8 @@
           "boolean",
           "null"
         ],
-        "description": "For waterfront with `jetties`: a marina, finger piers 1.2 m wide off both sides of each jetty every 6 m, up to 8 m long and short enough to keep clear of the next jetty (default false)."
+        "description": "For waterfront with `jetties`: a marina, finger piers 1.2 m wide off both sides of each jetty every 6 m, up to 8 m long and short enough to keep clear of the next jetty (default false).",
+        "default": false
       },
       "margin": {
         "type": [
@@ -133,7 +137,8 @@
           "boolean",
           "null"
         ],
-        "description": "Parks and house yards get `planting` entities (default true): clumped trees and bushes in a park, a tree or two and bushes in front and back yards and a hedge along the street; false leaves them out (a park's ground scatters plain trees as before)."
+        "description": "Parks and house yards get `planting` entities (default true): clumped trees and bushes in a park, a tree or two and bushes in front and back yards and a hedge along the street; false leaves them out (a park's ground scatters plain trees as before).",
+        "default": true
       }
     },
     "required": [

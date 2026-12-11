@@ -156,6 +156,7 @@ A labelled choice among `options`, picked from a list under it.
 | `label` | `string` |  |
 | `labels`? | `{string}?` | What each option shows, in the same order; the options themselves where missing. |
 | `options` | `{string}` |  |
+| `tip`? | `string?` | What the setting does, on hover. |
 | `value` | `string` |  |
 
 ### `clip`
@@ -305,6 +306,7 @@ A labelled number box; edits send numbers to `bind`.
 | `label` | `string` |  |
 | `max`? | `number?` |  |
 | `min`? | `number?` |  |
+| `tip`? | `string?` | What the setting does, on hover. |
 | `unit`? | `string?` | Shown after the label: "m", "°". |
 | `value` | `number` |  |
 
@@ -372,6 +374,7 @@ A labelled text box; edits send text to `bind`.
 | `commit`? | `Commit` |  |
 | `label` | `string` |  |
 | `lines`? | `number?` | Lines of a taller box under the label, full width, that wraps the text (words of a voice line, a card); a short field beside the label when missing. |
+| `tip`? | `string?` | What the setting does, on hover. |
 | `value`? | `string` |  |
 
 ### `timeline`
@@ -394,6 +397,7 @@ A labelled on / off switch.
 | --- | --- | --- |
 | `bind` | `string` |  |
 | `label` | `string` |  |
+| `tip`? | `string?` | What the setting does, on hover. |
 | `value`? | `boolean` |  |
 
 ### `tool`

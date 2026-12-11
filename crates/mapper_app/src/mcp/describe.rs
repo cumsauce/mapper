@@ -31,9 +31,8 @@ pub(super) fn op_list_schema(generator: &mut schemars::SchemaGenerator) -> schem
     let core = generator.subschema_for::<mapper::shaping::ShapeOp>();
     let mut any = vec![serde_json::to_value(core).unwrap_or_default()];
     any.extend(
-        mapper::plugin::registry::preinstalled()
-            .iter()
-            .flat_map(|p| p.ops())
+        mapper::plugin::registry::every_preinstalled()
+            .ops()
             .map(plugin_op_schema),
     );
     any.push(json!({

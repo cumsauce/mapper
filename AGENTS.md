@@ -38,10 +38,10 @@ meters, Y up, and ground at y = 0.
 - Mapper stays general: provide native primitives, and put specific styles,
   layouts and game rules in [scripts](docs/scripting.md). Make generators
   produce plain data that a person, agent or script could write.
-- Art stays generic. Generators draw simple stand-in geometry and expose a
-  slot (prefab or glTF) for each asset; never replace a placeholder with
-  bespoke art, that is the game's job. When the city needs a new asset
-  (a fence, an AC unit), make a generic one with Modeler and link it.
+- Art is placeholders only, built from basic Mapper geometry (boxes through
+  `draw`), never `.glb` or Modeler art. Generators expose a slot (prefab or
+  glTF) for each asset and a game replaces the placeholder. A new asset the
+  city needs (a fence, an AC unit) is a new box model in std's art.
 - Mapper's core is agnostic of roads, buildings, grounds, plants and stunts.
   They are plugin kinds of the preinstalled `city`, `nature` and `stunt`
   plugins (`builtin/`: `kinds/<kind>.json|.md|.luau`, `ops/<id>.json|.md|.luau`,

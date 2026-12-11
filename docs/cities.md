@@ -314,12 +314,12 @@ combine.
 
 ### Generic art
 
-Detail the city draws for itself comes from generic models made in Modeler:
-flat colours, a few hundred triangles each, shipped as
-`builtin/std/art/*.glb`. `assets.mesh("@std/art/<name>.glb")` reads one,
-nudging faces that would z-fight 4 mm apart. `@std/art` draws each model once a run as the piece `art/<name>` and places
-copies. They are stand-ins: replace them through a slot or a `props` entry
-in your game, not by editing the art.
+Detail the city draws for itself comes from generic placeholder models:
+a few flat-coloured boxes each, defined as data in
+`builtin/std/lib/art_models.luau` and drawn with `draw`. `@std/art` draws each
+model once a run as the piece `art/<name>` and places copies. They are
+stand-ins: replace them through a slot or a `props` entry in your game, not by
+editing the art. A new generic asset is a new box model there.
 
 - `facade.clutter` on a flat roof plants a stair hut, a water tank on 4 to
   14 floors, condensers, vents and a dish. They are seeded by the building's

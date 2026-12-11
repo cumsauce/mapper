@@ -120,6 +120,8 @@ export type ChoiceProps = {
 	--- where missing.
 	labels: {string}?,
 	options: {string},
+	--- What the setting does, on hover.
+	tip: string?,
 	value: string,
 }
 --- One thing on a lane, drawn by its `variant`.
@@ -440,6 +442,8 @@ export type NumberProps = {
 	label: string,
 	max: number?,
 	min: number?,
+	--- What the setting does, on hover.
+	tip: string?,
 	--- Shown after the label: "m", "°".
 	unit: string?,
 	value: number,
@@ -520,6 +524,8 @@ export type TextProps = {
 	--- text (words of a voice line, a card); a short field beside the label
 	--- when missing.
 	lines: number?,
+	--- What the setting does, on hover.
+	tip: string?,
 	value: string?,
 }
 --- A ruler and lanes over time, with a playhead. Its children are lanes.
@@ -543,6 +549,8 @@ export type TimelineProps = {
 export type ToggleProps = {
 	bind: string,
 	label: string,
+	--- What the setting does, on hover.
+	tip: string?,
 	value: boolean?,
 }
 --- A tool button: an icon, named on hover, lit when `on`, or with no icon

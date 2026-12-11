@@ -1,4 +1,4 @@
--- The generic art (lib/art, made in Modeler) dresses the city: plant on flat
+-- The generic art (lib/art, drawn from boxes) dresses the city: plant on flat
 -- roofs, fittings on walls, and things in yards and behind buildings.
 local places = require("test/places")
 

@@ -153,6 +153,7 @@ impl Workspace {
         // Read unchecked: data from an older plugin schema passes once migrated.
         if let Ok(mut collab) = CollabDocument::load_unchecked(&bytes) {
             let saved_heads = collab.heads();
+            let recorded = collab.project_unchecked()?.schemas;
             let migrated = migrate_document(&mut collab)?;
             let project = collab.project()?;
             self.replace(project, Some(path))?;
@@ -164,6 +165,7 @@ impl Workspace {
             };
             self.collab = collab;
             self.load_proposals()?;
+            self.migrate_proposals(&recorded)?;
             self.report_migration(migrated);
             Ok(())
         } else {
@@ -176,6 +178,35 @@ impl Workspace {
             self.report_migration(migrated);
             Ok(())
         }
+    }
+
+    /// Brings the commands of pending proposals up to the plugins' schemas
+    /// (see `plugin::migrate::commands`), as the map's own entities were,
+    /// and stores each again against the map as it now stands.
+    fn migrate_proposals(&mut self, recorded: &BTreeMap<String, u32>) -> Result<()> {
+        let ids: Vec<u64> = self.pending.keys().copied().collect();
+        for id in ids {
+            let mut preview = self.pending[&id].preview.clone();
+            if crate::plugin::migrate::commands(&mut preview.commands, recorded)? == 0 {
+                continue;
+            }
+            let base = self.collab.heads();
+            let edit = self.collab.commands(
+                actor_id(&preview.author),
+                Uuid::new_v4(),
+                base,
+                preview.commands.clone(),
+            )?;
+            self.pending.insert(
+                id,
+                Pending {
+                    preview,
+                    edit: Some(edit),
+                },
+            );
+            self.persist_proposal(id)?;
+        }
+        Ok(())
     }
 
     fn report_migration(&mut self, migrated: Vec<crate::plugin::migrate::Migration>) {

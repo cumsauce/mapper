@@ -276,11 +276,21 @@ fn requirer(
 ) -> mlua::Result<mlua::Function> {
     let state = state.clone();
     lua.create_function(move |lua, name: String| {
-        let full = if name.starts_with('@') {
+        let mut full = if name.starts_with('@') {
             name
         } else {
             format!("{prefix}{name}")
         };
+        // A plugin's own module is in the map as `x` and as `@own/x`: one
+        // module, so one loaded copy, whichever way it is asked for.
+        if let Some((_, plain)) = full.strip_prefix('@').and_then(|r| r.split_once('/'))
+            && state
+                .modules
+                .get(plain)
+                .is_some_and(|s| Some(s) == state.modules.get(&full))
+        {
+            full = plain.to_owned();
+        }
         let known: Value = state.loaded.get(full.as_str())?;
         if !known.is_nil() {
             return Ok(known);

@@ -26,7 +26,6 @@ pub struct Plugin {
     pub assets: BTreeMap<String, Arc<[u8]>>,
     /// The folder it was read from; none for a preinstalled one.
     pub home: Option<PathBuf>,
-    parts: OnceLock<Parts>,
 }
 
 /// What a plugin adds, ready to run.
@@ -50,7 +49,6 @@ impl Plugin {
             files,
             assets,
             home,
-            parts: OnceLock::new(),
         }
     }
 
@@ -102,10 +100,6 @@ impl Plugin {
             .iter()
             .filter(|(name, _)| !name.contains('/') && name.ends_with(".json") && *name != MANIFEST)
             .map(|(name, text)| (name.as_str(), text.as_str()))
-    }
-
-    fn parts(&self) -> &Parts {
-        self.parts.get_or_init(|| self.parts_with(self.modules()))
     }
 
     /// What the plugin adds, its scripts reaching `modules`.
@@ -171,22 +165,6 @@ impl Plugin {
             }
             parts
         }
-    }
-
-    pub fn generators(&self) -> &[Generator] {
-        &self.parts().generators
-    }
-
-    pub fn ops(&self) -> &[PluginOp] {
-        &self.parts().ops
-    }
-
-    pub fn reports(&self) -> &[PluginReport] {
-        &self.parts().reports
-    }
-
-    pub fn hooks(&self) -> &[PluginHook] {
-        &self.parts().hooks
     }
 }
 
@@ -615,7 +593,8 @@ thread_local! {
     static SCOPED: std::cell::RefCell<Option<Arc<Active>>> = const { std::cell::RefCell::new(None) };
 }
 
-fn every_preinstalled() -> Arc<Active> {
+/// Every preinstalled plugin in use together, built once.
+pub fn every_preinstalled() -> Arc<Active> {
     static ALL: OnceLock<Arc<Active>> = OnceLock::new();
     ALL.get_or_init(|| Arc::new(Active::new(preinstalled().to_vec())))
         .clone()

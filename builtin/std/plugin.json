@@ -2,5 +2,5 @@
   "id": "std",
   "name": "Standard library",
   "version": "0.1.0",
-  "about": "General Luau helpers other plugins require as `@std/...`: vectors (`vec`), spacing along lines (`spacing`), draped ground (`drape`), stroke text (`font`) and generic stand-in models (`art`, with its `.glb` files)."
+  "about": "General Luau helpers other plugins require as `@std/...`: vectors (`vec`), spacing along lines (`spacing`), draped ground (`drape`), stroke text (`font`) and generic stand-in models drawn from boxes (`art`)."
 }

@@ -6,9 +6,15 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
 
 ## Current checkpoint
 
+- Plugin rough edges closed (Dec 11, 2026): std art is box placeholders
+  (no `.glb`); op tools show the op's real defaults and settings tooltips
+  (slopkit `tip`); a tool may run another plugin's op; pending proposals
+  migrate with the map (`migrate::commands`); `@own/x` and `x` are one
+  loaded module; per-plugin `generators()`/`ops()` removed for
+  `registry::every_preinstalled()`. Open: split nature out of city's lots.
 - Plugin system review, all items (Dec 11, 2026).
-  - Four preinstalled plugins: `std` (vec, spacing, drape, font, art and
-    its `.glb` models), `city` (roads, buildings, grounds; depends on std
+  - Four preinstalled plugins: `std` (vec, spacing, drape, font, art: box
+    placeholders), `city` (roads, buildings, grounds; depends on std
     and nature), `nature` (plantings, rivers, mixes) and `stunt`.
   - Per-kind layout: `kinds/<kind>.json|.md|.luau`, `ops/<id>.json|.md|.luau`,
     `schemas/` shared through `$ref` (`src/plugin/layout.rs`). City's

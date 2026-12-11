@@ -104,7 +104,7 @@
                 "railing",
                 "quay"
               ],
-              "description": "What stands there. `railing` and `quay` run from `at` to `to` with the water (the outside) on their right; `shed`, `mailbox`, `picnic_table`, `dumpster`, `bin_store` (its back on `at`), `bike_rack` and `clothesline` are generic models (Modeler stand-ins) a `props` entry can replace."
+              "description": "What stands there. `railing` and `quay` run from `at` to `to` with the water (the outside) on their right; `shed`, `mailbox`, `picnic_table`, `dumpster`, `bin_store` (its back on `at`), `bike_rack` and `clothesline` are generic models ( stand-ins) a `props` entry can replace."
             },
             "at": {
               "type": "array",
