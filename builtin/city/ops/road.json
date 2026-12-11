@@ -28,7 +28,7 @@
           "string",
           "null"
         ],
-        "description": "`alley`, `street` (default), `avenue`, `boulevard`, `highway`, `dirt`, `track`, `race`, `cobble`, `rail`, `tram`, `footpath` or `pedestrian`."
+        "description": "`alley`, `street` (default), `avenue`, `boulevard`, `highway`, `dirt`, `track`, `cobble`, `rail`, `tram`, `footpath`, `pedestrian`, or any preset a plugin adds (`stunt`'s `race`)."
       },
       "profile": {
         "type": [

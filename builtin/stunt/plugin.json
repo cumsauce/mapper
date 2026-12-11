@@ -2,7 +2,7 @@
   "id": "stunt",
   "name": "Stunts",
   "version": "0.1.0",
-  "about": "Stunt pieces for driving games: kickers, ramps, loops, corkscrews and half pipes.",
+  "about": "Stunt pieces for driving games: kickers, ramps, loops, corkscrews and half pipes, and the `race` road preset (roads.json): a wide banked track with kerb stripes.",
   "depends": [
     "std"
   ],

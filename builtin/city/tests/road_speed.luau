@@ -28,7 +28,7 @@ return {
 		for name, limit in want do
 			assert(presets.preset(name).speed_limit == limit, `{name} limit`)
 		end
-		for _, name in { "footpath", "pedestrian", "track", "race", "rail" } do
+		for _, name in { "footpath", "pedestrian", "track", "rail" } do
 			assert(presets.preset(name).speed_limit == nil, `{name} has a limit`)
 		end
 	end,

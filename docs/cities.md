@@ -57,7 +57,7 @@ cuts stay inside the copy.
 ```
 
 - Presets: `alley`, `street`, `avenue`, `boulevard`, `highway`, `dirt`,
-  `track` (one lane of dirt), `race`, `cobble`, `rail`, `tram`, `footpath` and `pedestrian`. `profile` overrides any field: 1 to 12 lanes of
+  `track` (one lane of dirt), `cobble`, `rail`, `tram`, `footpath` and `pedestrian`. `profile` overrides any field: 1 to 12 lanes of
   1 to 10 m, parking, bike lanes, median, sidewalk. Traffic keeps right.
 - Road surfaces are drawn by shader, not stored as pictures: tiling materials
   with lane lines, markings and weathering computed over them. A road whose
@@ -75,8 +75,10 @@ cuts stay inside the copy.
 - `{"op":"weathering","amount":0.8}` sets every road's and building's weathering
   at once (or just `ids`): 0 is new, 1 badly worn, with ragged and flaking
   paint and grimy edges.
-- `race`, `cobble` and `rail` presets are built entirely from the two
-  extension points below, as any other kind of road can be.
+- `cobble` and `rail` presets are built entirely from the two
+  extension points below, as any other kind of road can be; so is `race`,
+  which the `stunt` plugin adds through its `roads.json` (a plugin's
+  `roads.json` adds presets).
 - `profile.layers` lays more over the surface, later over earlier: `shape`
   (`rect`, `ellipse`, `triangle` with `points`), `across` meters measured
   `from` the `center`, `left` or `right` edge, `along` meters (negative from
@@ -124,7 +126,7 @@ cuts stay inside the copy.
   that has no `bus_stop` props (default 400, 0 none).
 - `profile.speed_limit` (km/h, integer 5 to 130, unset for none) is the posted
   limit. Presets set it: alley 20, street 30, avenue and boulevard 50, dirt 40,
-  highway 100; footpath, pedestrian, track, race and rail leave it unset. Every
+  highway 100; footpath, pedestrian, track, `race` (stunt) and rail leave it unset. Every
   lane in `lanes.json` of a limited road carries `speed_limit`, and its
   `speed_sign` props read the number. A road_node with control `none` joining
   roads whose limits differ by more than 40 km/h warns.

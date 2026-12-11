@@ -45,4 +45,12 @@ return {
 		assert(piece.material == "#c8553d", `material {piece.material}`)
 		assert(piece.shift == nil, "a shift was filled in")
 	end,
+
+	the_race_road_preset_is_this_plugins_data = function()
+		local race = plugin.data("roads.json").race
+		assert(race, "no race preset in roads.json")
+		assert(race.lanes_forward == 2 and race.lanes_back == 0, "a one-way track")
+		assert(race.markings == false and race.sidewalk == 0, "no markings or sidewalk")
+		assert(race.bank == 12 and #race.layers == 4, "banked, with kerb stripes")
+	end,
 }
