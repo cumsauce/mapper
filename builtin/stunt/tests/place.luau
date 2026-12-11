@@ -230,6 +230,17 @@ return {
 		assert(len > 200, `road {len}`)
 	end,
 
+	a_chain_can_refuse_pieces_that_turn_too_sharply = function()
+		map.shape({ op = "road", id = "track", preset = "race", points = { { 0, 0, 0 }, { 150, 0, 0 }, { 190, 0, 80 }, { 120, 0, 150 } } })
+		local pieces = {}
+		for i = 1, 4 do
+			pieces[i] = { shape = "half_pipe", length = 30, radius = 3 }
+		end
+		refused({ op = "stunt_chain", id = "a", road = "track-1", at = 100, follow = true, max_turn = 3, pieces = pieces }, "max_turn")
+		map.shape({ op = "stunt_chain", id = "b", road = "track-1", at = 100, follow = true, max_turn = 90, pieces = pieces })
+		assert(map.get("b-4"), "a loose limit refused the chain")
+	end,
+
 	following_needs_a_distance_and_enough_road = function()
 		straight()
 		local pieces = { { shape = "half_pipe", length = 30, radius = 4 } }

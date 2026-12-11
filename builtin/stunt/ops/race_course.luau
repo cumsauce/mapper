@@ -34,6 +34,43 @@ local function station(legs, s)
 	return nil
 end
 
+-- Stretches of the course taken by stunt pieces already placed on it:
+-- {from, to} in course meters. A kicker's air time counts too.
+local AIR = 12
+local function occupied(legs, length)
+	local out = {}
+	for _, e in map.find({ kind = "stunt" }) do
+		local piece = e.kind.piece
+		local t = e.transform.translation
+		local best, at = 14, nil
+		for s = 0, length, 2 do
+			local st = station(legs, s)
+			local d = math.sqrt((st.p[1] - t[1]) ^ 2 + (st.p[2] - t[3]) ^ 2)
+			if d < best then
+				best, at = d, s
+			end
+		end
+		if at and piece then
+			local reach = (piece.length or piece.width or 0) + (if piece.shape == "kicker" then AIR else 0)
+			out[#out + 1] = { from = at - 1.5, to = at + reach + 1.5 }
+		end
+	end
+	table.sort(out, function(a, b)
+		return a.from < b.from
+	end)
+	return out
+end
+
+-- `s` moved on past any stretch it falls in.
+local function clear(taken, s)
+	for _, t in taken do
+		if s >= t.from and s <= t.to then
+			s = t.to
+		end
+	end
+	return s
+end
+
 local function placed(st)
 	return {
 		translation = { st.p[1], st.y + st.lift, st.p[2] },
@@ -63,6 +100,7 @@ return function(args)
 		roads[#roads + 1] = leg.road.id
 	end
 
+	local taken = occupied(legs, length)
 	local parts = {}
 	if cars > 0 then
 		local columns, spacing, stagger = 2, 8, 2
@@ -87,7 +125,7 @@ return function(args)
 		if ahead + 6 > length / count then
 			fail("the road is too short for a start line before the first checkpoint")
 		end
-		local st = station(legs, ahead)
+		local st = station(legs, clear(taken, ahead))
 		local gate = `{id}-cp-0`
 		names[1] = gate
 		parts[#parts + 1] = {
@@ -99,7 +137,11 @@ return function(args)
 		}
 	end
 	for i = 1, count do
-		local st = station(legs, length * i / count)
+		local at = clear(taken, length * i / count)
+		if at > length then
+			fail(`checkpoint {i} cannot clear the stunt pieces before the road ends`)
+		end
+		local st = station(legs, at)
 		local gate = `{id}-cp-{i}`
 		names[#names + 1] = gate
 		parts[#parts + 1] = {

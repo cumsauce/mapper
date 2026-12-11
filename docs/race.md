@@ -21,7 +21,9 @@ writes entities in the group `id`: `gp-grid` just after the road's start,
 `gp-cp-0` (the start line, `start = true`, just ahead of the grid's front row;
 a lap does not end there), `gp-cp-1` to `gp-cp-n` evenly spaced by length with
 the last, `lap = true`, at the end of the road, and `gp-course`, whose gates
-begin with the start line. They follow the road's banking. It refuses an `id` already in use,
+begin with the start line. They follow the road's banking. A gate that would stand on a stunt piece already
+placed on the road (including a kicker's 12 m of air time) moves on past it;
+run `race_course` after placing the pieces. It refuses an `id` already in use,
 a road that is not between two intersections, and a road too short for the grid.
 Edit or move any of them afterwards like any entity; the course names its
 checkpoints, so a hand-placed gate joins it by being listed in `checkpoints`.

@@ -40,6 +40,12 @@
         "type": "boolean",
         "default": false,
         "description": "Follow the road's curves: each piece starts at the road's own point, turned and banked with it, instead of all running straight from the first. Needs `at` in meters; refused when the chain is longer than the road from there."
+      },
+      "max_turn": {
+        "type": "number",
+        "minimum": 0.5,
+        "maximum": 90,
+        "description": "With `follow`: refuse a piece the road turns more than this many degrees along. Straight pieces on a bend fan out and leave gaps on its outside (about the road width times the turn in radians), so a small value keeps a chain tidy. Unset: no limit."
       }
     },
     "required": [

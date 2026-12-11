@@ -41,6 +41,17 @@ return function(args)
 				)
 			end
 			here = place.frame(road, s)
+			if args.max_turn then
+				-- Straight pieces on a bend leave a wedge gap on its outside: the
+				-- road turns this much along the piece.
+				local turn = math.abs(place.frame(road, s + exit[3]).heading - here.heading)
+				turn = math.deg(math.min(turn, 2 * math.pi - turn))
+				if turn > args.max_turn then
+					place.fail(
+						`piece {i} would follow a {string.format("%.1f", turn)} degree turn, over max_turn {args.max_turn}: use shorter pieces there`
+					)
+				end
+			end
 			origin = place.world(here, { side, 0, 0 })
 			travelled += exit[3]
 			side += exit[1]

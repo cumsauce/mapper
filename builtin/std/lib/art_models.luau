@@ -50,6 +50,8 @@ local M = {
 		{ "#606060", { -0.95, 1.15, -0.55 }, { 0.95, 1.25, 0.55 } },
 	},
 	fire_escape = {
+		-- Posts rise one storey (3.2 m) less 1 cm: their tops stay just under the
+		-- next floor's slab, whose face would otherwise share their plane.
 		{ "#666c71", { -1.5, 0, 0 }, { 1.5, 0.18, 1.2 } },
 		{ "#83888d", { -1.5, 0.18, 0 }, { -1.42, 3.19, 0.08 } },
 		{ "#83888d", { 1.42, 0.18, 0 }, { 1.5, 3.19, 0.08 } },

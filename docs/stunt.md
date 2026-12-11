@@ -56,8 +56,10 @@ the first piece's rotation: a chain is a straight line in the road's frame at
 the first point. With `"follow": true` (and `at` in meters) the chain follows
 the road instead: piece *n* starts at the road's own point as far along as
 the pieces before it, turned, graded and banked like the road there, so a
-chain on a bend curves with it. Each piece is still straight, so use short
-pieces on tight bends. A loop's sideways step carries on to the pieces after
+chain on a bend curves with it. Each piece is still straight, so a long one
+on a tight bend leaves a wedge gap on the outside (about the road width times
+the turn in radians) and fans out: use short pieces there, and `max_turn`
+(degrees) to refuse any piece the road turns more than that along. A loop's sideways step carries on to the pieces after
 it. It is refused past an end (`at` `start` or `end`: there is no road to
 follow) and when the chain is longer than the road from `at`.
 

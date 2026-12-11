@@ -32,6 +32,16 @@ return {
 		assert(course.kind.roads[1] == "track-1", "course roads")
 	end,
 
+	a_gate_clears_a_stunt_piece_on_its_stretch = function()
+		map.shape({ op = "road", id = "track", preset = "race", points = { { 0, 0, 0 }, { 600, 0, 0 } } })
+		map.shape({ op = "stunt_place", id = "jump", road = "track-1", at = 96, piece = { shape = "kicker", length = 8 } })
+		map.shape({ op = "race_course", id = "gp", road = "track-1", checkpoints = 6, laps = 3, grid = 8, start_line = false })
+		local x = map.get("gp-cp-1").transform.translation[1]
+		-- The kicker runs 96..104 and its air time 12 m on; the gate would have stood at 100.
+		assert(x > 104 + 12 and x < 125, `gate 1 at {x}`)
+		assert(math.abs(map.get("gp-cp-2").transform.translation[1] - 200) < 1, "other gates stay put")
+	end,
+
 	a_game_reads_one_race_list = function()
 		track()
 		local grids, gates, courses = entries("grid"), entries("checkpoint"), entries("course")
