@@ -40,7 +40,12 @@ impl Plugin for MapperTerrainPlugin {
             MaterialPlugin::<LayeredMaterial>::default(),
             MaterialPlugin::<TerrainLodMaterial>::default(),
         ))
+        .init_resource::<TerrainVariation>()
         .add_systems(Update, (cdlod::start, cdlod::update).chain())
+        .add_systems(
+            Update,
+            sync_variation.run_if(resource_changed::<TerrainVariation>),
+        )
         .add_systems(
             Update,
             (
@@ -141,6 +146,7 @@ impl SplatMaps<'_> {
                 count: self.layers.len().min(9) as u32,
                 tiles,
                 uv_meters,
+                variation: Vec4::ZERO,
             },
             base: add(
                 array,
@@ -182,7 +188,7 @@ pub struct TerrainSplat {
 }
 
 #[derive(ShaderType, Reflect, Debug, Clone)]
-struct SplatParams {
+pub(crate) struct SplatParams {
     grid: Vec2,
     spacing: f32,
     count: u32,
@@ -190,6 +196,50 @@ struct SplatParams {
     tiles: [Vec4; 9],
     /// Meters one UV unit covers.
     uv_meters: Vec2,
+    /// [`TerrainVariation`]: amount, scale in meters; zero amount draws none.
+    pub(crate) variation: Vec4,
+}
+
+/// Broad color drift across painted terrain, so a slope reads as patches of
+/// drier and greener ground from far off rather than one flat color: each
+/// layer's color is scaled up or down (and warmed or cooled) by world-space
+/// noise a few hundred meters across. Insert it as a resource; the default,
+/// `amount` 0, draws none.
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+pub struct TerrainVariation {
+    /// How far brightness and warmth swing, 0 to 1. Around 0.25 reads at a
+    /// distance without blotching close up.
+    pub amount: f32,
+    /// Meters across the broadest patches; finer octaves are a third and a
+    /// ninth of it.
+    pub scale_m: f32,
+}
+
+impl Default for TerrainVariation {
+    fn default() -> Self {
+        Self { amount: 0.0, scale_m: 240.0 }
+    }
+}
+
+impl TerrainVariation {
+    pub(crate) fn packed(&self) -> Vec4 {
+        Vec4::new(self.amount, self.scale_m.max(1.0), 0.0, 0.0)
+    }
+}
+
+/// Carries a changed [`TerrainVariation`] into every terrain drawn so far.
+fn sync_variation(
+    variation: Res<TerrainVariation>,
+    mut splats: ResMut<Assets<TerrainMaterial>>,
+    mut lods: ResMut<Assets<TerrainLodMaterial>>,
+) {
+    let packed = variation.packed();
+    for (_, m) in splats.iter_mut() {
+        m.extension.params.variation = packed;
+    }
+    for (_, m) in lods.iter_mut() {
+        m.extension.splat.variation = packed;
+    }
 }
 
 impl MaterialExtension for TerrainSplat {

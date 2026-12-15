@@ -79,7 +79,7 @@ pub struct LodHeights {
     #[texture(101, sample_type = "float", filterable = false)]
     heights: Handle<Image>,
     #[uniform(102)]
-    splat: SplatParams,
+    pub(crate) splat: SplatParams,
     #[texture(103, dimension = "2d_array")]
     #[sampler(104)]
     base: Handle<Image>,
@@ -201,12 +201,13 @@ pub(crate) fn start(
     mut images: ResMut<Assets<Image>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<TerrainLodMaterial>>,
+    variation: Res<super::TerrainVariation>,
 ) {
     for (entity, lod) in &added {
         let h = &lod.heights;
         let ranges = Ranges::new(h, lod.detail);
         // Without a splat map the shader reads none of these.
-        let splat = lod.splat.clone().unwrap_or_else(|| {
+        let mut splat = lod.splat.clone().unwrap_or_else(|| {
             let mut blank = |kind| images.add(layers([1, 1, 2], &[255; 8], kind));
             TerrainSplat {
                 params: SplatParams {
@@ -215,6 +216,7 @@ pub(crate) fn start(
                     count: 0,
                     tiles: [Vec4::ONE; 9],
                     uv_meters: Vec2::ONE,
+                    variation: Vec4::ZERO,
                 },
                 base: blank(Kind::Color),
                 normal: blank(Kind::Data),
@@ -222,6 +224,7 @@ pub(crate) fn start(
                 weights: blank(Kind::Weights),
             }
         });
+        splat.params.variation = variation.packed();
         let material = materials.add(ExtendedMaterial {
             base: lod.surface.clone(),
             extension: LodHeights {

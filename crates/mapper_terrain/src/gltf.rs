@@ -88,6 +88,7 @@ pub(crate) fn apply(
     pending: Query<(Entity, &Pending)>,
     mut images: ResMut<Assets<Image>>,
     mut materials: ResMut<Assets<TerrainMaterial>>,
+    variation: Res<super::TerrainVariation>,
 ) {
     for (entity, waiting) in &pending {
         let Some(pixels) = waiting
@@ -120,9 +121,10 @@ pub(crate) fn apply(
             weights: &weights,
         };
         // The exported UVs run once across the terrain.
-        let extension = maps.extension(Vec2::from(splat.extent_m), |size, pixels, kind| {
+        let mut extension = maps.extension(Vec2::from(splat.extent_m), |size, pixels, kind| {
             images.add(texture(size, pixels, kind))
         });
+        extension.params.variation = variation.packed();
         let material = materials.add(TerrainMaterial {
             base: StandardMaterial::default(),
             extension,

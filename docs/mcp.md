@@ -238,6 +238,14 @@ soften, plus the layers and weight maps in that material's
 `extras.mapper_splat` for an engine to blend itself: layer 0 covers
 everything, and channel `n` of the weight maps blends layer `n + 1` over those
 before it.
+`mapper_terrain` reads each layer's textures from above on flat ground and,
+where the ground is steeper than about 20 degrees from level, along the three
+world axes blended by the normal (triplanar), so a layer's texture does not
+stretch down a cliff.
+A game can also insert `mapper_terrain::TerrainVariation { amount, scale_m }`
+as a resource: each layer's color then drifts in brightness and warmth over
+world-space patches `scale_m` across, so painted slopes read as varied ground
+from far off. The default amount is 0, which draws none.
 
 `view_map` with `"textures": true` draws materials and paint with normal,
 roughness, metallic and emissive maps under a fixed sun and sky. It has no
