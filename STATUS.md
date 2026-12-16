@@ -14,8 +14,8 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
   Steep Grade: the export folder 235 to 91 MB (glb 95 to 57, heights 123 to
   11), the glb's `Gltf` load 3.7 to 0.45 s, heights read 0.03 to 0.14 s,
   decoded heights bit-identical. A game must be rebuilt against this
-  `mapper_terrain` before it opens an `MHT2` file. Open: rampup-bevy's copy
-  of the map has not been re-exported; the installed app is unchanged.
+  `mapper_terrain` before it opens an `MHT2` file. rampup-bevy's copy is re-exported and opens in its live window. Open: the
+  installed app is unchanged and still exports the old way.
 - Large maps (Dec 12, 2026): the viewport and `view_map` draw what
   `export::draws` lists (`src/export/draws.rs`): generated meshes cleaned,
   near and far levels by distance (Bevy `VisibilityRange` in the editor; by
