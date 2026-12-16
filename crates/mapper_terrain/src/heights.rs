@@ -192,20 +192,30 @@ impl Pyramid {
         };
         let (nx, nz) = across(0);
         let mut first = vec![(f32::MAX, f32::MIN); (nx * nz) as usize];
-        for k in 0..h.depth {
-            for i in 0..h.width {
-                let v = h.heights[(k * h.width + i) as usize];
-                // A sample on a patch's edge belongs to both patches.
-                for pz in [k.saturating_sub(1) / CELLS, k / CELLS] {
-                    for px in [i.saturating_sub(1) / CELLS, i / CELLS] {
-                        if px < nx && pz < nz {
-                            let at = &mut first[(pz * nx + px) as usize];
-                            *at = (at.0.min(v), at.1.max(v));
+        // A grid of twenty million samples takes most of a second on one core.
+        let threads = std::thread::available_parallelism().map_or(1, usize::from);
+        let rows = (nz as usize).div_ceil(threads).max(1);
+        std::thread::scope(|scope| {
+            for (part, patches) in first.chunks_mut(rows * nx as usize).enumerate() {
+                scope.spawn(move || {
+                    for (n, at) in patches.iter_mut().enumerate() {
+                        let px = n as u32 % nx;
+                        let pz = (part * rows) as u32 + n as u32 / nx;
+                        // A sample on a patch's edge belongs to both patches.
+                        let (i0, i1) = (px * CELLS, ((px + 1) * CELLS + 1).min(h.width));
+                        for k in pz * CELLS..((pz + 1) * CELLS + 1).min(h.depth) {
+                            if i0 >= i1 {
+                                break;
+                            }
+                            let row = (k * h.width) as usize;
+                            for &v in &h.heights[row + i0 as usize..row + i1 as usize] {
+                                *at = (at.0.min(v), at.1.max(v));
+                            }
                         }
                     }
-                }
+                });
             }
-        }
+        });
         let mut levels = vec![(nx, first)];
         for level in 1..count {
             let (cx, cz) = across(level);
