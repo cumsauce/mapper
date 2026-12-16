@@ -12,6 +12,7 @@ mod collision;
 mod compact;
 mod draws;
 mod files;
+pub mod probes;
 mod glb;
 mod heights;
 mod instancing;
@@ -393,6 +394,13 @@ fn prepare_project(
             relative(&format!("{stem}.{}", export.file))?,
             serde_json::to_vec(&body).map_err(|e| e.to_string())?,
         ));
+    }
+    let exported = |kind: &str| {
+        let name = relative(&format!("{stem}.{kind}.json")).ok()?;
+        outputs.iter().find(|(n, _)| *n == name).map(|(_, bytes)| bytes.as_slice())
+    };
+    if let Some(bytes) = probes::placement(exported("lanes"), exported("walks")) {
+        outputs.push((relative(&format!("{stem}.probes.json"))?, bytes));
     }
     let collision = encode_collision(
         project,
