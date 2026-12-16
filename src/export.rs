@@ -15,6 +15,7 @@ mod files;
 mod glb;
 mod heights;
 mod instancing;
+mod ktx2;
 mod levels;
 pub mod probes;
 mod uv_map;
@@ -24,6 +25,7 @@ use bsn::{render_with_generated, valid_path};
 use collision::{built_solids, encode_collision};
 pub use draws::{Draw, Draws, Range, draws};
 use files::{absolute_clean, check_asset, reject_symlinks, validate_self_contained_glb};
+#[cfg(test)]
 use glb::encode_glb;
 use heights::encode_heights;
 pub(crate) use levels::coarse;
@@ -121,11 +123,17 @@ pub struct Options {
     /// The glb's geometry compressed (`EXT_meshopt_compression`, see
     /// `export/compact.rs`); otherwise plain glTF.
     pub compact: bool,
+    /// Baked textures as KTX2 files shared between the maps of an asset
+    /// root (see `export/ktx2.rs`); otherwise PNGs inside the glb.
+    pub ktx2: bool,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Self { compact: true }
+        Self {
+            compact: true,
+            ktx2: true,
+        }
     }
 }
 
@@ -318,13 +326,21 @@ fn prepare_project(
     }
     if !evaluated.all.is_empty() {
         let name = relative(&format!("{stem}.mapper.glb"))?;
-        let (glb, placed) = encode_glb(
+        let mut shared = options
+            .ktx2
+            .then(|| ktx2::Shared::new(asset_root.clone(), relative_dir));
+        if shared.is_some() {
+            reject_symlinks(&asset_root, Path::new(ktx2::FOLDER))?;
+        }
+        let (glb, placed) = glb::encode_glb_with(
             authored,
             evaluated.meshes(),
             &evaluated.copies,
             &project_root,
             options.compact,
+            shared.as_mut(),
         )?;
+        outputs.extend(shared.map(|s| s.files).unwrap_or_default());
         outputs.push((name.clone(), glb));
         // Each part and each copy is an entity of the scene, placed where it
         // is and drawing its glTF scene.

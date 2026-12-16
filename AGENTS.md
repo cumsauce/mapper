@@ -31,6 +31,7 @@ meters, Y up, and ground at y = 0.
   inspect again and reconcile the intended fields before submitting a new edit.
 - Check measured results with the relevant sense. Use `view_map` for visual
   review and `audit_map` before exporting. Save and export through Mapper.
+  Export KTX2 textures (the default) whenever the engine loads them.
 
 ## Work on the editor
 

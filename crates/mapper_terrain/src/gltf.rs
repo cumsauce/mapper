@@ -114,6 +114,10 @@ pub(crate) fn apply(
             continue;
         };
         let splat = &waiting.splat;
+        let count = splat.layers.len();
+        let mut packed =
+            super::compressed_arrays(&images, &waiting.images[..count * 3], count.max(2))
+                .map(|arrays| arrays.into_iter());
         let size = images.get(&waiting.images[0]).map_or(1, Image::width);
         let (layers, weights) = pixels.split_at(splat.layers.len() * 3);
         let weights: Vec<u8> = weights.concat();
@@ -140,8 +144,10 @@ pub(crate) fn apply(
         } else {
             Vec2::from(splat.extent_m)
         };
+        // The layers' three arrays are asked for first, then the weights.
         let mut extension = maps.extension(uv_meters, |size, pixels, kind| {
-            images.add(texture(size, pixels, kind))
+            let ready = packed.as_mut().and_then(Iterator::next);
+            images.add(ready.unwrap_or_else(|| texture(size, pixels, kind)))
         });
         extension.params.variation = variation.packed();
         if let Some(heights) = heights {
@@ -263,6 +269,12 @@ pub(crate) fn apply_surfaces(
         else {
             continue;
         };
+        let mut packed = super::compressed_arrays(&images, &waiting.images, crate::surface::SLOTS)
+            .map(|arrays| {
+                arrays
+                    .into_iter()
+                    .zip(waiting.images.iter().map(Handle::id))
+            });
         let size = images.get(&waiting.images[0]).map_or(1, Image::width);
         let slots: Vec<Layer> = waiting
             .layered
@@ -280,6 +292,15 @@ pub(crate) fn apply_surfaces(
             LayeredSurface::new(&waiting.layered.recipe, size, &slots, |size, data, kind| {
                 use std::hash::{DefaultHasher, Hash, Hasher};
                 let mut hasher = DefaultHasher::new();
+                // Compressed arrays come first, one a kind; they are the same when their
+                // images are. The noise follows as pixels.
+                if let Some((array, which)) = packed.as_mut().and_then(Iterator::next) {
+                    (which, &ids).hash(&mut hasher);
+                    return shared
+                        .entry(hasher.finish())
+                        .or_insert_with(|| images.add(array))
+                        .clone();
+                }
                 (size, kind as u8, data).hash(&mut hasher);
                 shared
                     .entry(hasher.finish())

@@ -6,6 +6,12 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
 
 ## Current checkpoint
 
+- KTX2 textures (Dec 16, 2026): exports write baked textures as BC7 KTX2 files
+  with mips in `textures/mapper/` under the asset root, named by their pixels
+  and shared between maps. Steep Grade: glb 57 to 39 MB plus 12 MB of
+  textures; the snapshot view matches the PNG export; loading takes the same
+  time headless. Only Steep Grade uses the hill materials today, so sharing
+  saves nothing until a second map does.
 - Export size and load time (Dec 16, 2026): a painted terrain's glb mesh is
   simplified to 3 cm (games draw it from its heights), its fallback material
   is a 512-texel color picture with no normal map (so no tangents are made

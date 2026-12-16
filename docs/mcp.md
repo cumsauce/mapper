@@ -411,6 +411,17 @@ Export writes `NAME.mapper.glb` (what is drawn), `NAME.collision`, and a
   `mapper_terrain::heights::unpack` gives the older plain `MHT1` layout (same
   header, then the `u16` heights themselves and the flags). Both take `MHT1`
   files too.
+- **Textures.** By default (`export_map` `textures`, `ktx2`) baked material
+  and terrain textures are KTX2 files (BC7, with mips, zstd) in
+  `textures/mapper/` under the asset root, which the glb names by relative
+  URI (`../../textures/mapper/<hash>.ktx2`). Each is named by its pixels and
+  written once, so maps that use the same material share it; an export never
+  deletes them, and they ship with the maps. `MapperTerrainPlugin` reads them
+  into the glb as it loads. Splat weight maps stay PNG inside the glb.
+  Prefer KTX2 whenever the engine loads it (Bevy with `ktx2` and `zstd_rust`,
+  on a GPU with BC formats: desktop and Macs). Use `textures: "png"` (the
+  default with `compact: false`) for mobile, the web, or a viewer that
+  cannot read KTX2; the PNGs are then inside the glb.
 - **Painted terrains.** The glb's mesh for one is simplified to within 3 cm
   (games draw it from its heights), and its standard material is a 512-texel
   color picture for viewers without `mapper_terrain`; the splat map is in the

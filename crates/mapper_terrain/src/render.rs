@@ -461,6 +461,68 @@ pub fn texture([width, height, layers]: [u32; 3], pixels: &[u8], kind: Kind) -> 
     image
 }
 
+/// One array texture from block-compressed layer images (an export's KTX2 files), each with its
+/// own mips, as they are. Short of `layers`, the rest are zero.
+pub(crate) fn compressed_array(images: &[&Image], layers: usize, kind: Kind) -> Option<Image> {
+    use bevy::render::render_resource::TextureDataOrder;
+    let first = images.first()?;
+    let shape = &first.texture_descriptor;
+    let mut data = Vec::new();
+    for image in images {
+        let d = &image.texture_descriptor;
+        if d.size != shape.size || d.mip_level_count != shape.mip_level_count {
+            return None;
+        }
+        data.extend_from_slice(image.data.as_ref()?);
+    }
+    let each = data.len() / images.len();
+    data.resize(each * layers, 0);
+    let mut out = Image::new_uninit(
+        Extent3d {
+            depth_or_array_layers: layers as u32,
+            ..shape.size
+        },
+        TextureDimension::D2,
+        if kind == Kind::Color {
+            TextureFormat::Bc7RgbaUnormSrgb
+        } else {
+            TextureFormat::Bc7RgbaUnorm
+        },
+        RenderAssetUsages::default(),
+    );
+    out.texture_descriptor.mip_level_count = shape.mip_level_count;
+    // A single layer's mips are the same in either order; several are one after another.
+    out.data_order = TextureDataOrder::LayerMajor;
+    out.data = Some(data);
+    out.texture_view_descriptor = Some(TextureViewDescriptor {
+        dimension: Some(TextureViewDimension::D2Array),
+        ..default()
+    });
+    out.sampler = ImageSampler::Descriptor(repeating());
+    Some(out)
+}
+
+/// The base, normal and roughness arrays of `maps` layers when their images are block-compressed
+/// (three images a layer, in that order), else none.
+pub(crate) fn compressed_arrays(
+    images: &Assets<Image>,
+    maps: &[Handle<Image>],
+    layers: usize,
+) -> Option<[Image; 3]> {
+    let loaded = maps
+        .iter()
+        .map(|h| images.get(h))
+        .collect::<Option<Vec<_>>>()?;
+    if !loaded.first()?.texture_descriptor.format.is_compressed() {
+        return None;
+    }
+    let of = |which: usize, kind| {
+        let one: Vec<&Image> = loaded.iter().skip(which).step_by(3).copied().collect();
+        compressed_array(&one, layers, kind)
+    };
+    Some([of(0, Kind::Color)?, of(1, Kind::Data)?, of(2, Kind::Data)?])
+}
+
 /// Textures tile across faces rather than stretching their edge pixels, with
 /// trilinear and anisotropic filtering at a distance.
 pub fn repeating() -> ImageSamplerDescriptor {

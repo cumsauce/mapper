@@ -463,6 +463,19 @@ pub(super) struct Export {
     /// writes plain glTF for tools that cannot read the extension.
     #[serde(default)]
     pub(super) compact: Option<bool>,
+    /// How baked textures are written. `ktx2` (the default with `compact`):
+    /// GPU-compressed files in `textures/mapper/` under the asset root,
+    /// shared by every map there; prefer it whenever the engine loads KTX2
+    /// (Bevy does). `png`: inside the glb, for engines and viewers that don't.
+    #[serde(default)]
+    pub(super) textures: Option<ExportTextures>,
+}
+
+#[derive(Deserialize, JsonSchema, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum ExportTextures {
+    Ktx2,
+    Png,
 }
 
 #[derive(Deserialize, JsonSchema)]

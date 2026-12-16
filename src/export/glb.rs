@@ -90,15 +90,15 @@ fn simplify_terrain(welded: &mut Welded) {
     *welded = kept;
 }
 
-/// `size` by `size` RGBA pixels as a PNG no larger than it needs to be: halved
-/// to `most` texels a side, and a few texels when they are all one color.
-fn png(size: u32, pixels: &[u8], most: u32) -> Result<Vec<u8>, String> {
+/// `size` by `size` RGBA pixels no larger than they need to be: halved to
+/// `most` texels a side, and a few texels when they are all one color.
+fn fit(size: u32, pixels: &[u8], most: u32) -> (u32, std::borrow::Cow<'_, [u8]>) {
     let first = &pixels[..4.min(pixels.len())];
-    if size > 4 && pixels.as_chunks::<4>().0.iter().all(|p| p == first) {
-        return scene_raster::encode_png(4, 4, &first.repeat(16));
+    if size > 4 && most != 0 && pixels.as_chunks::<4>().0.iter().all(|p| p == first) {
+        return (4, first.repeat(16).into());
     }
     let (mut size, mut pixels) = (size, std::borrow::Cow::Borrowed(pixels));
-    while size > most && size % 2 == 0 {
+    while most != 0 && size > most && size % 2 == 0 {
         let (from, to) = (size as usize, size as usize / 2);
         let mut half = vec![0u8; to * to * 4];
         for (i, out) in half.iter_mut().enumerate() {
@@ -112,7 +112,7 @@ fn png(size: u32, pixels: &[u8], most: u32) -> Result<Vec<u8>, String> {
         }
         (size, pixels) = (to as u32, half.into());
     }
-    scene_raster::encode_png(size, size, &pixels)
+    (size, pixels)
 }
 
 /// A procedural surface's identity is its whole recipe, too long to name it by.
@@ -126,7 +126,9 @@ fn material_name(identity: &str) -> &str {
 
 /// The glTF being written: its binary chunk and the arrays that point into it.
 #[derive(Default)]
-struct Writer {
+struct Writer<'a> {
+    /// Where baked textures go as KTX2 files; PNGs in the binary chunk without.
+    ktx2: Option<&'a mut super::ktx2::Shared>,
     bin: Vec<u8>,
     views: Vec<Value>,
     accessors: Vec<Value>,
@@ -150,7 +152,35 @@ struct Writer {
     waiting: Vec<(usize, usize)>,
 }
 
-impl Writer {
+impl Writer<'_> {
+    /// A texture of `size` by `size` baked RGBA pixels, halved to `most`
+    /// texels a side.
+    fn baked(
+        &mut self,
+        name: &str,
+        size: u32,
+        pixels: &[u8],
+        most: u32,
+        srgb: bool,
+    ) -> Result<Value, String> {
+        let (size, pixels) = fit(size, pixels, most);
+        let Some(shared) = self.ktx2.as_deref_mut() else {
+            let png = scene_raster::encode_png(size, size, &pixels)?;
+            return Ok(self.image(name, &png, "image/png"));
+        };
+        let uri = shared.texture([size, size], &pixels, srgb)?;
+        let key = uri.clone().into_bytes();
+        if let Some(&texture) = self.files.get(&key) {
+            return Ok(json!({"index": texture, "texCoord": 0}));
+        }
+        self.files.insert(key, self.textures.len());
+        let source = self.images.len();
+        self.images
+            .push(json!({"name": name, "uri": uri, "mimeType": "image/ktx2"}));
+        self.textures.push(json!({"source": source}));
+        Ok(json!({"index": self.textures.len() - 1, "texCoord": 0}))
+    }
+
     fn view(&mut self, bytes: &[u8], target: Option<u32>) -> usize {
         while self.bin.len() % 4 != 0 {
             self.bin.push(0);
@@ -341,22 +371,21 @@ impl Writer {
         if let Some(crate::material::Surface::Procedural(layered)) = &surface {
             let mut slots = Vec::new();
             for layer in &layered.slots {
-                let mut map = |name: &str, pixels: &[u8]| {
+                let mut map = |name: &str, pixels: &[u8], srgb: bool| {
                     // Roads share their materials' images.
                     if let Some(found) = self.shared.get(pixels) {
                         return Ok::<_, String>(json!({"index": found}));
                     }
-                    let png = scene_raster::encode_png(layered.size, layered.size, pixels)?;
-                    let texture = self.image(name, &png, "image/png");
+                    let texture = self.baked(name, layered.size, pixels, 0, srgb)?;
                     self.shared
                         .insert(pixels.to_vec(), texture["index"].as_u64().unwrap_or(0));
                     Ok(texture)
                 };
                 slots.push(json!({
                     "tile_m": layer.tile,
-                    "baseColorTexture": map(&layer.name, &layer.base)?,
-                    "normalTexture": map(&layer.name, &layer.normal)?,
-                    "metallicRoughnessTexture": map(&layer.name, &layer.metal_rough)?,
+                    "baseColorTexture": map(&layer.name, &layer.base, true)?,
+                    "normalTexture": map(&layer.name, &layer.normal, false)?,
+                    "metallicRoughnessTexture": map(&layer.name, &layer.metal_rough, false)?,
                 }));
             }
             // Without Mapper's plugin: the first material alone.
@@ -397,16 +426,15 @@ impl Writer {
                 .collect::<Result<Vec<_>, String>>()?;
             let mut layers = Vec::new();
             for layer in &splat.layers {
-                let mut map = |pixels: &[u8]| {
-                    scene_raster::encode_png(splat.size, splat.size, pixels)
-                        .map(|png| self.image(&layer.name, &png, "image/png"))
+                let mut map = |pixels: &[u8], srgb: bool| {
+                    self.baked(&layer.name, splat.size, pixels, 0, srgb)
                 };
                 layers.push(json!({
                     "material": layer.name,
                     "tile_m": layer.tile,
-                    "baseColorTexture": map(&layer.base)?,
-                    "normalTexture": map(&layer.normal)?,
-                    "metallicRoughnessTexture": map(&layer.metal_rough)?,
+                    "baseColorTexture": map(&layer.base, true)?,
+                    "normalTexture": map(&layer.normal, false)?,
+                    "metallicRoughnessTexture": map(&layer.metal_rough, false)?,
                 }));
             }
             entry["extras"] = json!({"mapper_splat": {
@@ -419,18 +447,18 @@ impl Writer {
         if let Some(baked) = baked {
             let name = identity.as_deref().map(material_name).unwrap_or("material");
             let most = if painted { FALLBACK_SIZE } else { u32::MAX };
-            let png = |pixels: &[u8]| png(baked.size, pixels, most);
-            pbr["baseColorTexture"] = self.image(name, &png(&baked.base)?, "image/png");
+            pbr["baseColorTexture"] = self.baked(name, baked.size, &baked.base, most, true)?;
             // A painted terrain's fallback is its color alone.
             if !painted {
                 pbr["metallicFactor"] = json!(1.0);
                 pbr["roughnessFactor"] = json!(1.0);
                 pbr["metallicRoughnessTexture"] =
-                    self.image(name, &png(&baked.metal_rough)?, "image/png");
-                entry["normalTexture"] = self.image(name, &png(&baked.normal)?, "image/png");
+                    self.baked(name, baked.size, &baked.metal_rough, most, false)?;
+                entry["normalTexture"] =
+                    self.baked(name, baked.size, &baked.normal, most, false)?;
             }
             if let Some(emissive) = &baked.emissive {
-                entry["emissiveTexture"] = self.image(name, &png(emissive)?, "image/png");
+                entry["emissiveTexture"] = self.baked(name, baked.size, emissive, most, true)?;
                 entry["emissiveFactor"] = json!([1., 1., 1.]);
             }
             if baked.translucent {
@@ -485,6 +513,7 @@ pub(super) struct Placed {
 /// part (an entity's levels, or a cell) or one repeated piece, at its own
 /// origin; the [`Placed`] list says where each goes, so a scene file can
 /// place them as entities of their own that share the meshes.
+#[cfg(test)]
 pub(super) fn encode_glb(
     project: &crate::Project,
     meshes: &[crate::geometry::EvaluatedMesh],
@@ -492,7 +521,19 @@ pub(super) fn encode_glb(
     project_root: &Path,
     compact: bool,
 ) -> Result<(Vec<u8>, Vec<Placed>), String> {
+    encode_glb_with(project, meshes, copies, project_root, compact, None)
+}
+
+pub(super) fn encode_glb_with(
+    project: &crate::Project,
+    meshes: &[crate::geometry::EvaluatedMesh],
+    copies: &[super::instancing::Copies],
+    project_root: &Path,
+    compact: bool,
+    ktx2: Option<&mut super::ktx2::Shared>,
+) -> Result<(Vec<u8>, Vec<Placed>), String> {
     let mut w = Writer {
+        ktx2,
         compact,
         ..Writer::default()
     };

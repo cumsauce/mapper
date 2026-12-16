@@ -198,8 +198,13 @@ impl Server {
                 session.root().map_err(problem)?.to_owned(),
             )
         };
+        let compact = args.compact.unwrap_or(true);
         let options = mapper::export::Options {
-            compact: args.compact.unwrap_or(true),
+            compact,
+            ktx2: match args.textures {
+                Some(textures) => textures == params::ExportTextures::Ktx2,
+                None => compact,
+            },
         };
         mapper::export::export_project_with(&project, &root, &args.path, options)
             .map_err(|error| problem(error.to_string()))?;

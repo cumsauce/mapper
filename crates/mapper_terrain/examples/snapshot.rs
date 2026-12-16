@@ -54,8 +54,17 @@ fn main() {
         mapper_terrain::heights::Heights::read(&bytes).expect("a heights file")
     });
     let scene_file = bsn.is_some() || heights.is_some();
-    let folder = glb.parent().unwrap().to_string_lossy().into_owned();
-    let file = glb.file_name().unwrap().to_string_lossy().into_owned();
+    // A glb inside an asset root loads from there: its shared textures are outside its folder.
+    let root = glb
+        .ancestors()
+        .find(|p| !scene_file && p.file_name().is_some_and(|n| n == "assets"))
+        .unwrap_or(glb.parent().unwrap());
+    let folder = root.to_string_lossy().into_owned();
+    let file = glb
+        .strip_prefix(root)
+        .unwrap()
+        .to_string_lossy()
+        .into_owned();
     App::new()
         .add_plugins(
             DefaultPlugins

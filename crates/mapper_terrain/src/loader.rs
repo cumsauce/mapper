@@ -40,6 +40,55 @@ pub(crate) fn forget_textures(
     }
 }
 
+/// `glb` with the image files it names (an export's shared KTX2 textures) read into it. Bevy loads
+/// an image with a URI as an asset of its own, without the `TextureN` label that materials' extras
+/// and [`KeptTextures`] find textures by; read in, it is a texture like any other. `None` when the
+/// glb names no files.
+async fn with_shared_textures(
+    glb: &[u8],
+    load_context: &mut LoadContext<'_>,
+) -> Result<Option<Vec<u8>>, String> {
+    let (mut json, bin) = crate::compact::split(glb)?;
+    let named: Vec<(usize, String)> = json["images"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .enumerate()
+        .filter_map(|(i, image)| Some((i, image["uri"].as_str()?.to_owned())))
+        .filter(|(_, uri)| !uri.starts_with("data:"))
+        .collect();
+    if named.is_empty() {
+        return Ok(None);
+    }
+    let mut out = bin.to_vec();
+    for (i, uri) in named {
+        let path = load_context
+            .path()
+            .resolve_embed_str(&uri)
+            .map_err(|e| format!("{uri}: {e}"))?;
+        let bytes = load_context
+            .read_asset_bytes(path)
+            .await
+            .map_err(|e| format!("{uri}: {e}"))?;
+        out.resize(out.len().next_multiple_of(4), 0);
+        let views = json["bufferViews"]
+            .as_array_mut()
+            .ok_or("no buffer views")?;
+        views.push(serde_json::json!({
+            "buffer": 0, "byteOffset": out.len(), "byteLength": bytes.len()
+        }));
+        let view = views.len() - 1;
+        out.extend_from_slice(&bytes);
+        let image = json["images"][i]
+            .as_object_mut()
+            .ok_or("image is not an object")?;
+        image.remove("uri");
+        image.insert("bufferView".into(), view.into());
+    }
+    json["buffers"][0]["byteLength"] = out.len().into();
+    Ok(Some(crate::compact::join(&json, &out)?))
+}
+
 /// How many textures a glb declares.
 fn texture_count(glb: &[u8]) -> usize {
     #[derive(serde::Deserialize)]
@@ -74,8 +123,12 @@ impl AssetLoader for MapperGlbLoader {
         let plain = crate::compact::decode(&bytes)
             .map_err(|e| GltfError::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, e)))?;
         let plain = plain.as_deref().unwrap_or(&bytes);
-        let filled = super::tangents::fill(plain)
-            .map_err(|e| GltfError::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, e)))?;
+        let invalid = |e| GltfError::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, e));
+        let whole = with_shared_textures(plain, load_context)
+            .await
+            .map_err(invalid)?;
+        let plain = whole.as_deref().unwrap_or(plain);
+        let filled = super::tangents::fill(plain).map_err(invalid)?;
         let gltf = GltfLoader::load_gltf(
             &self.0,
             filled.as_deref().unwrap_or(plain),
