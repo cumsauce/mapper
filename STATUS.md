@@ -4,6 +4,19 @@ Last verified December 12, 2026. Read [AGENTS.md](AGENTS.md) before editing a
 map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts, and
 [the history](docs/history.md) records what was checked and how.
 
+## Colliders from models (2026-12-16)
+
+- A linked model that declares `KHR_physics_rigid_bodies` colliders exports
+  those as its collision (triggers left out), whoever placed it; a model
+  without still gets derived collision. Modeler writes them since its
+  `f9c60898`.
+- rampup-bevy's 40 props have authored proxies (drawn geometry unchanged).
+  Steep Grade with them: 1.62M collision triangles (was 2.34M), all 420
+  checked lot props still have ground under them. `car-sedan` has none: its
+  prefab no longer parses in Modeler, so it keeps the derived hull.
+- Open: a game still gets one triangle soup; shapes per instance would need
+  the game's bake to read them.
+
 ## Current checkpoint
 
 - Colliders and rails on slopes (Dec 16, 2026): `ground` is solid except

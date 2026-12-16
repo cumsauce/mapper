@@ -1,6 +1,7 @@
 //! The `.collision` triangle soup: brushes, mesh patches and what solid kinds
 //! build, each entity's triangles welded and simplified, then linked models
 //! (see `linked_solids`), then authored colliders as they are.
+use crate::diagnostics::CollisionFrom;
 use crate::geom::simplify::{self, Mesh};
 
 /// How far, in meters, a collision surface may lie from the drawn one: the
@@ -117,8 +118,9 @@ pub(super) fn built_solids<'a>(
 /// A model Mapper cannot read is left out.
 ///
 /// The linked models of `lowered` as collision, world space: each asset read
-/// and simplified once, then placed. A model made by an entity that is not
-/// solid (a planting) gives only its trunk, if it has one.
+/// once, then placed. A model's own colliders are used as they are, whoever
+/// placed it; one without is derived from its surface when what placed it is
+/// solid, and a plant without gives only its trunk, if it has one.
 pub(super) fn linked_solids(
     authored: &crate::Project,
     lowered: &crate::Project,
@@ -138,8 +140,8 @@ pub(super) fn linked_solids(
         crate::diagnostics::collision_model(project_root, asset).map(|model| {
             let soup = model.soup;
             let (welded, _) = simplify::weld(&soup.positions, &soup.indices, 1e-4);
-            if model.foliage {
-                return (welded, true);
+            if model.from != CollisionFrom::Surface {
+                return (welded, model.from);
             }
             let kept = without_small_parts(&welded);
             let mut out = Mesh::default();
@@ -152,13 +154,13 @@ pub(super) fn linked_solids(
             if out.indices.len() > 3 * HULL_TRIANGLES {
                 out = hull(&kept);
             }
-            (out, false)
+            (out, CollisionFrom::Surface)
         })
     });
     let mut out = Mesh::default();
     for ((asset, entities), model) in placed.iter().zip(models) {
         // A model Mapper cannot read still draws in a game; it is left out here.
-        let (mesh, foliage) = match model {
+        let (mesh, from) = match model {
             Ok(model) => model,
             Err(e) => {
                 eprintln!("no collision for `{}`: {e}", asset.display());
@@ -173,7 +175,7 @@ pub(super) fn linked_solids(
                 .entities
                 .get(&entity.id)
                 .or_else(|| authored.entities.get(crate::instance::owner(&entity.id)));
-            if !foliage && !owner.is_none_or(solid) {
+            if from == CollisionFrom::Surface && !owner.is_none_or(solid) {
                 continue;
             }
             let t = &entity.transform;

@@ -13,6 +13,8 @@ use std::{
     sync::Arc,
 };
 
+mod physics;
+
 type Matrix = [[f32; 4]; 4];
 
 /// Load the default scene (or the first scene if no default is specified).
@@ -55,11 +57,22 @@ pub(super) type Images = HashMap<(PathBuf, usize), Option<Arc<Canvas>>>;
 /// What a game collides with where a model stands, in the model's own space.
 pub(crate) struct CollisionModel {
     pub soup: crate::geom::simplify::Mesh,
-    /// Mostly cutout leaves: `soup` is its trunk, or nothing.
-    pub foliage: bool,
+    pub from: CollisionFrom,
 }
 
-/// The nearest level of detail of the model at `asset`. A plant (most of its
+/// Where a model's collision came from.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CollisionFrom {
+    /// The model's own colliders, to be used as they are.
+    Authored,
+    /// Its triangles, to be simplified.
+    Surface,
+    /// Mostly cutout leaves: the trunk, or nothing.
+    Plant,
+}
+
+/// The colliders the model at `asset` declares, or else its nearest level of
+/// detail. Of those without colliders, a plant (most of its
 /// surface alpha-masked) collides only as the root bone of its sway skeleton.
 pub(crate) fn collision_model(project_root: &Path, asset: &Path) -> Result<CollisionModel, String> {
     let entity = Entity::new(
@@ -70,11 +83,20 @@ pub(crate) fn collision_model(project_root: &Path, asset: &Path) -> Result<Colli
         },
     );
     let mut parts = Parts::default();
+    let (gltf, buffers) = open(project_root, asset)?;
+    if let Some(scene) = gltf.default_scene().or_else(|| gltf.scenes().next())
+        && let Some(soup) = physics::authored(&gltf, &scene, &buffers)?
+    {
+        return Ok(CollisionModel {
+            soup,
+            from: CollisionFrom::Authored,
+        });
+    }
     let mesh = load_parts(&entity, project_root, asset, None, Some(&mut parts))?;
     if parts.masked > 0.3 * parts.area {
         return Ok(CollisionModel {
-            soup: parts.trunk.map(trunk).unwrap_or_default(),
-            foliage: true,
+            soup: parts.trunk.map(physics::trunk).unwrap_or_default(),
+            from: CollisionFrom::Plant,
         });
     }
     Ok(CollisionModel {
@@ -82,7 +104,7 @@ pub(crate) fn collision_model(project_root: &Path, asset: &Path) -> Result<Colli
             positions: mesh.positions,
             indices: mesh.indices,
         },
-        foliage: false,
+        from: CollisionFrom::Surface,
     })
 }
 
@@ -92,33 +114,6 @@ struct Parts {
     masked: f32,
     /// Head, tail and radius of the sway skeleton's root bone.
     trunk: Option<([f32; 3], [f32; 3], f32)>,
-}
-
-/// An eight-sided post round a bone, sunk a little into the ground.
-fn trunk((head, tail, radius): ([f32; 3], [f32; 3], f32)) -> crate::geom::simplify::Mesh {
-    let mut mesh = crate::geom::simplify::Mesh::default();
-    if radius < 0.05 {
-        return mesh;
-    }
-    for (center, sink) in [(head, 0.2), (tail, 0.)] {
-        for side in 0..8 {
-            let a = side as f32 * std::f32::consts::FRAC_PI_4;
-            mesh.positions.push([
-                center[0] + radius * a.cos(),
-                center[1] - sink,
-                center[2] + radius * a.sin(),
-            ]);
-        }
-    }
-    for side in 0..8u32 {
-        let next = (side + 1) % 8;
-        mesh.indices
-            .extend([side, side + 8, next, next, side + 8, next + 8]);
-    }
-    for side in 1..7u32 {
-        mesh.indices.extend([8, 8 + side + 1, 8 + side]);
-    }
-    mesh
 }
 
 /// [`load_linked_mesh`]'s colors, one per triangle in the same order. A
@@ -155,33 +150,10 @@ fn load_parts(
         .canonicalize()
         .map_err(|error| format!("project directory: {error}"))?;
     let resolved = local_file(&root, &root, asset)?;
-    let gltf = gltf::Gltf::open(&resolved)
-        .map_err(|error| format!("glTF `{}`: {error}", asset.display()))?;
-    if let Some(extension) = gltf.extensions_required().next() {
-        return Err(format!("glTF requires unsupported extension `{extension}`"));
-    }
     let asset_dir = resolved
         .parent()
         .ok_or_else(|| "linked asset has no parent directory".to_string())?;
-    let buffers = gltf
-        .buffers()
-        .map(|buffer| {
-            let data = match buffer.source() {
-                Source::Bin => gltf
-                    .blob
-                    .clone()
-                    .ok_or_else(|| "GLB buffer is missing its binary chunk".to_string())?,
-                Source::Uri(uri) => read_buffer_uri(&root, asset_dir, uri)?,
-            };
-            if data.len() < buffer.length() {
-                return Err(format!(
-                    "glTF buffer {} is shorter than declared",
-                    buffer.index()
-                ));
-            }
-            Ok(data)
-        })
-        .collect::<Result<Vec<_>, String>>()?;
+    let (gltf, buffers) = open(project_root, asset)?;
 
     let scene = gltf
         .default_scene()
@@ -404,6 +376,43 @@ fn load_parts(
         }
     }
     Ok(result)
+}
+
+/// The glTF file at `asset` and the bytes of its buffers.
+fn open(project_root: &Path, asset: &Path) -> Result<(gltf::Gltf, Vec<Vec<u8>>), String> {
+    let root = project_root
+        .canonicalize()
+        .map_err(|error| format!("project directory: {error}"))?;
+    let resolved = local_file(&root, &root, asset)?;
+    let gltf = gltf::Gltf::open(&resolved)
+        .map_err(|error| format!("glTF `{}`: {error}", asset.display()))?;
+    if let Some(extension) = gltf.extensions_required().next() {
+        return Err(format!("glTF requires unsupported extension `{extension}`"));
+    }
+    let asset_dir = resolved
+        .parent()
+        .ok_or_else(|| "linked asset has no parent directory".to_string())?;
+    let buffers = gltf
+        .buffers()
+        .map(|buffer| {
+            let data = match buffer.source() {
+                Source::Bin => gltf
+                    .blob
+                    .clone()
+                    .ok_or_else(|| "GLB buffer is missing its binary chunk".to_string())?,
+                Source::Uri(uri) => read_buffer_uri(&root, asset_dir, uri)?,
+            };
+            if data.len() < buffer.length() {
+                return Err(format!(
+                    "glTF buffer {} is shorter than declared",
+                    buffer.index()
+                ));
+            }
+            Ok(data)
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+
+    Ok((gltf, buffers))
 }
 
 fn add_triangle(mesh: &mut EvaluatedMesh, points: [[f32; 3]; 3]) -> Result<(), String> {

@@ -138,7 +138,7 @@ names and field types for an entity's `components` object.
 | `brush` | `operation` is `add` or `subtract`, `size` is XYZ. A subtract brush cuts every additive brush it overlaps unless `targets` lists the additive brush IDs to cut. The origin is the box center. Additive boxes can rotate. Legacy cuts work on axis-aligned brushes. |
 | `mesh_patch` | Local XYZ `vertices`, triangle `indices`, optional per-vertex `uvs`, and optional `material`. Optional `detail`: `all` (the usual), `near` or `far`, the level of detail it is exported at (see [Levels of detail](#levels-of-detail-collision-and-heights-in-a-game)); `far` patches are only drawn by export. |
 | `terrain` | `width`, `depth`, positive `spacing`, and `width × depth` row-major `heights`. X varies fastest. Samples start at local X = Z = 0. Terrain edits add finer `tiles` where they need detail (`level:x:z` to compressed samples, 32 cells a side at half, a quarter... of `spacing`, down to 0.25 m); copy them unchanged and edit heights with the terrain ops. A brush refines to an eighth of its radius (new samples follow a bicubic surface through the old ones, so the ground stays smooth), levelling under a road to 0.5 m, a carved channel to an eighth of its width; untouched ground stays at `spacing`. The base `heights` follow every edit at their own spacing. |
-| `linked_prop` | Project-relative `asset` for glTF or GLB, and optional project-relative Modeler `source`. Textures may be PNG, JPEG or KTX2 (BC1, BC3, BC4, BC5 or BC7, or RGBA8; zstd or no supercompression; Basis Universal is not read). Linked models contribute visual geometry. Author a collider separately when movement should be blocked. |
+| `linked_prop` | Project-relative `asset` for glTF or GLB, and optional project-relative Modeler `source`. Textures may be PNG, JPEG or KTX2 (BC1, BC3, BC4, BC5 or BC7, or RGBA8; zstd or no supercompression; Basis Universal is not read). An export's collision takes the model's own colliders, or derives them (see [Levels of detail](#levels-of-detail-collision-and-heights-in-a-game)); Mapper's diagnostics see its visual geometry. |
 | `light` | `light_type` (`point` by default, `spot`, `directional`, or `rect`), RGB `color`, `intensity`, and `range`. All but point shine along local -Z. Intensity is lumens, or lux for directional, which ignores range. Lit viewport mode previews authored lights. |
 | `collider` | `shape` is a tagged `box` with XYZ `size`, `sphere` with `radius`, or `capsule` with `radius` and total Y-axis `height`. Legacy ownerless `mesh` colliders lack geometry for diagnostics or export. |
 | `marker` | `category` is a project-defined string. Visible `spawn` markers are checked by `check_spawns`. Visible markers can be used as route waypoints. |
@@ -390,11 +390,14 @@ Export writes `NAME.mapper.glb` (what is drawn), `NAME.collision`, and a
   `mapper_terrain::compact::collision` reads either. Brushes, mesh patches and
   what solid kinds build are welded and simplified per entity until the surface
   moves at most 3 cm, so the bevels and joints of stones and trims go and kerbs
-  and steps stay. `far` patches never collide. Linked models that are authored
-  or placed by a solid kind follow, as their nearest level of detail without
-  parts under 25 cm, simplified harder (a car becomes its convex hull); a plant (most of its surface alpha-masked) collides only as
-  the root bone of its `sway` skeleton, its trunk, whoever placed it. Terrains
-  are left to their heights. Authored colliders come last, as they are.
+  and steps stay. `far` patches never collide. Linked models follow.
+  One that declares colliders (`KHR_physics_rigid_bodies`, as Modeler exports
+  them) collides as those, triggers left out, whoever placed it. One without
+  collides if it is authored or placed by a solid kind, as its nearest level
+  of detail without parts under 25 cm, simplified harder (a car becomes its
+  convex hull); a plant without (most of its surface alpha-masked) collides
+  only as the root bone of its `sway` skeleton, its trunk. Terrains are left
+  to their heights. Authored `collider` entities come last, as they are.
 - **Heights** (`MHT2`, little-endian):
 
   | Bytes | What |

@@ -475,3 +475,41 @@ fn a_linked_model_collides_where_it_stands() {
     assert!(mesh.positions.iter().all(|v| v[1] >= 2.));
     std::fs::remove_dir_all(tmp).unwrap();
 }
+
+#[test]
+fn a_linked_model_with_its_own_colliders_collides_as_those() {
+    let tmp = std::env::temp_dir().join(format!("mapper-linked-khr-{}", std::process::id()));
+    std::fs::create_dir_all(&tmp).unwrap();
+    let body = |geometry: serde_json::Value, at: f32| {
+        serde_json::json!({"translation": [at, 1, 0],
+            "extensions": {"KHR_physics_rigid_bodies": {"collider": {"geometry": geometry}}}})
+    };
+    let gltf = serde_json::json!({
+        "asset": {"version": "2.0"},
+        "extensionsUsed": ["KHR_implicit_shapes", "KHR_physics_rigid_bodies"],
+        "extensions": {"KHR_implicit_shapes": {"shapes": [
+            {"type": "box", "box": {"size": [2, 2, 2]}},
+            {"type": "cylinder", "cylinder": {"height": 2, "radiusTop": 0.5, "radiusBottom": 0.5}},
+        ]}},
+        "scene": 0,
+        "scenes": [{"nodes": [0, 1, 2]}],
+        "nodes": [
+            body(serde_json::json!({"shape": 0}), 0.),
+            body(serde_json::json!({"shape": 1}), 5.),
+            {"extensions": {"KHR_physics_rigid_bodies": {"trigger": {"geometry": {"shape": 0}}}}},
+        ],
+    });
+    std::fs::write(tmp.join("post.gltf"), gltf.to_string()).unwrap();
+    let model = crate::diagnostics::collision_model(&tmp, Path::new("post.gltf")).unwrap();
+    assert!(model.from == crate::diagnostics::CollisionFrom::Authored);
+    let span = |axis: usize| {
+        let values = model.soup.positions.iter().map(|p| p[axis]);
+        (
+            values.clone().fold(f32::MAX, f32::min),
+            values.fold(f32::MIN, f32::max),
+        )
+    };
+    assert_eq!(span(0), (-1., 5.5));
+    assert_eq!(span(1), (0., 2.));
+    std::fs::remove_dir_all(tmp).unwrap();
+}

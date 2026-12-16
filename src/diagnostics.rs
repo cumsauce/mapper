@@ -2,7 +2,7 @@
 pub mod audit;
 pub mod coincident;
 mod linked;
-pub(crate) use linked::collision_model;
+pub(crate) use linked::{CollisionFrom, collision_model};
 pub mod pairs;
 pub mod routes;
 pub mod sections;
