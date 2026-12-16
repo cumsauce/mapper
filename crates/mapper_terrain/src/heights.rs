@@ -1,5 +1,5 @@
 //! A terrain's heights as Mapper exports them (`NAME.terrain-N.heights`,
-//! `MHT1`), and the quadtree of grid patches that draws them with
+//! `MHT2`, or `MHT1` from older exports), and the quadtree of grid patches that draws them with
 //! continuous levels of detail (CDLOD, Strugar 2010): patches near the
 //! camera are small and dense, far ones large and coarse, and each vertex
 //! morphs to the next coarser grid before its patch gives way to a larger one,
@@ -7,6 +7,64 @@
 //!
 //! [`Heights::read`] parses the file, [`Pyramid`] keeps the lowest and highest
 //! ground under every patch, and [`select`] picks the patches for a camera.
+
+/// The samples of an `MHT2` file, after its 32-byte header: each height as
+/// its zigzagged difference from the one before it in its row, all the low
+/// bytes, then all the high bytes, then the flags, deflated together. Ground
+/// changes little from sample to sample, so this is around a tenth of the
+/// plain size.
+pub fn pack(width: usize, samples: &[u16], flags: &[u8]) -> Vec<u8> {
+    let n = samples.len();
+    let mut planes = vec![0u8; n * 3];
+    for (row, values) in samples.chunks(width.max(1)).enumerate() {
+        let mut before = 0u16;
+        for (x, &v) in values.iter().enumerate() {
+            let step = v.wrapping_sub(before) as i16;
+            let [low, high] = (((step << 1) ^ (step >> 15)) as u16).to_le_bytes();
+            planes[row * width + x] = low;
+            planes[n + row * width + x] = high;
+            before = v;
+        }
+    }
+    planes[2 * n..].copy_from_slice(flags);
+    miniz_oxide::deflate::compress_to_vec(&planes, 6)
+}
+
+/// A heights file in the plain `MHT1` layout (header, `u16` heights, a flag
+/// byte a sample), whichever of the two it is.
+pub fn unpack(bytes: &[u8]) -> Result<std::borrow::Cow<'_, [u8]>, String> {
+    if bytes.get(..4) != Some(b"MHT2") {
+        return Ok(bytes.into());
+    }
+    let header = bytes.get(..32).ok_or("heights file is cut short")?;
+    let side = |at: usize| u32::from_le_bytes(std::array::from_fn(|k| header[at + k])) as usize;
+    let width = side(4);
+    let n = width
+        .checked_mul(side(8))
+        .ok_or("heights file has no grid")?;
+    let size = n.checked_mul(3).ok_or("heights file has no grid")?;
+    let planes = miniz_oxide::inflate::decompress_to_vec_with_limit(&bytes[32..], size)
+        .map_err(|e| format!("heights file does not decode: {e}"))?;
+    if planes.len() != size {
+        return Err("heights file is cut short".into());
+    }
+    let mut out = Vec::with_capacity(32 + size);
+    out.extend_from_slice(b"MHT1");
+    out.extend_from_slice(&header[4..]);
+    let (low, rest) = planes.split_at(n);
+    let (high, flags) = rest.split_at(n);
+    let mut before = 0u16;
+    for i in 0..n {
+        if i % width == 0 {
+            before = 0;
+        }
+        let z = u16::from_le_bytes([low[i], high[i]]);
+        before = before.wrapping_add((z >> 1) ^ (z & 1).wrapping_neg());
+        out.extend_from_slice(&before.to_le_bytes());
+    }
+    out.extend_from_slice(flags);
+    Ok(out.into())
+}
 
 /// Cells along a patch's side. Every patch, whatever its size, is one grid of
 /// this many cells, so a patch twice as large is half as dense.
@@ -27,9 +85,11 @@ pub struct Heights {
 }
 
 impl Heights {
-    /// Parses an `MHT1` file (see Mapper's MCP reference). Files written
+    /// Parses an `MHT2` or `MHT1` file (see Mapper's MCP reference). Files written
     /// before holes were marked read as having none.
     pub fn read(bytes: &[u8]) -> Result<Self, String> {
+        let bytes = unpack(bytes)?;
+        let bytes = &*bytes;
         let u32_at = |at: usize| {
             bytes
                 .get(at..at + 4)
@@ -335,6 +395,23 @@ mod tests {
         assert!(h.open[4 * 64 + 3] && !h.open[0]);
         assert!(Heights::read(b"nope").is_err());
         assert!(Heights::read(&bytes[..40]).is_err());
+    }
+
+    #[test]
+    fn packed_heights_read_as_the_plain_ones() {
+        let plain = file(65, 33, 2., |i, k| (i as f32 * 0.7).sin() * 40. - k as f32);
+        let n = 65 * 33;
+        let samples: Vec<u16> = plain[32..32 + n * 2]
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|b| u16::from_le_bytes(*b))
+            .collect();
+        let mut packed = plain[..32].to_vec();
+        packed[..4].copy_from_slice(b"MHT2");
+        packed.extend(pack(65, &samples, &plain[32 + n * 2..]));
+        assert_eq!(&*unpack(&packed).unwrap(), &plain[..]);
+        assert!(Heights::read(&packed[..40]).is_err());
     }
 
     #[test]

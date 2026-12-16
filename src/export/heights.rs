@@ -1,15 +1,11 @@
-//! Terrains as `.heights` grids (`MHT1`), little-endian:
+//! Terrains as `.heights` grids (`MHT2`), little-endian:
 //!
 //! | Bytes | What |
 //! | --- | --- |
-//! | 4 | `MHT1` |
+//! | 4 | `MHT2` |
 //! | 4 + 4 | `width`, `depth`: samples along X and Z (u32) |
 //! | 5 × 4 | origin X, origin Z, spacing, lowest and highest height (f32, world meters) |
-//! | 2 a sample | heights, row by row with X fastest, from lowest (0) to highest (65535) |
-//! | 1 a sample | flags; bit 0 set: the cell whose lowest corner is this sample is open (a tunnel mouth); the last row and column are 0 |
-//!
-//! Files written before holes were marked have all flags 0, so they read the
-//! same.
+//! | the rest | the samples, packed by [`mapper_terrain::heights::pack`] |
 
 pub(super) fn encode_heights(
     width: u32,
@@ -39,7 +35,7 @@ pub(super) fn encode_heights(
         .fold(f32::NEG_INFINITY, f32::max)
         .max(lo + 1e-3);
     let mut bytes = Vec::new();
-    bytes.extend_from_slice(b"MHT1");
+    bytes.extend_from_slice(b"MHT2");
     bytes.extend_from_slice(&width.to_le_bytes());
     bytes.extend_from_slice(&depth.to_le_bytes());
     for f in [
@@ -51,21 +47,24 @@ pub(super) fn encode_heights(
     ] {
         bytes.extend_from_slice(&f.to_le_bytes());
     }
-    for h in world {
-        bytes.extend_from_slice(
-            &(((h - lo) / (hi - lo) * 65535.).round().clamp(0., 65535.) as u16).to_le_bytes(),
-        );
-    }
-    let flags = bytes.len();
-    bytes.resize(bytes.len() + heights.len(), 0);
+    let samples: Vec<u16> = world
+        .iter()
+        .map(|h| ((h - lo) / (hi - lo) * 65535.).round().clamp(0., 65535.) as u16)
+        .collect();
+    let mut flags = vec![0u8; heights.len()];
     // Holes count cells row by row; flags count samples.
     let cells = width.saturating_sub(1);
     for &hole in holes {
         let (x, z) = (hole % cells.max(1), hole / cells.max(1));
         if cells > 0 && z + 1 < depth {
-            bytes[flags + (z * width + x) as usize] |= 1;
+            flags[(z * width + x) as usize] |= 1;
         }
     }
+    bytes.extend(mapper_terrain::heights::pack(
+        width as usize,
+        &samples,
+        &flags,
+    ));
     Ok(bytes)
 }
 
@@ -76,11 +75,12 @@ mod tests {
         // Three by three samples, two by two cells; open the cell at x 1, z 0.
         let bytes =
             super::encode_heights(3, 3, 1., &[0.; 9], &[1], &crate::Transform::default()).unwrap();
-        let flags = &bytes[32 + 9 * 2..];
+        let plain = mapper_terrain::heights::unpack(&bytes).unwrap();
+        let flags = &plain[32 + 9 * 2..];
         assert_eq!(flags, &[0, 1, 0, 0, 0, 0, 0, 0, 0]);
         let whole =
             super::encode_heights(3, 3, 1., &[0.; 9], &[], &crate::Transform::default()).unwrap();
-        assert_eq!(whole.len(), bytes.len());
+        let whole = mapper_terrain::heights::unpack(&whole).unwrap();
         assert!(whole[32 + 9 * 2..].iter().all(|&f| f == 0));
     }
 }

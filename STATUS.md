@@ -6,6 +6,16 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
 
 ## Current checkpoint
 
+- Export size and load time (Dec 16, 2026): a painted terrain's glb mesh is
+  simplified to 3 cm (games draw it from its heights), its fallback material
+  is a 512-texel color picture with no normal map (so no tangents are made
+  for it at load), one-color baked maps are 4 texels, and `.heights` files
+  are deflated (`MHT2`; `mapper_terrain::heights::unpack` reads both). On
+  Steep Grade: the export folder 235 to 91 MB (glb 95 to 57, heights 123 to
+  11), the glb's `Gltf` load 3.7 to 0.45 s, heights read 0.03 to 0.14 s,
+  decoded heights bit-identical. A game must be rebuilt against this
+  `mapper_terrain` before it opens an `MHT2` file. Open: rampup-bevy's copy
+  of the map has not been re-exported; the installed app is unchanged.
 - Large maps (Dec 12, 2026): the viewport and `view_map` draw what
   `export::draws` lists (`src/export/draws.rs`): generated meshes cleaned,
   near and far levels by distance (Bevy `VisibilityRange` in the editor; by

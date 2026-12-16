@@ -32,6 +32,89 @@ fn baked_uvs(
     }
 }
 
+/// How far, in meters, a painted terrain's exported mesh may sit from the
+/// terrain. Games draw it from its heights; the mesh is for ray casts, things
+/// scattered over it and viewers without Mapper's plugin.
+const TERRAIN_ERROR_M: f32 = 0.03;
+/// Texels a side of a painted terrain's baked picture, which Mapper's plugin
+/// replaces with the splat map.
+const FALLBACK_SIZE: u32 = 512;
+
+fn painted(project: &crate::Project, mesh: &crate::geometry::EvaluatedMesh) -> bool {
+    matches!(
+        project.entities.get(&mesh.entity_id).map(|e| &e.kind),
+        Some(crate::EntityKind::Terrain { layers, .. }) if !layers.is_empty()
+    )
+}
+
+/// The fewest triangles within [`TERRAIN_ERROR_M`] of `welded`'s, its edges
+/// kept, and the vertices they no longer use dropped:
+/// [`super::compact::reorder`] needs every vertex used (meshopt's Rust
+/// `optimize_vertex_fetch_remap` cuts its table short otherwise).
+fn simplify_terrain(welded: &mut Welded) {
+    use meshopt::{SimplifyOptions, VertexDataAdapter};
+    let bytes: Vec<u8> = welded
+        .positions
+        .iter()
+        .flatten()
+        .flat_map(|v| v.to_le_bytes())
+        .collect();
+    let Ok(vertices) = VertexDataAdapter::new(&bytes, 12, 0) else {
+        return;
+    };
+    welded.indices = meshopt::simplify(
+        &welded.indices,
+        &vertices,
+        0,
+        TERRAIN_ERROR_M,
+        SimplifyOptions::LockBorder | SimplifyOptions::ErrorAbsolute,
+        None,
+    );
+    let mut to = vec![u32::MAX; welded.positions.len()];
+    let mut kept = Welded {
+        positions: Vec::new(),
+        normals: Vec::new(),
+        uvs: Vec::new(),
+        indices: std::mem::take(&mut welded.indices),
+    };
+    for index in &mut kept.indices {
+        let from = *index as usize;
+        if to[from] == u32::MAX {
+            to[from] = kept.positions.len() as u32;
+            kept.positions.push(welded.positions[from]);
+            kept.normals.push(welded.normals[from]);
+            kept.uvs.push(welded.uvs[from]);
+        }
+        *index = to[from];
+    }
+    *welded = kept;
+}
+
+/// `size` by `size` RGBA pixels as a PNG no larger than it needs to be: halved
+/// to `most` texels a side, and a few texels when they are all one color.
+fn png(size: u32, pixels: &[u8], most: u32) -> Result<Vec<u8>, String> {
+    let first = &pixels[..4.min(pixels.len())];
+    if size > 4 && pixels.as_chunks::<4>().0.iter().all(|p| p == first) {
+        return scene_raster::encode_png(4, 4, &first.repeat(16));
+    }
+    let (mut size, mut pixels) = (size, std::borrow::Cow::Borrowed(pixels));
+    while size > most && size % 2 == 0 {
+        let (from, to) = (size as usize, size as usize / 2);
+        let mut half = vec![0u8; to * to * 4];
+        for (i, out) in half.iter_mut().enumerate() {
+            let (texel, c) = (i / 4, i % 4);
+            let at = (texel / to * 2 * from + texel % to * 2) * 4 + c;
+            let sum: u16 = [at, at + 4, at + from * 4, at + from * 4 + 4]
+                .iter()
+                .map(|&k| u16::from(pixels[k]))
+                .sum();
+            *out = ((sum + 2) / 4) as u8;
+        }
+        (size, pixels) = (to as u32, half.into());
+    }
+    scene_raster::encode_png(size, size, &pixels)
+}
+
 /// A procedural surface's identity is its whole recipe, too long to name it by.
 fn material_name(identity: &str) -> &str {
     if crate::procedural::strip(identity).is_some() {
@@ -160,6 +243,9 @@ impl Writer {
                 return Err("evaluated geometry has non-finite values".into());
             }
             let mut welded = weld(mesh, &baked_uvs(project, mesh, project_root));
+            if self.compact && painted(project, mesh) {
+                simplify_terrain(&mut welded);
+            }
             // Two bytes an index where they fit.
             let short = welded.positions.len() <= 1 << 16;
             if self.compact {
@@ -297,6 +383,7 @@ impl Writer {
             }
             None => (None, None),
         };
+        let painted = splat.is_some();
         if let Some(splat) = splat {
             let samples = (splat.grid[0] * splat.grid[1]) as usize * 4;
             let weights = splat
@@ -331,13 +418,17 @@ impl Writer {
         }
         if let Some(baked) = baked {
             let name = identity.as_deref().map(material_name).unwrap_or("material");
-            let png = |pixels: &[u8]| scene_raster::encode_png(baked.size, baked.size, pixels);
-            pbr["metallicFactor"] = json!(1.0);
-            pbr["roughnessFactor"] = json!(1.0);
+            let most = if painted { FALLBACK_SIZE } else { u32::MAX };
+            let png = |pixels: &[u8]| png(baked.size, pixels, most);
             pbr["baseColorTexture"] = self.image(name, &png(&baked.base)?, "image/png");
-            pbr["metallicRoughnessTexture"] =
-                self.image(name, &png(&baked.metal_rough)?, "image/png");
-            entry["normalTexture"] = self.image(name, &png(&baked.normal)?, "image/png");
+            // A painted terrain's fallback is its color alone.
+            if !painted {
+                pbr["metallicFactor"] = json!(1.0);
+                pbr["roughnessFactor"] = json!(1.0);
+                pbr["metallicRoughnessTexture"] =
+                    self.image(name, &png(&baked.metal_rough)?, "image/png");
+                entry["normalTexture"] = self.image(name, &png(&baked.normal)?, "image/png");
+            }
             if let Some(emissive) = &baked.emissive {
                 entry["emissiveTexture"] = self.image(name, &png(emissive)?, "image/png");
                 entry["emissiveFactor"] = json!([1., 1., 1.]);
@@ -702,4 +793,46 @@ fn parse_color(s: &str) -> Result<[f32; 4], String> {
         };
     }
     Ok(rgba)
+}
+
+#[cfg(test)]
+mod terrain_tests {
+    #[test]
+    fn a_simplified_terrain_uses_every_vertex_it_keeps() {
+        let n = 40u32;
+        let mut w = super::Welded {
+            positions: Vec::new(),
+            normals: Vec::new(),
+            uvs: Vec::new(),
+            indices: Vec::new(),
+        };
+        for z in 0..=n {
+            for x in 0..=n {
+                w.positions.push([x as f32, 0., z as f32]);
+                w.normals.push([0., 1., 0.]);
+                w.uvs.push([x as f32, z as f32]);
+            }
+        }
+        for z in 0..n {
+            for x in 0..n {
+                let v = z * (n + 1) + x;
+                w.indices
+                    .extend([v, v + n + 1, v + 1, v + 1, v + n + 1, v + n + 2]);
+            }
+        }
+        super::simplify_terrain(&mut w);
+        assert!(
+            w.indices.len() < (n * n) as usize,
+            "{}",
+            w.indices.len() / 3
+        );
+        let mut used = vec![false; w.positions.len()];
+        for &i in &w.indices {
+            used[i as usize] = true;
+        }
+        assert!(used.iter().all(|&u| u));
+        for (p, uv) in w.positions.iter().zip(&w.uvs) {
+            assert_eq!([p[0], p[2]], *uv);
+        }
+    }
 }

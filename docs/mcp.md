@@ -391,19 +391,30 @@ Export writes `NAME.mapper.glb` (what is drawn), `NAME.collision`, and a
   welded and simplified per entity until the surface moves at most 3 cm, so the
   bevels and joints of stones and trims go and kerbs and steps stay. `far`
   patches never collide. Authored colliders follow as they are.
-- **Heights** (`MHT1`, little-endian):
+- **Heights** (`MHT2`, little-endian):
 
   | Bytes | What |
   | --- | --- |
-  | 4 | `MHT1` |
+  | 4 | `MHT2` |
   | 4 + 4 | `width`, `depth`: samples along X and Z (`u32`); a terrain with finer tiles is resampled at its finest spacing over its whole extent |
   | 5 × 4 | origin X, origin Z, spacing, lowest and highest height (`f32`, world meters) |
-  | 2 a sample | heights row by row, X fastest, `u16` from lowest (0) to highest (65535) |
-  | 1 a sample | flags: bit 0 set means the cell whose lowest corner is this sample is open (a terrain `holes` cell, such as a tunnel mouth); the last row and column are 0 |
+  | the rest | a raw deflate stream of 3 bytes a sample, in three planes |
 
-  Files written before holes were marked carry all-zero flags, so a reader of
-  this layout reads them unchanged, and a reader that stops after the heights
-  reads new files as before.
+  Each height is a `u16` from lowest (0) to highest (65535), row by row with X
+  fastest, stored as its zigzagged difference from the sample before it in its
+  row (from 0 at a row's start). The planes are those differences' low bytes,
+  then their high bytes, then a flag byte a sample: bit 0 set means the cell
+  whose lowest corner is this sample is open (a terrain `holes` cell, such as a
+  tunnel mouth); the last row and column are 0.
+
+  `mapper_terrain::heights::Heights::read` reads it, and
+  `mapper_terrain::heights::unpack` gives the older plain `MHT1` layout (same
+  header, then the `u16` heights themselves and the flags). Both take `MHT1`
+  files too.
+- **Painted terrains.** The glb's mesh for one is simplified to within 3 cm
+  (games draw it from its heights), and its standard material is a 512-texel
+  color picture for viewers without `mapper_terrain`; the splat map is in the
+  material's extras.
 
 ## World settings
 

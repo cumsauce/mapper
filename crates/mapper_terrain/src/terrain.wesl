@@ -268,7 +268,7 @@ fn fragment(
             normal = mix(normal, tangent_normal(layer, uv, dx, dy), weight);
             rough = mix(rough, rough_layers_grad(uv, layer, dx, dy).gb, weight);
         }
-        let tbn = calculate_tbn_mikktspace(vertex_output.world_normal, vertex_output.world_tangent);
+        let tbn = calculate_tbn_mikktspace(vertex_output.world_normal, tangent(vertex_output));
         normal = tbn * normal;
     } else {
         for (var layer = 0u; layer < splat_count(); layer += 1u) {
@@ -308,6 +308,16 @@ fn fragment(
         out.color = main_pass_post_lighting_processing(pbr_input, out.color);
         return out;
     }
+}
+
+// An exported terrain's mesh carries no tangents: its UVs run along world X and Z.
+fn tangent(input: VertexOutput) -> vec4<f32> {
+@if(VERTEX_TANGENTS)
+    return input.world_tangent;
+@if(!VERTEX_TANGENTS) {
+    let n = normalize(input.world_normal);
+    return vec4(normalize(vec3(1.0, 0.0, 0.0) - n * n.x), 1.0);
+}
 }
 
 // The layer sampler repeats: hold weight reads half a texel inside the map so its edges do not

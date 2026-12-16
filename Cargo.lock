@@ -4615,6 +4615,7 @@ dependencies = [
  "bevy",
  "jackdaw_bsn",
  "meshopt",
+ "miniz_oxide 0.8.9",
  "serde",
  "serde_json",
 ]

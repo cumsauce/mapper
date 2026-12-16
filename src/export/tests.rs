@@ -253,7 +253,8 @@ fn geometry_heights_and_collision_are_packaged() {
     assert_eq!(map.collision.as_deref(), Some("maps/world.collision"));
     assert_eq!(map.terrains.len(), 1);
     let height = std::fs::read(tmp.join(&map.terrains[0].heights)).unwrap();
-    assert_eq!(&height[..4], b"MHT1");
+    assert_eq!(&height[..4], b"MHT2");
+    let height = mapper_terrain::heights::unpack(&height).unwrap();
     let readf = |offset| f32::from_le_bytes(height[offset..offset + 4].try_into().unwrap());
     assert_eq!(
         [readf(12), readf(16), readf(20), readf(24), readf(28)],
