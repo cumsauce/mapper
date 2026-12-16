@@ -56,6 +56,25 @@ return {
 		-- Too short a road has none.
 		assert(#bumps.places(road({ speed_bumps = 30 }, 25)) == 0)
 	end,
+	a_guardrail_model_tips_with_its_run = function()
+		local made = {}
+		local ctx = { out = { entity = function(e)
+			table.insert(made, e)
+		end } }
+		local placer = require("props").Placer.new(ctx, {})
+		local profile = { props = { barrier = { asset = "rail.gltf" } } }
+		for _, facing in { { 0, 1 }, { 0, -1 }, { 0.6, 0.8 }, { -1, 0 } } do
+			-- Its own +X, in plan, and a 4 m run along it climbing a meter.
+			local x = { facing[2], -facing[1] }
+			for _, way in { 1, -1 } do
+				local ends = { { 0, 10, 0 }, { 4 * way * x[1], 11, 4 * way * x[2] } }
+				placer:barrier({}, profile, "r", ends, facing)
+				local r = made[#made].kind and made[#made].transform.rotation
+				assert(r[1] == 0 and math.abs(r[2] - math.atan2(facing[1], facing[2])) < 1e-6)
+				assert(math.abs(r[3] - way * math.atan(0.25)) < 1e-6, `{facing[1]} {facing[2]} {way}: {r[3]}`)
+			end
+		end
+	end,
 	the_new_presets_exist = function()
 		assert(presets.preset("rail").rail == true)
 		assert(presets.preset("footpath").traffic == false)

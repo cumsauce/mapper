@@ -205,6 +205,10 @@ pub struct KindDoc {
     /// builds to the collision mesh.
     #[serde(default)]
     pub solid: bool,
+    /// Field values an entity of a solid kind is not solid with: each field
+    /// named, and the values of it that leave the entity out.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub solid_unless: BTreeMap<String, Vec<Value>>,
     /// A simpler level export draws from this far away (see [`Far`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub far: Option<Far>,

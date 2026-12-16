@@ -22,6 +22,24 @@ function M.block(d, color, base, facing, size)
 	d:floor(color, ring, base[2] + size[2])
 end
 
+-- A rail from plan point `a` to `b`, its underside running from height `ya`
+-- to `yb`, `high` tall and `thick` across. Its ends are open: posts close them.
+function M.bar(d, color, a, b, ya, yb, high, thick)
+	local out = vec.scale(vec.right(vec.unit(vec.sub(b, a))), thick / 2)
+	local function at(p, y, side)
+		return { p[1] + out[1] * side, y, p[2] + out[2] * side }
+	end
+	for _, side in { -1, 1 } do
+		d:quad(
+			color,
+			{ at(a, ya, side), at(b, yb, side), at(b, yb + high, side), at(a, ya + high, side) },
+			{ out[1] * side, 0, out[2] * side }
+		)
+	end
+	d:quad(color, { at(a, ya + high, -1), at(b, yb + high, -1), at(b, yb + high, 1), at(a, ya + high, 1) }, { 0, 1, 0 })
+	d:quad(color, { at(a, ya, -1), at(b, yb, -1), at(b, yb, 1), at(a, ya, 1) }, { 0, -1, 0 })
+end
+
 -- Stands the model for `kind` from `props`; false when there is none.
 -- `rise` (meters a meter along `facing`) pitches it along a slope.
 function M.model(ctx, owner, props, kind, id, base, facing, tall, rise)

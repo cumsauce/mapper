@@ -20,7 +20,8 @@ fn mcl1_curved_colliders_use_the_shared_world_geometry() -> Result<(), String> {
     entity.transform.scale = [1., 2., -1.];
     let geometry = collider_geometry(&entity, &capsule)?;
     project.entities.insert(entity.id.clone(), entity);
-    let data = encode_collision(&project, &[], false)?.ok_or("missing collision data")?;
+    let data = encode_collision(&project, &[], &Default::default(), false)?
+        .ok_or("missing collision data")?;
     let mut expected = Vec::new();
     expected.extend_from_slice(b"MCL1");
     expected.extend_from_slice(&(geometry.vertices.len() as u32).to_le_bytes());
@@ -263,9 +264,9 @@ fn geometry_heights_and_collision_are_packaged() {
     let collision = std::fs::read(tmp.join("maps/world.collision")).unwrap();
     assert_eq!(&collision[..4], b"MCL2");
     let (vertices, indices) = mapper_terrain::compact::collision(&collision).unwrap();
-    assert_eq!(vertices.len(), 8);
-    assert_eq!(indices.len(), 36);
-    assert!((vertices[0][0] - 8.).abs() < 5e-4);
+    // The brush's box, the patch's triangle and the authored collider.
+    assert_eq!(indices.len(), 36 + 3 + 36);
+    assert!(vertices.iter().any(|v| (v[0] - 8.).abs() < 5e-4));
     let glb = std::fs::read(tmp.join("maps/world.mapper.glb")).unwrap();
     assert_eq!(&glb[..4], b"glTF");
     let json_len = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
@@ -429,4 +430,48 @@ fn fails_for_missing_assets_and_unsupported_geometry() {
             .unwrap_err()
             .contains("missing asset")
     );
+}
+
+#[test]
+fn a_linked_model_collides_where_it_stands() {
+    let tmp = std::env::temp_dir().join(format!("mapper-linked-solid-{}", std::process::id()));
+    std::fs::create_dir_all(tmp.join("maps")).unwrap();
+    // One triangle a meter across, and a loose bolt far too small to collide.
+    let corners: [f32; 18] = [
+        0., 0., 0., 1., 0., 0., 0., 1., 0., //
+        3., 0., 0., 3.05, 0., 0., 3., 0.05, 0.,
+    ];
+    let bytes: Vec<u8> = corners.iter().flat_map(|v| v.to_le_bytes()).collect();
+    use base64::Engine;
+    let data = base64::engine::general_purpose::STANDARD.encode(bytes);
+    let gltf = serde_json::json!({
+        "asset": {"version": "2.0"},
+        "scene": 0,
+        "scenes": [{"nodes": [0]}],
+        "nodes": [{"mesh": 0}],
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}],
+        "buffers": [{"byteLength": 72, "uri": format!("data:application/octet-stream;base64,{data}")}],
+        "bufferViews": [{"buffer": 0, "byteLength": 72}],
+        "accessors": [{"bufferView": 0, "componentType": 5126, "count": 6, "type": "VEC3",
+            "min": [0, 0, 0], "max": [3.05, 1, 0]}],
+    });
+    std::fs::write(tmp.join("post.gltf"), gltf.to_string()).unwrap();
+    let mut p = crate::Project::new("world");
+    let mut prop = crate::Entity::new(
+        "post",
+        "post",
+        crate::EntityKind::LinkedProp {
+            asset: "post.gltf".into(),
+            source: None,
+        },
+    );
+    prop.transform.translation = [10., 2., 0.];
+    p.entities.insert(prop.id.clone(), prop);
+    let mesh = super::collision::linked_solids(&p, &p, &tmp);
+    assert_eq!(mesh.indices.len(), 3);
+    let mut xs: Vec<f32> = mesh.positions.iter().map(|v| v[0]).collect();
+    xs.sort_by(f32::total_cmp);
+    assert_eq!(xs, [10., 10., 11.]);
+    assert!(mesh.positions.iter().all(|v| v[1] >= 2.));
+    std::fs::remove_dir_all(tmp).unwrap();
 }

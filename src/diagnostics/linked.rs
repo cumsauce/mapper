@@ -52,6 +52,75 @@ impl Paint {
 /// Textures already decoded, by model and image number.
 pub(super) type Images = HashMap<(PathBuf, usize), Option<Arc<Canvas>>>;
 
+/// What a game collides with where a model stands, in the model's own space.
+pub(crate) struct CollisionModel {
+    pub soup: crate::geom::simplify::Mesh,
+    /// Mostly cutout leaves: `soup` is its trunk, or nothing.
+    pub foliage: bool,
+}
+
+/// The nearest level of detail of the model at `asset`. A plant (most of its
+/// surface alpha-masked) collides only as the root bone of its sway skeleton.
+pub(crate) fn collision_model(project_root: &Path, asset: &Path) -> Result<CollisionModel, String> {
+    let entity = Entity::new(
+        "collision",
+        "collision",
+        crate::EntityKind::Marker {
+            category: String::new(),
+        },
+    );
+    let mut parts = Parts::default();
+    let mesh = load_parts(&entity, project_root, asset, None, Some(&mut parts))?;
+    if parts.masked > 0.3 * parts.area {
+        return Ok(CollisionModel {
+            soup: parts.trunk.map(trunk).unwrap_or_default(),
+            foliage: true,
+        });
+    }
+    Ok(CollisionModel {
+        soup: crate::geom::simplify::Mesh {
+            positions: mesh.positions,
+            indices: mesh.indices,
+        },
+        foliage: false,
+    })
+}
+
+#[derive(Default)]
+struct Parts {
+    area: f32,
+    masked: f32,
+    /// Head, tail and radius of the sway skeleton's root bone.
+    trunk: Option<([f32; 3], [f32; 3], f32)>,
+}
+
+/// An eight-sided post round a bone, sunk a little into the ground.
+fn trunk((head, tail, radius): ([f32; 3], [f32; 3], f32)) -> crate::geom::simplify::Mesh {
+    let mut mesh = crate::geom::simplify::Mesh::default();
+    if radius < 0.05 {
+        return mesh;
+    }
+    for (center, sink) in [(head, 0.2), (tail, 0.)] {
+        for side in 0..8 {
+            let a = side as f32 * std::f32::consts::FRAC_PI_4;
+            mesh.positions.push([
+                center[0] + radius * a.cos(),
+                center[1] - sink,
+                center[2] + radius * a.sin(),
+            ]);
+        }
+    }
+    for side in 0..8u32 {
+        let next = (side + 1) % 8;
+        mesh.indices
+            .extend([side, side + 8, next, next, side + 8, next + 8]);
+    }
+    for side in 1..7u32 {
+        mesh.indices.extend([8, 8 + side + 1, 8 + side]);
+    }
+    mesh
+}
+
 /// [`load_linked_mesh`]'s colors, one per triangle in the same order. A
 /// texture that is not a PNG leaves its base color factor.
 pub(super) fn load_linked_paint(
@@ -69,7 +138,18 @@ fn load(
     entity: &Entity,
     project_root: &Path,
     asset: &Path,
+    paint: Option<(&mut Vec<Paint>, &mut Images)>,
+) -> Result<EvaluatedMesh, String> {
+    load_parts(entity, project_root, asset, paint, None)
+}
+
+/// With `parts`, only the nearest level of detail is read, and measured.
+fn load_parts(
+    entity: &Entity,
+    project_root: &Path,
+    asset: &Path,
     mut paint: Option<(&mut Vec<Paint>, &mut Images)>,
+    mut parts: Option<&mut Parts>,
 ) -> Result<EvaluatedMesh, String> {
     let root = project_root
         .canonicalize()
@@ -132,8 +212,27 @@ fn load(
             ));
         }
         nodes.extend(node.children().map(|child| (child, matrix)));
+        if let Some(parts) = &mut parts
+            && let Some(extras) = node.extras()
+            && let Ok(extras) = serde_json::from_str::<serde_json::Value>(extras.get())
+        {
+            if let Some(root) = extras["sway"]["bones"].get(0) {
+                let point = |key: &str| -> Option<[f32; 3]> {
+                    serde_json::from_value(root[key].clone()).ok()
+                };
+                if let (Some(head), Some(tail), Some(radius)) =
+                    (point("head"), point("tail"), root["radius"].as_f64())
+                {
+                    parts.trunk = Some((head, tail, radius as f32));
+                }
+            }
+            if extras["lod"]["level"].as_u64().is_some_and(|l| l > 0) {
+                continue;
+            }
+        }
         let Some(mesh) = node.mesh() else { continue };
-        if node.skin().is_some() {
+        // A swaying plant is skinned: its bind pose is what stands there.
+        if node.skin().is_some() && parts.is_none() {
             return Err(format!("glTF node {} uses a skinned mesh", node.index()));
         }
         for primitive in mesh.primitives() {
@@ -273,7 +372,23 @@ fn load(
                     ids.swap(1, 2);
                 }
                 let before = result.indices.len();
-                add_triangle(&mut result, ids.map(|id| transformed[id as usize]))?;
+                let points = ids.map(|id| transformed[id as usize]);
+                if let Some(parts) = &mut parts {
+                    let [a, b, c] = points;
+                    let u: [f32; 3] = std::array::from_fn(|i| b[i] - a[i]);
+                    let v: [f32; 3] = std::array::from_fn(|i| c[i] - a[i]);
+                    let n = [
+                        u[1] * v[2] - u[2] * v[1],
+                        u[2] * v[0] - u[0] * v[2],
+                        u[0] * v[1] - u[1] * v[0],
+                    ];
+                    let area = n.iter().map(|x| x * x).sum::<f32>().sqrt() / 2.;
+                    parts.area += area;
+                    if primitive.material().alpha_mode() == gltf::material::AlphaMode::Mask {
+                        parts.masked += area;
+                    }
+                }
+                add_triangle(&mut result, points)?;
                 if let Some((paint, _)) = &mut paint
                     && result.indices.len() > before
                 {

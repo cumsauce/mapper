@@ -176,14 +176,16 @@ function Placer.dry(ctx, stops)
 	})
 end
 
-function Placer:model(owner, profile, kind, id, base, facing, tall, rise)
+-- `roll`, if given, tips its +X side up that many radians: a piece that runs
+-- across its facing, like a guardrail, following a slope.
+function Placer:model(owner, profile, kind, id, base, facing, tall, rise, roll)
 	local prop = profile.props and profile.props[kind]
 	if not prop then
 		return false
 	end
 	local transform = {
 		translation = { base[1], base[2], base[3] },
-		rotation = M.rotation(facing, rise),
+		rotation = if roll then { 0, math.atan2(facing[1], facing[2]), roll } else M.rotation(facing, rise),
 		scale = { 1, tall, 1 },
 	}
 	if prop.prefab then
@@ -514,7 +516,11 @@ local CONCRETE = "#a9a69d"
 function Placer:barrier(owner, profile, id, ends, facing)
 	local a, b = ends[1], ends[2]
 	local middle = { (a[1] + b[1]) / 2, (a[2] + b[2]) / 2, (a[3] + b[3]) / 2 }
-	if self:model(owner, profile, "barrier", id, middle, facing, 1) then
+	-- A model runs along its own X: tipped so its ends meet the run's.
+	local f = unit(facing)
+	local run = (b[1] - a[1]) * f[2] - (b[3] - a[3]) * f[1]
+	local roll = if math.abs(run) > 1e-4 then math.atan((b[2] - a[2]) / run) else 0
+	if self:model(owner, profile, "barrier", id, middle, facing, 1, nil, roll) then
 		return
 	end
 	local side = scale(unit(facing), 0.12)

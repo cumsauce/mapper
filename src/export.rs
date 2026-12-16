@@ -22,7 +22,7 @@ mod uv_map;
 pub(crate) use bsn::value;
 pub use bsn::{export_scene, render};
 use bsn::{render_with_generated, valid_path};
-use collision::{built_solids, encode_collision};
+use collision::{built_solids, encode_collision, linked_solids};
 pub use draws::{Draw, Draws, Range, draws};
 use files::{absolute_clean, check_asset, reject_symlinks, validate_self_contained_glb};
 #[cfg(test)]
@@ -424,6 +424,7 @@ fn prepare_project(
     let collision = encode_collision(
         project,
         &built_solids(authored, &evaluated.all),
+        &linked_solids(authored, project, &project_root),
         options.compact,
     )?;
     let has_collision = collision.is_some();

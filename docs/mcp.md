@@ -387,10 +387,14 @@ Export writes `NAME.mapper.glb` (what is drawn), `NAME.collision`, and a
   meshopt index buffer to the end (it may rotate a triangle's corners, never
   its winding). With `compact: false`, `MCL1`: `u32` vertex count, `u32`
   index count, `f32` XYZ vertices, `u32` triangle indices.
-  `mapper_terrain::compact::collision` reads either. What solid kinds build is
-  welded and simplified per entity until the surface moves at most 3 cm, so the
-  bevels and joints of stones and trims go and kerbs and steps stay. `far`
-  patches never collide. Authored colliders follow as they are.
+  `mapper_terrain::compact::collision` reads either. Brushes, mesh patches and
+  what solid kinds build are welded and simplified per entity until the surface
+  moves at most 3 cm, so the bevels and joints of stones and trims go and kerbs
+  and steps stay. `far` patches never collide. Linked models that are authored
+  or placed by a solid kind follow, as their nearest level of detail without
+  parts under 25 cm, simplified harder (a car becomes its convex hull); a plant (most of its surface alpha-masked) collides only as
+  the root bone of its `sway` skeleton, its trunk, whoever placed it. Terrains
+  are left to their heights. Authored colliders come last, as they are.
 - **Heights** (`MHT2`, little-endian):
 
   | Bytes | What |

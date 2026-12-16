@@ -234,10 +234,9 @@ local function build(ctx, e)
 			local posts = math.max(1, math.ceil(geo.length(a, b) / 2))
 			for m = 0, posts - 1 do
 				post(vec.add(a, vec.scale(ab, m / posts)), facing)
-				local mid = vec.add(a, vec.scale(ab, (m + 0.5) / posts))
+				local p, q = vec.add(a, vec.scale(ab, m / posts)), vec.add(a, vec.scale(ab, (m + 1) / posts))
 				for _, up in { fence * 0.45, fence * 0.85 } do
-					local base = vec.at(mid, height(mid) + up)
-					place.block(d, "#7d6950", base, facing, { side / posts, 0.08, 0.04 })
+					place.bar(d, "#7d6950", p, q, height(p) + up, height(q) + up, 0.08, 0.04)
 				end
 			end
 		end

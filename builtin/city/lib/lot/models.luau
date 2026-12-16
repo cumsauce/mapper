@@ -145,9 +145,9 @@ local function railing(d, a, b, height)
 		place.block(d, METAL, vec.at(p, height(p)), out, { 0.06, 1.05, 0.06 })
 	end
 	for m = 0, posts - 1 do
-		local mid = vec.add(a, vec.scale(ab, (m + 0.5) / posts))
+		local p, q = vec.add(a, vec.scale(ab, m / posts)), vec.add(a, vec.scale(ab, (m + 1) / posts))
 		for _, up in { 0.5, 1.0 } do
-			place.block(d, METAL, vec.at(mid, height(mid) + up), out, { side / posts, 0.05, 0.05 })
+			place.bar(d, METAL, p, q, height(p) + up, height(q) + up, 0.05, 0.05)
 		end
 	end
 end

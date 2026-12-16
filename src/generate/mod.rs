@@ -127,8 +127,14 @@ pub fn kind_doc(kind: &str) -> Option<KindDoc> {
 
 /// Whether entities of `kind` are solid in a game without colliders of their
 /// own (`solid` in the kind's declaration).
-pub fn solid(kind: &str) -> bool {
-    kind_doc(kind).is_some_and(|doc| doc.solid)
+pub fn solid(kind: &str, data: &serde_json::Map<String, serde_json::Value>) -> bool {
+    kind_doc(kind).is_some_and(|doc| {
+        doc.solid
+            && !doc
+                .solid_unless
+                .iter()
+                .any(|(field, values)| data.get(field).is_some_and(|value| values.contains(value)))
+    })
 }
 
 /// The distant level of detail `kind` declares (`far`), if any.
