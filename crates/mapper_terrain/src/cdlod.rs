@@ -62,6 +62,11 @@ impl TerrainLod {
     }
 }
 
+/// The camera terrains pick their patches for, when several are active (offscreen captures, say).
+/// With none marked, the first active 3D camera.
+#[derive(Component, Default)]
+pub struct TerrainLodCamera;
+
 /// Marks the patch entities a [`TerrainLod`] draws with: their grid mesh is
 /// flat until the shader lifts it, so ray casts should skip them.
 #[derive(Component)]
@@ -71,28 +76,45 @@ pub type TerrainLodMaterial = ExtendedMaterial<StandardMaterial, LodHeights>;
 
 /// The height texture, where the camera is, and an optional splat map, read
 /// by `cdlod.wesl`.
+// Bindless, so the material's textures and samplers sit in binding arrays: as plain bindings,
+// with the standard material's own, they pass Metal's 16 samplers per shader stage. The index
+// table's order is the shader's `*Indices` struct.
 #[derive(Asset, AsBindGroup, Reflect, Debug, Clone)]
+#[data(50, LodData, binding_array(101))]
+#[bindless(index_table(range(50..57), binding(100)))]
 pub struct LodHeights {
-    #[uniform(100)]
     params: LodParams,
-    /// Height in red; green is 1 where the cell from this sample is open.
-    #[texture(101, sample_type = "float", filterable = false)]
+    /// Height in red; green is 1 where the cell from this sample is open. Only loaded, never
+    /// filtered (bindless puts it with the filterable textures, which needs float32 filtering).
+    #[texture(51, sample_type = "float", filterable = false)]
     heights: Handle<Image>,
-    #[uniform(102)]
     pub(crate) splat: SplatParams,
-    #[texture(103, dimension = "2d_array")]
-    #[sampler(104)]
+    #[texture(52, dimension = "2d_array")]
+    #[sampler(53)]
     base: Handle<Image>,
-    #[texture(105, dimension = "2d_array")]
+    #[texture(54, dimension = "2d_array")]
     normal: Handle<Image>,
-    #[texture(106, dimension = "2d_array")]
+    #[texture(55, dimension = "2d_array")]
     metal_rough: Handle<Image>,
-    #[texture(107, dimension = "2d_array")]
-    #[sampler(108)]
+    /// Read with `base`'s sampler.
+    #[texture(56, dimension = "2d_array")]
     weights: Handle<Image>,
 }
 
-#[derive(ShaderType, Reflect, Debug, Clone)]
+/// `cdlod.wesl`'s `LodData`: the frame and the splat together, the material's one data block.
+#[derive(ShaderType, Clone, Default)]
+struct LodData {
+    lod: LodParams,
+    splat: SplatParams,
+}
+
+impl From<&LodHeights> for LodData {
+    fn from(heights: &LodHeights) -> Self {
+        LodData { lod: heights.params.clone(), splat: heights.splat.clone() }
+    }
+}
+
+#[derive(ShaderType, Reflect, Debug, Clone, Default)]
 struct LodParams {
     /// The terrain's frame and its inverse.
     world_from_terrain: Mat4,
@@ -120,6 +142,9 @@ impl MaterialExtension for LodHeights {
     }
     fn deferred_vertex_shader() -> ShaderRef {
         shader("cdlod_prepass.wesl")
+    }
+    fn deferred_fragment_shader() -> ShaderRef {
+        shader("cdlod.wesl")
     }
 }
 
@@ -262,23 +287,23 @@ pub(crate) fn start(
 pub(crate) fn update(
     mut commands: Commands,
     mut terrains: Query<(Entity, &TerrainLod, &mut Drawn, &GlobalTransform)>,
-    cameras: Query<(&Camera, &GlobalTransform), With<Camera3d>>,
+    cameras: Query<(&Camera, &GlobalTransform, Has<TerrainLodCamera>), With<Camera3d>>,
     mut materials: ResMut<Assets<TerrainLodMaterial>>,
 ) {
-    let Some(camera) = cameras
-        .iter()
-        .find(|(camera, _)| camera.is_active)
-        .map(|(_, at)| at.translation())
+    let active = || cameras.iter().filter(|(camera, ..)| camera.is_active);
+    let Some(camera) = active()
+        .find(|(.., marked)| *marked)
+        .or_else(|| active().next())
+        .map(|(_, at, _)| at.translation())
     else {
         return;
     };
     for (entity, lod, mut drawn, at) in &mut terrains {
         let frame = at.to_matrix();
         let eye = frame.inverse().transform_point3(camera);
-        let moved = drawn
-            .eye
-            .is_none_or(|last| last.distance(eye) >= lod.heights.spacing * 0.25);
-        if !moved && drawn.frame == Some(frame) {
+        // Any move picks again, so a frame's patches depend on its camera alone, not on the
+        // frames drawn before it.
+        if drawn.eye == Some(eye) && drawn.frame == Some(frame) {
             continue;
         }
         drawn.eye = Some(eye);
@@ -312,10 +337,13 @@ pub(crate) fn update(
             };
             let half = cells as f32 / 2.;
             let (low, high) = p.bounds;
+            let place = Transform::from_xyz(corner[0], 0., corner[1]).with_scale(Vec3::new(cell, 1., cell));
             commands.entity(child).insert((
                 Mesh3d(drawn.grids[usize::from(p.quarter.is_some())].clone()),
                 MeshMaterial3d(drawn.material.clone()),
-                Transform::from_xyz(corner[0], 0., corner[1]).with_scale(Vec3::new(cell, 1., cell)),
+                place,
+                // Transforms have propagated this frame already.
+                *at * place,
                 Aabb {
                     center: Vec3::new(half, (low + high) / 2., half).into(),
                     half_extents: Vec3::new(half, (high - low) / 2. + 0.05, half).into(),

@@ -42,6 +42,37 @@ fn baked_key(project: &mapper::Project, mesh: &EvaluatedMesh) -> u64 {
     h.finish()
 }
 
+/// One material, made once and shared by every draw of it, so the copies of
+/// a mesh draw in one batch.
+#[derive(Clone)]
+enum SharedLook {
+    Standard(Handle<StandardMaterial>),
+    Terrain(Handle<materials::TerrainMaterial>),
+    Layered(Handle<materials::LayeredMaterial>),
+}
+
+/// The materials in use, by material name, whether its UVs count meters,
+/// and whether it is textured (its meshes then need tangents).
+#[derive(Default)]
+pub(super) struct SharedLooks(
+    std::collections::HashMap<(Option<String>, bool), (SharedLook, bool)>,
+);
+
+/// A draw's key: its mesh's, where it stands and when it shows.
+fn draw_key(mesh: u64, draw: &mapper::export::Draw) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    mesh.hash(&mut h);
+    draw.translation.map(f32::to_bits).hash(&mut h);
+    draw.rotation.map(f32::to_bits).hash(&mut h);
+    match draw.range {
+        mapper::export::Range::Always => 0u32.hash(&mut h),
+        mapper::export::Range::Near(m) => (1u32, m.to_bits()).hash(&mut h),
+        mapper::export::Range::Far(m) => (2u32, m.to_bits()).hash(&mut h),
+    }
+    h.finish()
+}
+
 fn same_baked_geometry(a: &MapEntity, b: &MapEntity) -> bool {
     a.id == b.id && a.transform == b.transform && a.kind == b.kind
 }
@@ -86,10 +117,11 @@ pub(super) fn rebuild_scene(
         ResMut<Assets<materials::TerrainMaterial>>,
         ResMut<Assets<materials::LayeredMaterial>>,
     ),
-    (mut images, mut textures, mut heights): (
+    (mut images, mut textures, mut heights, mut looks): (
         ResMut<Assets<Image>>,
         Local<materials::Textures>,
         Local<terrain_draw::HeightsCache>,
+        Local<SharedLooks>,
     ),
 ) {
     let lighting = lighting_profile(view.shading);
@@ -158,10 +190,13 @@ pub(super) fn rebuild_scene(
             .zip(&geometry.inputs)
             .all(|(a, b)| same_baked_geometry(a, b));
     let mut reusable: std::collections::HashMap<u64, Vec<Entity>> = Default::default();
+    if !same_context {
+        looks.0.clear();
+    }
     let evaluated = if same_context && same_inputs {
-        Default::default()
+        mapper::export::Draws::default()
     } else {
-        match evaluate(project) {
+        match mapper::export::draws(project) {
             Ok(evaluated) => {
                 // Draws whose mesh comes out the same are kept below; in a
                 // new context (document, shading, library) all are replaced.
@@ -217,9 +252,83 @@ pub(super) fn rebuild_scene(
         commands.entity(light).despawn();
     }
     textures.start();
-    for mesh in evaluated.meshes {
-        let key = baked_key(project, &mesh);
+    // A mesh several draws share is uploaded once.
+    let mut uploaded: std::collections::HashMap<usize, Handle<Mesh>> = Default::default();
+    let mut mesh_keys: std::collections::HashMap<usize, u64> = Default::default();
+    for (placed, index) in evaluated
+        .draws
+        .iter()
+        .flat_map(|draw| draw.meshes.clone().map(move |index| (draw, index)))
+    {
+        let source = &evaluated.meshes[index];
+        let mesh_key = *mesh_keys.entry(index).or_insert_with(|| {
+            if source.entity_id == placed.id {
+                baked_key(project, source)
+            } else {
+                let mut named = source.clone();
+                named.entity_id = placed.id.clone();
+                baked_key(project, &named)
+            }
+        });
+        let key = draw_key(mesh_key, placed);
         if reusable.get_mut(&key).and_then(Vec::pop).is_some() {
+            continue;
+        }
+        let mut mesh = source.clone();
+        mesh.entity_id = placed.id.clone();
+        let id = mesh.entity_id.clone();
+        let is_terrain = project
+            .entities
+            .get(&id)
+            .is_some_and(|e| matches!(e.kind, EntityKind::Terrain { .. }));
+        let frame = Transform {
+            translation: Vec3::from_array(placed.translation),
+            rotation: Quat::from_array(placed.rotation),
+            scale: Vec3::ONE,
+        };
+        let range = match placed.range {
+            mapper::export::Range::Always => None,
+            mapper::export::Range::Near(m) => {
+                Some(bevy::camera::visibility::VisibilityRange::abrupt(0., m))
+            }
+            mapper::export::Range::Far(m) => Some(
+                bevy::camera::visibility::VisibilityRange::abrupt(m, f32::INFINITY),
+            ),
+        };
+        // The far level's edges would double the near one's.
+        let wire = if matches!(placed.range, mapper::export::Range::Far(_)) {
+            WireEdges(Vec::new())
+        } else {
+            wire_edges(&mesh, &frame)
+        };
+        let unlit = view.shading == Shading::Fullbright;
+        let shown = if view.shading == Shading::Wireframe {
+            Visibility::Hidden
+        } else {
+            Visibility::Inherited
+        };
+        let look_key = (mesh.material.clone(), mesh.natural_tile);
+        if !is_terrain && let Some((look, textured)) = looks.0.get(&look_key).cloned() {
+            let handle = uploaded
+                .entry(index)
+                .or_insert_with(|| meshes.add(upload(project, mesh, root, textured)))
+                .clone();
+            let mut draw = commands.spawn((
+                MapDraw(Some(id)),
+                BakedKey(key),
+                wire,
+                shown,
+                frame,
+                Mesh3d(handle),
+            ));
+            if let Some(range) = range {
+                draw.insert(range);
+            }
+            match look {
+                SharedLook::Standard(h) => draw.insert(MeshMaterial3d(h)),
+                SharedLook::Terrain(h) => draw.insert(MeshMaterial3d(h)),
+                SharedLook::Layered(h) => draw.insert(MeshMaterial3d(h)),
+            };
             continue;
         }
         let texture = mesh
@@ -248,12 +357,6 @@ pub(super) fn rebuild_scene(
             .map(Color::from)
             .unwrap_or_else(|| Color::srgb(0.59, 0.60, 0.57));
         let look = materials::surface(project, &mesh, root, &mut images, &mut textures);
-        let mut mesh = mesh;
-        let local_uvs = mesh.uvs.clone();
-        mesh.uvs = mapper::material::uvs(project, &mesh, root.unwrap_or(Path::new(".")));
-        let id = mesh.entity_id.clone();
-        let wire = wire_edges(&mesh);
-        let unlit = view.shading == Shading::Fullbright;
         let textured = look.is_some();
         let plain = || StandardMaterial {
             base_color: if texture.is_some() {
@@ -276,7 +379,7 @@ pub(super) fn rebuild_scene(
         let terrain = project
             .entities
             .get(&id)
-            .filter(|e| matches!(e.kind, EntityKind::Terrain { .. }))
+            .filter(|_| is_terrain)
             .filter(|_| view.shading != Shading::Wireframe)
             .filter(|_| !matches!(look, Some(materials::Look::Procedural(_))))
             .and_then(|e| Some((e, heights.get(e)?)));
@@ -286,6 +389,8 @@ pub(super) fn rebuild_scene(
                 Some(materials::Look::Standard(standard)) => (*standard, None),
                 _ => (plain(), None),
             };
+            let local_uvs = mesh.uvs.clone();
+            mesh.uvs = mapper::material::uvs(project, &mesh, root.unwrap_or(Path::new(".")));
             let uv_meters = terrain_draw::uv_meters(&local_uvs, &mesh.uvs);
             terrain_draw::spawn(
                 &mut commands,
@@ -300,52 +405,53 @@ pub(super) fn rebuild_scene(
             );
             continue;
         }
+        let handle = uploaded
+            .entry(index)
+            .or_insert_with(|| meshes.add(upload(project, mesh, root, textured)))
+            .clone();
         let mut draw = commands.spawn((
             MapDraw(Some(id)),
             BakedKey(key),
             wire,
-            if view.shading == Shading::Wireframe {
-                Visibility::Hidden
-            } else {
-                Visibility::Inherited
-            },
-            Mesh3d(meshes.add({
-                let mut mesh = to_mesh(mesh);
-                if textured {
-                    // Normal maps need tangents.
-                    let _ = mesh.generate_tangents();
-                }
-                mesh
-            })),
+            shown,
+            frame,
+            Mesh3d(handle),
         ));
-        match look {
+        if let Some(range) = range {
+            draw.insert(range);
+        }
+        let shared = match look {
             Some(materials::Look::Terrain(extension)) => {
-                draw.insert(MeshMaterial3d(terrains.add(materials::TerrainMaterial {
+                SharedLook::Terrain(terrains.add(materials::TerrainMaterial {
                     base: StandardMaterial { unlit, ..default() },
                     extension,
-                })));
+                }))
             }
             Some(materials::Look::Procedural(extension)) => {
-                draw.insert(MeshMaterial3d(road_materials.add(
-                    materials::LayeredMaterial {
-                        base: StandardMaterial {
-                            unlit,
-                            alpha_mode: extension.alpha_mode(),
-                            ..default()
-                        },
-                        extension: *extension,
+                SharedLook::Layered(road_materials.add(materials::LayeredMaterial {
+                    base: StandardMaterial {
+                        unlit,
+                        alpha_mode: extension.alpha_mode(),
+                        ..default()
                     },
-                )));
+                    extension: *extension,
+                }))
             }
             look => {
                 let standard = match look {
                     Some(materials::Look::Standard(standard)) => *standard,
                     _ => plain(),
                 };
-                draw.insert(MeshMaterial3d(
-                    materials.add(StandardMaterial { unlit, ..standard }),
-                ));
+                SharedLook::Standard(materials.add(StandardMaterial { unlit, ..standard }))
             }
+        };
+        match shared.clone() {
+            SharedLook::Standard(h) => draw.insert(MeshMaterial3d(h)),
+            SharedLook::Terrain(h) => draw.insert(MeshMaterial3d(h)),
+            SharedLook::Layered(h) => draw.insert(MeshMaterial3d(h)),
+        };
+        if !is_terrain {
+            looks.0.insert(look_key, (shared, textured));
         }
     }
     for draw in reusable.into_values().flatten() {
@@ -465,11 +571,28 @@ fn is_map_child(
 #[derive(Component)]
 pub(super) struct WireEdges(Vec<(Vec3, Vec3)>);
 
-fn wire_edges(mesh: &EvaluatedMesh) -> WireEdges {
+/// The mesh as uploaded: its UVs in texture repeats, and tangents when a
+/// normal map needs them.
+fn upload(
+    project: &mapper::Project,
+    mut mesh: EvaluatedMesh,
+    root: Option<&Path>,
+    textured: bool,
+) -> Mesh {
+    mesh.uvs = mapper::material::uvs(project, &mesh, root.unwrap_or(Path::new(".")));
+    let mut mesh = to_mesh(mesh);
+    if textured {
+        let _ = mesh.generate_tangents();
+    }
+    mesh
+}
+
+/// The mesh's edges in the world, its positions being in `frame`.
+fn wire_edges(mesh: &EvaluatedMesh, frame: &Transform) -> WireEdges {
     let mut edges = Vec::with_capacity(mesh.indices.len());
     for triangle in mesh.indices.as_chunks::<3>().0 {
         let p = [triangle[0], triangle[1], triangle[2]]
-            .map(|i| Vec3::from_array(mesh.positions[i as usize]));
+            .map(|i| frame.transform_point(Vec3::from_array(mesh.positions[i as usize])));
         edges.extend([(p[0], p[1]), (p[1], p[2]), (p[2], p[0])]);
     }
     WireEdges(edges)

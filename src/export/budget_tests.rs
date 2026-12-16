@@ -2,10 +2,14 @@
 //! `cargo test --release --lib export::budget_tests -- --ignored --nocapture`.
 
 fn hilly_city() -> crate::Project {
-    let path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/examples/hilly-city/hilly-city.map"
-    );
+    // `MAPPER_BUDGET_MAP` measures another map instead.
+    let path = std::env::var("MAPPER_BUDGET_MAP").unwrap_or_else(|_| {
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/examples/hilly-city/hilly-city.map"
+        )
+        .into()
+    });
     let bytes = std::fs::read(path).unwrap();
     crate::collab::CollabDocument::load(&bytes)
         .unwrap()
@@ -416,7 +420,7 @@ fn one_tower_near_and_far() {
             m.indices.len() / 3
         );
     }
-    let nodes = super::levels::levels(&project, &mine);
+    let nodes = super::levels::levels(&project, &mine, true);
     for n in &nodes {
         for m in &n.meshes {
             println!(
@@ -479,4 +483,110 @@ fn one_tower_glass() {
     }
     let p = &glass.positions;
     println!("glass first tri {:?} {:?} {:?}", p[0], p[1], p[2]);
+}
+
+/// What a viewer draws of the map, near and far, and how long it takes the
+/// first time and again.
+#[test]
+#[ignore]
+fn viewer_draws() {
+    let project = hilly_city();
+    let t = std::time::Instant::now();
+    let (lowered, _) = crate::generate::lower(&project);
+    println!("lower: {:.1} s", t.elapsed().as_secs_f32());
+    let t = std::time::Instant::now();
+    let _ = crate::generate::lower(&project);
+    println!("lower again: {:.1} s", t.elapsed().as_secs_f32());
+    let t = std::time::Instant::now();
+    let _ = crate::geometry::evaluate(&project).unwrap();
+    println!("evaluate: {:.1} s", t.elapsed().as_secs_f32());
+    let t = std::time::Instant::now();
+    let found = super::instancing::drawn(&project, lowered.as_ref()).unwrap();
+    println!(
+        "evaluate each and find copies: {:.1} s",
+        t.elapsed().as_secs_f32()
+    );
+    let t = std::time::Instant::now();
+    let _ = super::levels::levels(&project, found.meshes(), false);
+    println!("levels: {:.1} s", t.elapsed().as_secs_f32());
+    let t = std::time::Instant::now();
+    let _ = super::levels::levels(&project, found.meshes(), false);
+    println!("levels again: {:.1} s", t.elapsed().as_secs_f32());
+    let t = std::time::Instant::now();
+    let _ = super::instancing::shapes(&found.copies);
+    println!("copies' shapes: {:.1} s", t.elapsed().as_secs_f32());
+    for turn in ["first", "again"] {
+        let t = std::time::Instant::now();
+        let drawn = super::draws(&project).unwrap();
+        let shared = drawn.draws.len()
+            - drawn
+                .draws
+                .iter()
+                .map(|d| d.meshes.start)
+                .collect::<std::collections::BTreeSet<_>>()
+                .len();
+        println!(
+            "{turn}: {:.1} s, {} draws ({} of shared meshes), {} meshes, {} tris near, {} far",
+            t.elapsed().as_secs_f32(),
+            drawn.draws.len(),
+            shared,
+            drawn.meshes.len(),
+            drawn.triangles(false),
+            drawn.triangles(true),
+        );
+    }
+}
+
+/// A picture of the whole map from above and one from a camera, written to
+/// `MAPPER_BUDGET_OUT` (a folder).
+#[test]
+#[ignore]
+fn whole_map_pictures() {
+    use crate::diagnostics::{surfaces, views};
+    let project = hilly_city();
+    let out = std::env::var("MAPPER_BUDGET_OUT").unwrap_or_else(|_| ".".into());
+    for (name, camera, lod) in [
+        (
+            "top",
+            views::Camera::Framed(scene_raster::DiagnosticView::Top),
+            surfaces::Lod::Framed(1600),
+        ),
+        (
+            "camera",
+            views::Camera::Perspective(scene_raster::PerspectiveCamera {
+                position: [-700., 420., 900.],
+                target: [0., 0., -150.],
+                fov_deg: 50.,
+            }),
+            surfaces::Lod::From([-700., 420., 900.]),
+        ),
+    ] {
+        let t = std::time::Instant::now();
+        let geometry = surfaces::Geometry::evaluate_at(
+            &project,
+            None,
+            surfaces::GeometryScope::Visual,
+            None,
+            lod,
+        )
+        .unwrap();
+        let triangles = geometry.triangles().count();
+        println!("{name}: geometry {:.1} s", t.elapsed().as_secs_f32());
+        let (png, _) = views::view(
+            &geometry,
+            camera,
+            views::Lighting::of(&project),
+            1600,
+            1340,
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+        std::fs::write(format!("{out}/{name}.png"), png).unwrap();
+        println!(
+            "{name}: {triangles} tris, {:.1} s",
+            t.elapsed().as_secs_f32()
+        );
+    }
 }

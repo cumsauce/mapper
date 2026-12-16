@@ -11,19 +11,29 @@ use bevy::{
 
 pub type LayeredMaterial = ExtendedMaterial<StandardMaterial, LayeredSurface>;
 
+// Bindless, so the material's textures and samplers sit in binding arrays: as plain bindings,
+// with the standard material's own, they pass Metal's 16 samplers per shader stage. The index
+// table's order is the shader's `*Indices` struct.
 #[derive(Asset, AsBindGroup, Reflect, Debug, Clone)]
+#[data(50, Params, binding_array(101))]
+#[bindless(index_table(range(50..56), binding(100)))]
 pub struct LayeredSurface {
-    #[uniform(100)]
     params: Params,
-    #[texture(101, dimension = "2d_array")]
-    #[sampler(102)]
+    #[texture(51, dimension = "2d_array")]
+    #[sampler(52)]
     base: Handle<Image>,
-    #[texture(103, dimension = "2d_array")]
+    #[texture(53, dimension = "2d_array")]
     normal: Handle<Image>,
-    #[texture(104, dimension = "2d_array")]
+    #[texture(54, dimension = "2d_array")]
     metal_rough: Handle<Image>,
-    #[texture(105)]
+    #[texture(55)]
     noise: Handle<Image>,
+}
+
+impl From<&LayeredSurface> for Params {
+    fn from(surface: &LayeredSurface) -> Self {
+        surface.params.clone()
+    }
 }
 
 #[derive(ShaderType, Reflect, Debug, Clone, Copy, Default)]
@@ -167,6 +177,10 @@ impl MaterialExtension for LayeredSurface {
         AssetPath::from_path_buf(embedded_path!("layered.wesl"))
             .with_source("embedded")
             .into()
+    }
+    // The same shader writes the G-buffer in deferred rendering.
+    fn deferred_fragment_shader() -> ShaderRef {
+        Self::fragment_shader()
     }
 }
 

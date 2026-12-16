@@ -1,11 +1,41 @@
 # Mapper handoff
 
-Last verified December 11, 2026. Read [AGENTS.md](AGENTS.md) before editing a
+Last verified December 12, 2026. Read [AGENTS.md](AGENTS.md) before editing a
 map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts, and
 [the history](docs/history.md) records what was checked and how.
 
 ## Current checkpoint
 
+- Large maps (Dec 12, 2026): the viewport and `view_map` draw what
+  `export::draws` lists (`src/export/draws.rs`): generated meshes cleaned,
+  near and far levels by distance (Bevy `VisibilityRange` in the editor; by
+  eye distance or meters a pixel in `view_map`, `detail` `auto`/`full`), the
+  copies of a repeated piece as one shared mesh, and one material asset per
+  material instead of one per draw. Reduced levels are kept between calls
+  (`export/levels.rs`, by content). `ground` has a `far` level. `view_map`
+  takes `groups` and `kinds`, coarsens terrain for small pictures, and goes
+  to 12 million triangles. Measured on a 2.4 km city of 2,972 authored
+  entities (release): 9.4 M triangles as generated; a viewer draws 7.4 M with
+  everything near and 4.2 M with everything far, 3.3 M of either being the
+  terrain's own mesh (the editor draws terrain by CDLOD instead); a top view
+  of the whole map is 1.6 M triangles in 5.5 s, where it was refused before.
+  Listing the draws takes 4.7 s against 2.9 s for `geometry::evaluate`, on
+  every edit. Open: the editor was not run on that map after the change, so
+  its frame rate there is unmeasured; the terrain's pick mesh is still the
+  full 3.3 M triangles; `generate::lower` and evaluation still redo the whole
+  map per edit.
+- Loading a big export in a game (Dec 12, 2026): `mapper_terrain`'s
+  `*.mapper.glb` loader keeps every texture of a loaded file alive
+  (`loader.rs`, `KeptTextures`) until the file's `Gltf` goes. Layer textures
+  are named only by material extras, so Bevy dropped them at once and each
+  `load` of one by label read the whole file again: that city's 118 MB glb
+  was read dozens of times and took the machine down. Measured in
+  rampup-bevy after this and its own two fixes (one load a file in its map
+  loader, terrain as a height field in its bake): that city bakes in 1.9 s
+  at 0.9 GB and renders 600 frames at 2560x1440 in 21 s at 5.2 GB. Open: a
+  plain (uncompressed) Mapper glb goes through Bevy's loader and still
+  reloads for its layer textures; the game holds 5 GB for a map whose meshes
+  are 334 MB.
 - Road additions (Dec 11, 2026): `profile.speed_limit` (published on lanes,
   shown on signs, warned about at big uncontrolled jumps), tunnel portals
   (`profile.portals`), retaining walls (`profile.retaining`, off by default),

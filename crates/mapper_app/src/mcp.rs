@@ -7,7 +7,7 @@ use mapper::{
         pairs::measure_pair,
         routes::{check_route, marker_position},
         sections::{SectionRequest, section_map},
-        surfaces::{Geometry, GeometryScope, Probe},
+        surfaces::{Geometry, GeometryScope, Lod, Probe},
         views::{Camera, Cut, Lighting, view},
     },
     workspace::{RemoteEdit, RemoteResponse, SharedWorkspace, Workspace},

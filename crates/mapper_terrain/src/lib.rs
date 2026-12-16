@@ -13,6 +13,7 @@
 //! App::new()
 //!     .add_plugins((DefaultPlugins, mapper_terrain::MapperTerrainPlugin));
 //! ```
+pub mod cache;
 pub mod compact;
 pub mod heights;
 pub mod surface;

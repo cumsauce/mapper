@@ -194,7 +194,7 @@ pub fn collision(bytes: &[u8]) -> Result<(Vec<[f32; 3]>, Vec<u32>), String> {
 }
 
 /// A glb's JSON and binary chunk.
-fn split(glb: &[u8]) -> Result<(Value, &[u8]), String> {
+pub(crate) fn split(glb: &[u8]) -> Result<(Value, &[u8]), String> {
     let word = |at: usize| -> Result<usize, String> {
         glb.get(at..at + 4)
             .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize)
@@ -220,7 +220,7 @@ fn split(glb: &[u8]) -> Result<(Value, &[u8]), String> {
 }
 
 /// A glb of `json` and the binary chunk `bin`.
-fn join(json: &Value, bin: &[u8]) -> Result<Vec<u8>, String> {
+pub(crate) fn join(json: &Value, bin: &[u8]) -> Result<Vec<u8>, String> {
     let mut text = serde_json::to_vec(json).map_err(|e| e.to_string())?;
     while text.len() % 4 != 0 {
         text.push(b' ');

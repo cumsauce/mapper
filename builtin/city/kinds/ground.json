@@ -240,6 +240,11 @@
     ]
   },
   "solid": false,
+  "far": {
+    "from_m": 200,
+    "error_m": 0.3,
+    "smallest_m": 1
+  },
   "example": {
     "outline": [
       [

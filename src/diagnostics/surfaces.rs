@@ -46,6 +46,24 @@ impl Surface<'_> {
     }
 }
 
+/// How much detail a picture needs. Probes and measurements always take
+/// [`Lod::Full`]: the geometry exactly as generated.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Lod {
+    /// Everything as generated.
+    Full,
+    /// As seen from this point: what is past its kind's `far` distance is
+    /// drawn at its far level, and terrain gathered into 1.5 m cells.
+    From([f32; 3]),
+    /// For a framed picture this many pixels across: once a pixel covers
+    /// more than [`COARSE_M`] meters, everything is drawn at its far level
+    /// and terrain gathered into cells a pixel across.
+    Framed(usize),
+}
+
+/// A framed picture coarser than this many meters a pixel draws far levels.
+pub const COARSE_M: f32 = 0.15;
+
 pub struct Geometry<'a> {
     pub(super) surfaces: Vec<Surface<'a>>,
     pub unavailable: Vec<Unavailable<'a>>,
@@ -57,6 +75,17 @@ impl<'a> Geometry<'a> {
         root: Option<&Path>,
         scope: GeometryScope,
         ids: Option<&[String]>,
+    ) -> Result<Self, String> {
+        Self::evaluate_at(project, root, scope, ids, Lod::Full)
+    }
+
+    /// [`Geometry::evaluate`] at the detail a picture needs.
+    pub fn evaluate_at(
+        project: &'a Project,
+        root: Option<&Path>,
+        scope: GeometryScope,
+        ids: Option<&[String]>,
+        lod: Lod,
     ) -> Result<Self, String> {
         let selected = ids.map(|ids| ids.iter().map(String::as_str).collect::<BTreeSet<_>>());
         if let Some(selected) = &selected {
@@ -72,7 +101,11 @@ impl<'a> Geometry<'a> {
         }
         // An object with several materials arrives as several meshes.
         let mut meshes: BTreeMap<String, crate::geometry::EvaluatedMesh> = BTreeMap::new();
-        for mesh in evaluate(project).map_err(|e| e.to_string())?.meshes {
+        let evaluated = match lod {
+            Lod::Full => evaluate(project).map_err(|e| e.to_string())?.meshes,
+            lod => leveled(project, selected.as_ref(), lod)?,
+        };
+        for mesh in evaluated {
             match meshes.get_mut(&mesh.entity_id) {
                 Some(whole) => whole.append(mesh),
                 None => {
@@ -228,6 +261,75 @@ impl<'a> Geometry<'a> {
             }
         }
     }
+}
+
+/// The map's meshes in the world at the detail `lod` asks for, of the
+/// `selected` entities only.
+fn leveled(
+    project: &Project,
+    selected: Option<&BTreeSet<&str>>,
+    lod: Lod,
+) -> Result<Vec<EvaluatedMesh>, String> {
+    use crate::export::Range;
+    let drawn = crate::export::draws(project)?;
+    let wanted = |id: &str| selected.is_none_or(|ids| ids.contains(id));
+    // The size of the cells terrain corners are gathered into; none draws
+    // everything in full.
+    let far_error = match lod {
+        Lod::Full => None,
+        Lod::From(_) => Some(1.5),
+        Lod::Framed(pixels) => {
+            let (mut lo, mut hi) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
+            for draw in drawn.draws.iter().filter(|d| wanted(&d.id)) {
+                if matches!(draw.range, Range::Far(_)) {
+                    continue;
+                }
+                for mesh in &drawn.meshes[draw.meshes.clone()] {
+                    for p in &mesh.positions {
+                        let p = draw.placed(*p);
+                        for a in 0..3 {
+                            lo[a] = lo[a].min(p[a]);
+                            hi[a] = hi[a].max(p[a]);
+                        }
+                    }
+                }
+            }
+            let across = (0..3).map(|a| hi[a] - lo[a]).fold(0., f32::max);
+            let pixel = across / pixels.max(1) as f32;
+            (pixel > COARSE_M).then_some(pixel)
+        }
+    };
+    let mut out = Vec::new();
+    for draw in drawn.draws.iter().filter(|d| wanted(&d.id)) {
+        let shown = match (lod, far_error, draw.range) {
+            (_, _, Range::Always) => true,
+            (Lod::From(eye), _, _) => draw.seen_from(eye),
+            (_, coarse, Range::Near(_)) => coarse.is_none(),
+            (_, coarse, Range::Far(_)) => coarse.is_some(),
+        };
+        if !shown {
+            continue;
+        }
+        let terrain = matches!(
+            project.entities.get(&draw.id).map(|e| &e.kind),
+            Some(EntityKind::Terrain { .. })
+        );
+        for mesh in &drawn.meshes[draw.meshes.clone()] {
+            let mut mesh = match far_error {
+                Some(error) if terrain => crate::export::coarse(mesh, error),
+                _ => mesh.clone(),
+            };
+            mesh.entity_id = draw.id.clone();
+            for p in &mut mesh.positions {
+                *p = draw.placed(*p);
+            }
+            for n in &mut mesh.normals {
+                *n = draw.turned(*n);
+            }
+            out.push(mesh);
+        }
+    }
+    Ok(out)
 }
 
 fn validate_point(point: [f32; 3]) -> Result<(), String> {

@@ -10,6 +10,7 @@ use std::{
 mod bsn;
 mod collision;
 mod compact;
+mod draws;
 mod files;
 mod glb;
 mod heights;
@@ -20,9 +21,11 @@ pub(crate) use bsn::value;
 pub use bsn::{export_scene, render};
 use bsn::{render_with_generated, valid_path};
 use collision::{built_solids, encode_collision};
+pub use draws::{Draw, Draws, Range, draws};
 use files::{absolute_clean, check_asset, reject_symlinks, validate_self_contained_glb};
 use glb::encode_glb;
 use heights::encode_heights;
+pub(crate) use levels::coarse;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Vocabulary {

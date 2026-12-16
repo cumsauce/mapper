@@ -85,7 +85,16 @@ colors and PNG or KTX2 textures (a JPEG texture draws as its base color); otherw
 the identifying colors the result lists.
 `cut` opens the scene at a plane (`{"axis":"y","at":3}` takes roofs off 3 m up;
 `keep` is `below` or `above`), for looking into rooms from above or from a
-camera. Images go to 2048 pixels and 5 million triangles.
+camera. Images go to 2048 pixels and 12 million triangles.
+
+`view_map` draws everything unless `entity_ids`, `groups` or `kinds` (such as
+`terrain`, `road`, `building`, `ground`) restrict it; given several, what any
+of them names is drawn. With `detail` `auto` (the default) a picture draws
+what the game would: from a camera, whatever is past its kind's `far` distance
+at its simpler far level; in a framed view coarser than 0.15 m a pixel, all of
+it, with terrain gathered into cells a pixel across. So a whole city fits in
+one picture. `"detail": "full"` draws everything as generated. Probes,
+sections and measurements always read the full geometry.
 
 This example places a brush whose top is at 1 m. Replace the document ID and
 head with values from the actual snapshot, and give the edit a fresh UUID.

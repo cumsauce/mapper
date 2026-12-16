@@ -1,7 +1,7 @@
 //! Replacing the baked fallback material in a loaded Mapper export.
 use super::{Layer, LayeredMaterial, LayeredSurface, SplatMaps, TerrainMaterial, texture};
 use crate::surface::Recipe;
-use bevy::{gltf::GltfMaterialExtras, prelude::*};
+use bevy::{camera::primitives::Aabb, gltf::GltfMaterialExtras, prelude::*};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -89,8 +89,17 @@ pub(crate) fn apply(
     mut images: ResMut<Assets<Image>>,
     mut materials: ResMut<Assets<TerrainMaterial>>,
     variation: Res<super::TerrainVariation>,
+    exported: Res<super::ExportedHeights>,
+    bounds: Query<&Aabb>,
 ) {
     for (entity, waiting) in &pending {
+        // A terrain whose heights were exported draws from them, once its bounds say which.
+        let heights = if exported.heights.is_empty() {
+            None
+        } else {
+            let Ok(aabb) = bounds.get(entity) else { continue };
+            exported.matching(Vec3::from(aabb.min()).xz(), Vec2::from(waiting.splat.extent_m))
+        };
         let Some(pixels) = waiting
             .images
             .iter()
@@ -120,11 +129,28 @@ pub(crate) fn apply(
             spacing_m: splat.extent_m[0] / (splat.grid[0] - 1).max(1) as f32,
             weights: &weights,
         };
-        // The exported UVs run once across the terrain.
-        let mut extension = maps.extension(Vec2::from(splat.extent_m), |size, pixels, kind| {
+        // The exported UVs run once across the terrain; the heights' count meters.
+        let uv_meters = if heights.is_some() { Vec2::ONE } else { Vec2::from(splat.extent_m) };
+        let mut extension = maps.extension(uv_meters, |size, pixels, kind| {
             images.add(texture(size, pixels, kind))
         });
         extension.params.variation = variation.packed();
+        if let Some(heights) = heights {
+            // The mesh stays, undrawn, for ray casts and whatever reads its triangles. Its frame
+            // is the heights' (both are in the exported scene's space).
+            commands
+                .entity(entity)
+                .remove::<(Pending, MeshMaterial3d<StandardMaterial>)>()
+                .insert(super::DrawnFromHeights)
+                .with_child(super::TerrainLod {
+                    heights,
+                    surface: StandardMaterial::default(),
+                    uv_meters: 1.,
+                    splat: Some(extension),
+                    detail: exported.detail,
+                });
+            continue;
+        }
         let material = materials.add(TerrainMaterial {
             base: StandardMaterial::default(),
             extension,

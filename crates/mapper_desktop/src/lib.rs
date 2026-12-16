@@ -36,7 +36,7 @@ use layout::*;
 use mapper::{
     BrushOperation, ColliderShape, Command, Entity as MapEntity, EntityKind, LightType, Planet,
     SkyRendering,
-    geometry::{EvaluatedMesh, evaluate},
+    geometry::EvaluatedMesh,
     workspace::{EditBase, SharedWorkspace},
 };
 use outline::*;

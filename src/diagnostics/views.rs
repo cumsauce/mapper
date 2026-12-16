@@ -140,6 +140,9 @@ impl Lighting {
     }
 }
 
+/// Most triangles one picture draws.
+pub const MOST_TRIANGLES: usize = 12_000_000;
+
 pub fn view<'a>(
     geometry: &Geometry<'a>,
     camera: Camera,
@@ -159,8 +162,10 @@ pub fn view<'a>(
         .iter()
         .map(|surface| surface.mesh.indices.len() / 3)
         .sum();
-    if total > 5_000_000 {
-        return Err("view has more than 5000000 triangles; restrict entity_ids".into());
+    if total > MOST_TRIANGLES {
+        return Err(format!(
+            "view has {total} triangles, more than {MOST_TRIANGLES}; restrict it by kinds, groups or entity_ids"
+        ));
     }
     let mut triangles = Vec::with_capacity(total);
     let mut colors = Vec::with_capacity(geometry.surfaces.len());

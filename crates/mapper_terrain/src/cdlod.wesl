@@ -7,16 +7,25 @@
 // frame and moved to the world at the end. With a splat map (`count` above
 // 0) its layers are blended as `terrain.wesl` does; otherwise the standard
 // material lights it.
+import bevy_render::bindless::{bindless_samplers_filtering, bindless_textures_2d, bindless_textures_2d_array};
+import bevy_pbr::render::mesh_bindings::mesh;
 import bevy_pbr::render::{
     mesh_functions,
     view_transformations::position_world_to_clip,
-    forward_io::{Vertex, VertexOutput, FragmentOutput},
     pbr_fragment::pbr_input_from_standard_material,
-    pbr_functions::{
-        apply_pbr_lighting,
-        calculate_tbn_mikktspace,
-        main_pass_post_lighting_processing,
-    },
+    pbr_functions::calculate_tbn_mikktspace,
+};
+// The deferred pass (the live window's) writes the G-buffer from the same inputs; the forward
+// pass lights here. Its vertex stage is `cdlod_prepass.wesl`'s.
+@if(PREPASS_PIPELINE)
+import bevy_pbr::{
+    prepass::io::{Vertex, VertexOutput, FragmentOutput},
+    deferred::functions::deferred_output,
+};
+@else
+import bevy_pbr::render::{
+    forward_io::{Vertex, VertexOutput, FragmentOutput},
+    pbr_functions::{apply_pbr_lighting, main_pass_post_lighting_processing},
     pbr_types::STANDARD_MATERIAL_FLAGS_UNLIT_BIT,
 };
 
@@ -40,25 +49,183 @@ struct Splat {
     variation: vec4<f32>,
 }
 
-@group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> lod: Lod;
-@group(constants::MATERIAL_BIND_GROUP) @binding(101) var heights: texture_2d<f32>;
-@group(constants::MATERIAL_BIND_GROUP) @binding(102) var<uniform> splat: Splat;
-@group(constants::MATERIAL_BIND_GROUP) @binding(103) var base_layers: texture_2d_array<f32>;
-@group(constants::MATERIAL_BIND_GROUP) @binding(104) var layer_sampler: sampler;
-@group(constants::MATERIAL_BIND_GROUP) @binding(105) var normal_layers: texture_2d_array<f32>;
-@group(constants::MATERIAL_BIND_GROUP) @binding(106) var rough_layers: texture_2d_array<f32>;
-@group(constants::MATERIAL_BIND_GROUP) @binding(107) var weight_maps: texture_2d_array<f32>;
-@group(constants::MATERIAL_BIND_GROUP) @binding(108) var weight_sampler: sampler;
+struct LodData {
+    lod: Lod,
+    splat: Splat,
+}
+
+// Material bindings, bindless or not: every read of the material's data and textures goes
+// through these functions. Keep the bindings and the `*Indices` struct in step with the
+// material's `#[bindless]`, `#[data]` and `#[texture]` attributes in Rust.
+
+struct LodIndices {
+    material: u32,
+    heights: u32,
+    base: u32,
+    sampler_: u32,
+    normal: u32,
+    rough: u32,
+    weights: u32,
+}
+@if(BINDLESS) {
+@group(constants::MATERIAL_BIND_GROUP) @binding(100) var<storage> material_indices_ext: array<LodIndices>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(101) var<storage> material_data: array<LodData>;
+}
+@else {
+@group(constants::MATERIAL_BIND_GROUP) @binding(50) var<uniform> material_data_u: LodData;
+@group(constants::MATERIAL_BIND_GROUP) @binding(51) var heights: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(52) var base_layers: texture_2d_array<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(53) var layer_sampler: sampler;
+@group(constants::MATERIAL_BIND_GROUP) @binding(54) var normal_layers: texture_2d_array<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(55) var rough_layers: texture_2d_array<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(56) var weight_maps: texture_2d_array<f32>;
+}
+@if(BINDLESS)
+var<private> material_slot: u32;
+
+fn material_now() -> u32 {
+@if(BINDLESS)
+    return material_indices_ext[material_slot].material;
+@if(!BINDLESS)
+    return 0u;
+}
+fn lod_eye() -> vec3<f32> {
+@if(BINDLESS)
+    return material_data[material_now()].lod.eye;
+@if(!BINDLESS)
+    return material_data_u.lod.eye;
+}
+fn lod_morph() -> f32 {
+@if(BINDLESS)
+    return material_data[material_now()].lod.morph;
+@if(!BINDLESS)
+    return material_data_u.lod.morph;
+}
+fn lod_origin() -> vec2<f32> {
+@if(BINDLESS)
+    return material_data[material_now()].lod.origin;
+@if(!BINDLESS)
+    return material_data_u.lod.origin;
+}
+fn lod_reach_cells() -> f32 {
+@if(BINDLESS)
+    return material_data[material_now()].lod.reach_cells;
+@if(!BINDLESS)
+    return material_data_u.lod.reach_cells;
+}
+fn lod_spacing() -> f32 {
+@if(BINDLESS)
+    return material_data[material_now()].lod.spacing;
+@if(!BINDLESS)
+    return material_data_u.lod.spacing;
+}
+fn lod_terrain_from_world() -> mat4x4<f32> {
+@if(BINDLESS)
+    return material_data[material_now()].lod.terrain_from_world;
+@if(!BINDLESS)
+    return material_data_u.lod.terrain_from_world;
+}
+fn lod_uv_meters() -> f32 {
+@if(BINDLESS)
+    return material_data[material_now()].lod.uv_meters;
+@if(!BINDLESS)
+    return material_data_u.lod.uv_meters;
+}
+fn lod_world_from_terrain() -> mat4x4<f32> {
+@if(BINDLESS)
+    return material_data[material_now()].lod.world_from_terrain;
+@if(!BINDLESS)
+    return material_data_u.lod.world_from_terrain;
+}
+fn splat_count() -> u32 {
+@if(BINDLESS)
+    return material_data[material_now()].splat.count;
+@if(!BINDLESS)
+    return material_data_u.splat.count;
+}
+fn splat_grid() -> vec2<f32> {
+@if(BINDLESS)
+    return material_data[material_now()].splat.grid;
+@if(!BINDLESS)
+    return material_data_u.splat.grid;
+}
+fn splat_spacing() -> f32 {
+@if(BINDLESS)
+    return material_data[material_now()].splat.spacing;
+@if(!BINDLESS)
+    return material_data_u.splat.spacing;
+}
+fn splat_tiles_at(i: i32) -> vec4<f32> {
+@if(BINDLESS)
+    return material_data[material_now()].splat.tiles[i];
+@if(!BINDLESS)
+    return material_data_u.splat.tiles[i];
+}
+fn splat_uv_meters() -> vec2<f32> {
+@if(BINDLESS)
+    return material_data[material_now()].splat.uv_meters;
+@if(!BINDLESS)
+    return material_data_u.splat.uv_meters;
+}
+fn splat_variation() -> vec4<f32> {
+@if(BINDLESS)
+    return material_data[material_now()].splat.variation;
+@if(!BINDLESS)
+    return material_data_u.splat.variation;
+}
+fn base_layers_grad(uv: vec2<f32>, layer: u32, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> {
+@if(BINDLESS)
+    return textureSampleGrad(bindless_textures_2d_array[material_indices_ext[material_slot].base], bindless_samplers_filtering[material_indices_ext[material_slot].sampler_], uv, layer, dx, dy);
+@if(!BINDLESS)
+    return textureSampleGrad(base_layers, layer_sampler, uv, layer, dx, dy);
+}
+fn heights_dims() -> vec2<u32> {
+@if(BINDLESS)
+    return textureDimensions(bindless_textures_2d[material_indices_ext[material_slot].heights]);
+@if(!BINDLESS)
+    return textureDimensions(heights);
+}
+fn heights_load(at: vec2<i32>, level: i32) -> vec4<f32> {
+@if(BINDLESS)
+    return textureLoad(bindless_textures_2d[material_indices_ext[material_slot].heights], at, level);
+@if(!BINDLESS)
+    return textureLoad(heights, at, level);
+}
+fn normal_layers_grad(uv: vec2<f32>, layer: u32, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> {
+@if(BINDLESS)
+    return textureSampleGrad(bindless_textures_2d_array[material_indices_ext[material_slot].normal], bindless_samplers_filtering[material_indices_ext[material_slot].sampler_], uv, layer, dx, dy);
+@if(!BINDLESS)
+    return textureSampleGrad(normal_layers, layer_sampler, uv, layer, dx, dy);
+}
+fn rough_layers_grad(uv: vec2<f32>, layer: u32, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> {
+@if(BINDLESS)
+    return textureSampleGrad(bindless_textures_2d_array[material_indices_ext[material_slot].rough], bindless_samplers_filtering[material_indices_ext[material_slot].sampler_], uv, layer, dx, dy);
+@if(!BINDLESS)
+    return textureSampleGrad(rough_layers, layer_sampler, uv, layer, dx, dy);
+}
+fn weight_maps_dims() -> vec2<u32> {
+@if(BINDLESS)
+    return textureDimensions(bindless_textures_2d_array[material_indices_ext[material_slot].weights]);
+@if(!BINDLESS)
+    return textureDimensions(weight_maps);
+}
+fn weight_maps_level(uv: vec2<f32>, layer: u32, level: f32) -> vec4<f32> {
+@if(BINDLESS)
+    return textureSampleLevel(bindless_textures_2d_array[material_indices_ext[material_slot].weights], bindless_samplers_filtering[material_indices_ext[material_slot].sampler_], uv, layer, level);
+@if(!BINDLESS)
+    return textureSampleLevel(weight_maps, layer_sampler, uv, layer, level);
+}
+
 
 fn texel(i: vec2<i32>) -> vec2<f32> {
-    let last = vec2<i32>(textureDimensions(heights)) - 1;
-    return textureLoad(heights, clamp(i, vec2(0), last), 0).xy;
+    let last = vec2<i32>(heights_dims()) - 1;
+    return heights_load(clamp(i, vec2(0), last), 0).xy;
 }
 
 // Between the samples as the editor reads them, clamped to the edge.
 fn height(at: vec2<f32>) -> f32 {
-    let last = vec2<f32>(textureDimensions(heights)) - 1.0;
-    let g = clamp((at - lod.origin) / lod.spacing, vec2(0.0), last);
+    let last = vec2<f32>(heights_dims()) - 1.0;
+    let g = clamp((at - lod_origin()) / lod_spacing(), vec2(0.0), last);
     let i = vec2<i32>(floor(g));
     let f = g - floor(g);
     let a = mix(texel(i).x, texel(i + vec2(1, 0)).x, f.x);
@@ -68,7 +235,7 @@ fn height(at: vec2<f32>) -> f32 {
 
 // The rise over two spacings along X and Z, in the terrain's frame.
 fn slope(at: vec2<f32>) -> vec2<f32> {
-    let s = lod.spacing;
+    let s = lod_spacing();
     return vec2(
         height(at + vec2(s, 0.0)) - height(at - vec2(s, 0.0)),
         height(at + vec2(0.0, s)) - height(at - vec2(0.0, s)),
@@ -78,41 +245,43 @@ fn slope(at: vec2<f32>) -> vec2<f32> {
 // The world normal: the frame's inverse transpose turns it.
 fn normal(at: vec2<f32>) -> vec3<f32> {
     let d = slope(at);
-    let local = vec3(-d.x, 2.0 * lod.spacing, -d.y);
-    return normalize((transpose(lod.terrain_from_world) * vec4(local, 0.0)).xyz);
+    let local = vec3(-d.x, 2.0 * lod_spacing(), -d.y);
+    return normalize((transpose(lod_terrain_from_world()) * vec4(local, 0.0)).xyz);
 }
 
 fn tangent(at: vec2<f32>) -> vec4<f32> {
-    let local = vec3(2.0 * lod.spacing, slope(at).x, 0.0);
-    return vec4(normalize((lod.world_from_terrain * vec4(local, 0.0)).xyz), 1.0);
+    let local = vec3(2.0 * lod_spacing(), slope(at).x, 0.0);
+    return vec4(normalize((lod_world_from_terrain() * vec4(local, 0.0)).xyz), 1.0);
 }
 
 // Where a grid vertex lands in the terrain's frame: lifted, and morphed by
 // its distance.
 fn place(grid: vec2<f32>, instance: u32) -> vec3<f32> {
-    let part = lod.terrain_from_world * mesh_functions::get_world_from_local(instance);
+    let part = lod_terrain_from_world() * mesh_functions::get_world_from_local(instance);
     let corner = part[3].xz;
     let cell = length(part[0].xyz);
-    let last = lod.origin + (vec2<f32>(textureDimensions(heights)) - 1.0) * lod.spacing;
-    var at = clamp(corner + grid * cell, lod.origin, last);
-    let reach = cell * lod.reach_cells;
-    let away = distance(lod.eye, vec3(at.x, height(at), at.y));
-    let k = clamp((away - reach * lod.morph) / (reach * (0.99 - lod.morph)), 0.0, 1.0);
+    let last = lod_origin() + (vec2<f32>(heights_dims()) - 1.0) * lod_spacing();
+    var at = clamp(corner + grid * cell, lod_origin(), last);
+    let reach = cell * lod_reach_cells();
+    let away = distance(lod_eye(), vec3(at.x, height(at), at.y));
+    let k = clamp((away - reach * lod_morph()) / (reach * (0.99 - lod_morph())), 0.0, 1.0);
     let odd = fract(grid * 0.5) * 2.0;
-    at = clamp(corner + (grid - odd * k) * cell, lod.origin, last);
+    at = clamp(corner + (grid - odd * k) * cell, lod_origin(), last);
     return vec3(at.x, height(at), at.y);
 }
 
 @vertex
 fn vertex(v: Vertex) -> VertexOutput {
+@if(BINDLESS)
+    material_slot = mesh[v.instance_index].material_and_lightmap_bind_group_slot & 0xffffu;
     var out: VertexOutput;
     let local = place(v.position.xz, v.instance_index);
-    let w = (lod.world_from_terrain * vec4(local, 1.0)).xyz;
+    let w = (lod_world_from_terrain() * vec4(local, 1.0)).xyz;
     out.world_position = vec4(w, 1.0);
     out.position = position_world_to_clip(w);
     out.world_normal = normal(local.xz);
 @if(VERTEX_UVS_A)
-    out.uv = (local.xz - lod.origin) / lod.uv_meters;
+    out.uv = (local.xz - lod_origin()) / lod_uv_meters();
 @if(VERTEX_TANGENTS)
     out.world_tangent = tangent(local.xz);
 @if(VERTEX_OUTPUT_INSTANCE_INDEX)
@@ -148,11 +317,11 @@ fn drift(p: vec2<f32>) -> f32 {
 }
 
 fn vary(color: vec3<f32>, p: vec3<f32>) -> vec3<f32> {
-    let amount = splat.variation.x;
+    let amount = splat_variation().x;
     if amount <= 0.0 {
         return color;
     }
-    let q = p.xz / splat.variation.y;
+    let q = p.xz / splat_variation().y;
     let light = drift(q);
     let warm = drift(q * 0.7 + vec2(113.0, -71.0));
     let dry = vec3(1.12, 1.0, 0.8);
@@ -176,11 +345,11 @@ fn axes(n: vec3<f32>) -> vec3<f32> {
 }
 
 fn tangent_normal(layer: u32, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec3<f32> {
-    return textureSampleGrad(normal_layers, layer_sampler, uv, layer, dx, dy).xyz * 2.0 - 1.0;
+    return normal_layers_grad(uv, layer, dx, dy).xyz * 2.0 - 1.0;
 }
 
 fn triplanar(layer: u32, p: vec3<f32>, n: vec3<f32>, b: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) -> Read {
-    let tile = splat.tiles[layer].x;
+    let tile = splat_tiles_at(i32(layer)).x;
     let q = p / tile;
     let qx = dpx / tile;
     let qy = dpy / tile;
@@ -192,24 +361,24 @@ fn triplanar(layer: u32, p: vec3<f32>, n: vec3<f32>, b: vec3<f32>, dpx: vec3<f32
         let uv = q.zy;
         let t = tangent_normal(layer, uv, qx.zy, qy.zy);
         let w = vec3(t.xy + n.zy, abs(t.z) * n.x).zyx;
-        out.color += textureSampleGrad(base_layers, layer_sampler, uv, layer, qx.zy, qy.zy).rgb * b.x;
-        out.rough += textureSampleGrad(rough_layers, layer_sampler, uv, layer, qx.zy, qy.zy).gb * b.x;
+        out.color += base_layers_grad(uv, layer, qx.zy, qy.zy).rgb * b.x;
+        out.rough += rough_layers_grad(uv, layer, qx.zy, qy.zy).gb * b.x;
         joined += w * b.x;
     }
     if b.y > 0.0 {
         let uv = q.xz;
         let t = tangent_normal(layer, uv, qx.xz, qy.xz);
         let w = vec3(t.xy + n.xz, abs(t.z) * n.y).xzy;
-        out.color += textureSampleGrad(base_layers, layer_sampler, uv, layer, qx.xz, qy.xz).rgb * b.y;
-        out.rough += textureSampleGrad(rough_layers, layer_sampler, uv, layer, qx.xz, qy.xz).gb * b.y;
+        out.color += base_layers_grad(uv, layer, qx.xz, qy.xz).rgb * b.y;
+        out.rough += rough_layers_grad(uv, layer, qx.xz, qy.xz).gb * b.y;
         joined += w * b.y;
     }
     if b.z > 0.0 {
         let uv = q.xy;
         let t = tangent_normal(layer, uv, qx.xy, qy.xy);
         let w = vec3(t.xy + n.xy, abs(t.z) * n.z);
-        out.color += textureSampleGrad(base_layers, layer_sampler, uv, layer, qx.xy, qy.xy).rgb * b.z;
-        out.rough += textureSampleGrad(rough_layers, layer_sampler, uv, layer, qx.xy, qy.xy).gb * b.z;
+        out.color += base_layers_grad(uv, layer, qx.xy, qy.xy).rgb * b.z;
+        out.rough += rough_layers_grad(uv, layer, qx.xy, qy.xy).gb * b.z;
         joined += w * b.z;
     }
     out.normal = normalize(joined);
@@ -221,9 +390,11 @@ fn fragment(
     vertex_output: VertexOutput,
     @builtin(front_facing) is_front: bool,
 ) -> FragmentOutput {
-    let at = (lod.terrain_from_world * vertex_output.world_position).xz;
+@if(BINDLESS)
+    material_slot = mesh[vertex_output.instance_index].material_and_lightmap_bind_group_slot & 0xffffu;
+    let at = (lod_terrain_from_world() * vertex_output.world_position).xz;
     // An open cell, a tunnel's mouth, is not drawn.
-    if texel(vec2<i32>(floor((at - lod.origin) / lod.spacing))).y > 0.5 {
+    if texel(vec2<i32>(floor((at - lod_origin()) / lod_spacing()))).y > 0.5 {
         discard;
     }
     var input = vertex_output;
@@ -232,12 +403,12 @@ fn fragment(
     input.world_tangent = tangent(at);
     var pbr_input = pbr_input_from_standard_material(input, is_front);
 
-    if splat.count > 0u {
-        let meters = (at - lod.origin) * splat.uv_meters;
+    if splat_count() > 0u {
+        let meters = (at - lod_origin()) * splat_uv_meters();
         // One weight texel sits on each height sample of the base grid.
-        let w = (meters / splat.spacing + 0.5) / splat.grid;
-        let first = textureSample(weight_maps, weight_sampler, w, 0);
-        let second = textureSample(weight_maps, weight_sampler, w, 1);
+        let w = (meters / splat_spacing() + 0.5) / splat_grid();
+        let first = weight_maps_level(weight_uv(w), 0u, 0.0);
+        let second = weight_maps_level(weight_uv(w), 1u, 0.0);
         let n = normalize(input.world_normal);
         let b = axes(n);
         let p = vertex_output.world_position.xyz;
@@ -250,7 +421,7 @@ fn fragment(
         let my = dpdy(meters);
         let flat_ground = b.y > 0.98;
         let tbn = calculate_tbn_mikktspace(input.world_normal, tangent(at));
-        for (var layer = 0u; layer < splat.count; layer += 1u) {
+        for (var layer = 0u; layer < splat_count(); layer += 1u) {
             var weight = 1.0;
             if layer > 4u {
                 weight = second[layer - 5u];
@@ -258,13 +429,13 @@ fn fragment(
                 weight = first[layer - 1u];
             }
             if flat_ground {
-                let tile = splat.tiles[layer].x;
+                let tile = splat_tiles_at(i32(layer)).x;
                 let uv = meters / tile;
                 let dx = mx / tile;
                 let dy = my / tile;
-                color = mix(color, textureSampleGrad(base_layers, layer_sampler, uv, layer, dx, dy).rgb, weight);
+                color = mix(color, base_layers_grad(uv, layer, dx, dy).rgb, weight);
                 bump = mix(bump, tbn * tangent_normal(layer, uv, dx, dy), weight);
-                rough = mix(rough, textureSampleGrad(rough_layers, layer_sampler, uv, layer, dx, dy).gb, weight);
+                rough = mix(rough, rough_layers_grad(uv, layer, dx, dy).gb, weight);
             } else if weight > 0.0 {
                 let read = triplanar(layer, p, n, b, dpx, dpy);
                 color = mix(color, read.color, weight);
@@ -279,12 +450,26 @@ fn fragment(
         pbr_input.N = normalize(bump);
     }
 
-    var out: FragmentOutput;
-    if (pbr_input.material.flags & STANDARD_MATERIAL_FLAGS_UNLIT_BIT) == 0u {
-        out.color = apply_pbr_lighting(pbr_input);
-    } else {
-        out.color = pbr_input.material.base_color;
+@if(PREPASS_PIPELINE)
+    {
+        return deferred_output(vertex_output, pbr_input);
     }
-    out.color = main_pass_post_lighting_processing(pbr_input, out.color);
-    return out;
+@if(!PREPASS_PIPELINE)
+    {
+        var out: FragmentOutput;
+        if (pbr_input.material.flags & STANDARD_MATERIAL_FLAGS_UNLIT_BIT) == 0u {
+            out.color = apply_pbr_lighting(pbr_input);
+        } else {
+            out.color = pbr_input.material.base_color;
+        }
+        out.color = main_pass_post_lighting_processing(pbr_input, out.color);
+        return out;
+    }
+}
+
+// The layer sampler repeats: hold weight reads half a texel inside the map so its edges do not
+// wrap around to the far side.
+fn weight_uv(uv: vec2<f32>) -> vec2<f32> {
+    let half = 0.5 / vec2<f32>(weight_maps_dims());
+    return clamp(uv, half, 1.0 - half);
 }

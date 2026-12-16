@@ -215,6 +215,14 @@ impl From<MapCut> for Cut {
     }
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum ViewDetail {
+    #[default]
+    Auto,
+    Full,
+}
+
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct ViewMap {
@@ -231,6 +239,16 @@ pub(super) struct ViewMap {
     pub(super) map_light: Option<bool>,
     /// Restrict rendering to these visible entity IDs if supplied.
     pub(super) entity_ids: Option<Vec<String>>,
+    /// Restrict rendering to the visible members of these groups. With
+    /// `kinds` or `entity_ids` too, what any of them names is drawn.
+    pub(super) groups: Option<Vec<String>>,
+    /// Restrict rendering to visible entities of these kinds, such as
+    /// `terrain`, `road`, `building` or `ground`.
+    pub(super) kinds: Option<Vec<String>>,
+    /// `auto` (the default) draws what is far away, or small in the picture,
+    /// at its kind's simpler far level, so a whole city fits; `full` draws
+    /// everything as generated.
+    pub(super) detail: Option<ViewDetail>,
     /// Defaults to visual geometry.
     pub(super) scope: Option<MapGeometryScope>,
     /// Width in pixels (64–2048). Defaults to 768.

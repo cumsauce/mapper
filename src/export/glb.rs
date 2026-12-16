@@ -409,7 +409,7 @@ pub(super) fn encode_glb(
     let mut drawn = Vec::new();
     // Each part's nodes at its origin, and where it goes.
     let mut parts: BTreeMap<String, ([f32; 3], Vec<Value>)> = BTreeMap::new();
-    for node in super::levels::levels(project, meshes) {
+    for node in super::levels::levels(project, meshes, true) {
         let primitives = w.primitives(project, &node.meshes, project_root)?;
         if primitives.is_empty() {
             continue;

@@ -207,8 +207,135 @@ pub(super) fn join(
     to.indices.extend(mesh.indices.iter().map(|i| i + base));
 }
 
-/// The nodes to draw.
-pub(super) fn levels(project: &crate::Project, meshes: &[EvaluatedMesh]) -> Vec<Node> {
+/// What one entity's meshes reduce to: its near level and its far one.
+type Reduced = (Vec<EvaluatedMesh>, Vec<EvaluatedMesh>);
+
+/// Reduced levels kept between calls, by what they were made from. A viewer
+/// asks again after every edit, and an edit changes few entities.
+#[derive(Default)]
+struct Kept {
+    turn: u64,
+    by: std::collections::HashMap<u64, (u64, std::sync::Arc<Reduced>)>,
+}
+
+static KEPT: std::sync::LazyLock<std::sync::Mutex<Kept>> =
+    std::sync::LazyLock::new(Default::default);
+
+/// Entries not asked for in this many calls are dropped.
+const KEEP_TURNS: u64 = 4;
+
+fn signature(meshes: &[&EvaluatedMesh], far: Option<Far>) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    far.map(|f| [f.from_m, f.error_m, f.smallest_m].map(f32::to_bits))
+        .hash(&mut h);
+    for mesh in meshes {
+        mesh.material.hash(&mut h);
+        mesh.natural_tile.hash(&mut h);
+        (mesh.detail as u8).hash(&mut h);
+        mesh.indices.hash(&mut h);
+        for list in [&mesh.positions, &mesh.normals] {
+            list.len().hash(&mut h);
+            for p in list.iter() {
+                p.map(f32::to_bits).hash(&mut h);
+            }
+        }
+        for uv in &mesh.uvs {
+            uv.map(f32::to_bits).hash(&mut h);
+        }
+    }
+    h.finish()
+}
+
+/// Starts a call: entries last used long ago go.
+fn turn() -> u64 {
+    let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+    kept.turn += 1;
+    let now = kept.turn;
+    kept.by.retain(|_, (used, _)| *used + KEEP_TURNS >= now);
+    now
+}
+
+/// `make`'s result for `key`, made once.
+fn kept(key: u64, now: u64, make: impl FnOnce() -> Reduced) -> std::sync::Arc<Reduced> {
+    if let Some((used, found)) = KEPT
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .by
+        .get_mut(&key)
+    {
+        *used = now;
+        return found.clone();
+    }
+    let made = std::sync::Arc::new(make());
+    KEPT.lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .by
+        .insert(key, (now, made.clone()));
+    made
+}
+
+/// One mesh with fewer triangles: its corners gathered into cells `cell`
+/// meters across (twice that in height) and each cell's drawn at their
+/// middle. Linear in the mesh, for a viewer drawing a large terrain small;
+/// what it draws is within a cell of where it was.
+pub(crate) fn coarse(mesh: &EvaluatedMesh, cell: f32) -> EvaluatedMesh {
+    let mut out = empty_like(mesh);
+    if !(cell > 0.) {
+        return mesh.clone();
+    }
+    let mut cells: std::collections::HashMap<[i32; 3], u32> = Default::default();
+    let mut counts: Vec<f32> = Vec::new();
+    let mut of = Vec::with_capacity(mesh.positions.len());
+    for (i, p) in mesh.positions.iter().enumerate() {
+        let key = [
+            (p[0] / cell).floor() as i32,
+            (p[1] / (cell * 2.)).floor() as i32,
+            (p[2] / cell).floor() as i32,
+        ];
+        let at = *cells.entry(key).or_insert_with(|| {
+            out.positions.push([0.; 3]);
+            out.normals.push([0.; 3]);
+            out.uvs.push([0.; 2]);
+            counts.push(0.);
+            counts.len() as u32 - 1
+        });
+        let k = at as usize;
+        let n = mesh.normals.get(i).copied().unwrap_or([0., 1., 0.]);
+        let uv = mesh.uvs.get(i).copied().unwrap_or_default();
+        for a in 0..3 {
+            out.positions[k][a] += p[a];
+            out.normals[k][a] += n[a];
+        }
+        out.uvs[k][0] += uv[0];
+        out.uvs[k][1] += uv[1];
+        counts[k] += 1.;
+        of.push(at);
+    }
+    for (k, count) in counts.iter().enumerate() {
+        out.positions[k] = out.positions[k].map(|v| v / count);
+        out.uvs[k] = out.uvs[k].map(|v| v / count);
+        let n = out.normals[k];
+        let length = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+        out.normals[k] = if length > 1e-6 {
+            n.map(|v| v / length)
+        } else {
+            [0., 1., 0.]
+        };
+    }
+    for t in mesh.indices.as_chunks::<3>().0 {
+        let c = t.map(|i| of[i as usize]);
+        if c[0] != c[1] && c[1] != c[2] && c[2] != c[0] {
+            out.indices.extend(c);
+        }
+    }
+    out
+}
+
+/// The nodes to draw. With `cells`, what has no far level is joined by
+/// material into square cells (fewest draws, for a game); without, every
+/// entity keeps a node of its own (for an editor, which selects by entity).
+pub(super) fn levels(project: &crate::Project, meshes: &[EvaluatedMesh], cells: bool) -> Vec<Node> {
     let mut authored = Node {
         name: "authored".into(),
         part: "authored".into(),
@@ -236,31 +363,35 @@ pub(super) fn levels(project: &crate::Project, meshes: &[EvaluatedMesh]) -> Vec<
     // The near level is all but the patches made for the distance, the far
     // level all but those made for close up, simplified. Without a far level
     // the near one is drawn at every distance and `far` patches never.
+    let now = turn();
     let reduced = parallel(&made, |(meshes, far)| {
-        let without = |detail: Detail| -> Vec<&EvaluatedMesh> {
-            meshes
-                .iter()
-                .copied()
-                .filter(|m| m.detail != detail)
-                .collect()
-        };
-        let near = reduce(&without(Detail::Far), CLEAN_M, 0.);
-        let distant = far
-            .map(|far| reduce(&without(Detail::Near), far.error_m, far.smallest_m))
-            .unwrap_or_default();
-        (near, distant)
+        kept(signature(meshes, *far), now, || {
+            let without = |detail: Detail| -> Vec<&EvaluatedMesh> {
+                meshes
+                    .iter()
+                    .copied()
+                    .filter(|m| m.detail != detail)
+                    .collect()
+            };
+            let near = reduce(&without(Detail::Far), CLEAN_M, 0.);
+            let distant = far
+                .map(|far| reduce(&without(Detail::Near), far.error_m, far.smallest_m))
+                .unwrap_or_default();
+            (near, distant)
+        })
     });
     // Meshes without levels are joined by material in the cell of their
     // entity's middle. An entity with levels is two nodes of its own at its
     // middle, so the distance a game measures is to it.
     // By cell, then by material and whether it is solid.
     type Cell = BTreeMap<(Option<String>, bool), EvaluatedMesh>;
-    let mut cells: BTreeMap<(i64, i64), Cell> = BTreeMap::new();
+    let mut grid: BTreeMap<(i64, i64), Cell> = BTreeMap::new();
     let mut nodes = Vec::new();
     if !authored.meshes.is_empty() {
         nodes.push(authored);
     }
-    for ((meshes, far), (near, distant)) in made.iter().zip(reduced) {
+    for ((meshes, far), reduced) in made.iter().zip(reduced) {
+        let (near, distant) = (reduced.0.clone(), reduced.1.clone());
         let (mut lo, mut hi) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
         for p in meshes.iter().flat_map(|m| &m.positions) {
             for a in 0..3 {
@@ -269,15 +400,31 @@ pub(super) fn levels(project: &crate::Project, meshes: &[EvaluatedMesh]) -> Vec<
             }
         }
         let middle: [f32; 3] = std::array::from_fn(|a| (lo[a] + hi[a]) / 2.);
+        let id = &meshes[0].entity_id;
         let Some(far) = far else {
+            if !cells {
+                let mut joined = BTreeMap::new();
+                for out in near {
+                    join(&mut joined, out, middle);
+                }
+                if !joined.is_empty() {
+                    nodes.push(Node {
+                        name: id.clone(),
+                        part: id.clone(),
+                        translation: middle,
+                        level: Level::Always,
+                        meshes: joined.into_values().collect(),
+                    });
+                }
+                continue;
+            }
             let [x, z] = [middle[0], middle[2]].map(|v| (v / CELL).floor() as i64);
             let at = [(x as f32 + 0.5) * CELL, 0., (z as f32 + 0.5) * CELL];
             for out in near {
-                join(cells.entry((x, z)).or_default(), out, at);
+                join(grid.entry((x, z)).or_default(), out, at);
             }
             continue;
         };
-        let id = &meshes[0].entity_id;
         for (level, meshes) in [
             (Level::Near(far.from_m), near),
             (Level::Far(far.from_m), distant),
@@ -301,7 +448,7 @@ pub(super) fn levels(project: &crate::Project, meshes: &[EvaluatedMesh]) -> Vec<
             }
         }
     }
-    for ((x, z), meshes) in cells {
+    for ((x, z), meshes) in grid {
         nodes.push(Node {
             name: format!("cell {x} {z}"),
             part: format!("cell {x} {z}"),

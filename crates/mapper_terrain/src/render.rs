@@ -21,9 +21,48 @@ mod layered;
 mod loader;
 #[path = "lod.rs"]
 mod lod;
-pub use cdlod::{LodHeights, LodPatch, TerrainLod, TerrainLodMaterial};
+#[path = "tangents.rs"]
+mod tangents;
+pub use cdlod::{LodHeights, LodPatch, TerrainLod, TerrainLodCamera, TerrainLodMaterial};
 pub use layered::{LayeredMaterial, LayeredSurface};
 pub use lod::{FADE, Lod};
+
+/// The heights files exported beside a scene (`NAME.terrain-N.heights`). A painted terrain in a
+/// loaded scene whose corner and extent are one of these draws from it with continuous levels of
+/// detail ([`TerrainLod`]), as game terrain usually draws, instead of as its exported mesh: each
+/// shadow cascade and view then draws the patches it sees, at the detail their distance needs,
+/// where the mesh was drawn whole into every one. The mesh stays, undrawn
+/// ([`DrawnFromHeights`]), for ray casts and anything that reads its triangles. Insert the
+/// heights before the scene's textures have loaded.
+#[derive(Resource, Clone)]
+pub struct ExportedHeights {
+    pub heights: Vec<std::sync::Arc<crate::heights::Heights>>,
+    /// [`TerrainLod::detail`] for the terrains drawn from them.
+    pub detail: f32,
+}
+
+impl Default for ExportedHeights {
+    fn default() -> Self {
+        Self { heights: Vec::new(), detail: 4. }
+    }
+}
+
+impl ExportedHeights {
+    /// The heights whose corner is `corner` and extent `extent`, within half a sample.
+    pub fn matching(&self, corner: Vec2, extent: Vec2) -> Option<std::sync::Arc<crate::heights::Heights>> {
+        self.heights
+            .iter()
+            .find(|h| {
+                let near = |a: Vec2, b: Vec2| (a - b).abs().max_element() <= h.spacing * 0.5;
+                near(Vec2::from(h.origin), corner) && near(Vec2::from(h.extent()), extent)
+            })
+            .cloned()
+    }
+}
+
+/// A painted terrain mesh drawn from its exported heights instead (see [`ExportedHeights`]).
+#[derive(Component)]
+pub struct DrawnFromHeights;
 
 /// Registers the terrain material and applies it to exported Mapper scenes,
 /// and switches their cells between near and far levels by distance.
@@ -41,7 +80,16 @@ impl Plugin for MapperTerrainPlugin {
             MaterialPlugin::<TerrainLodMaterial>::default(),
         ))
         .init_resource::<TerrainVariation>()
-        .add_systems(Update, (cdlod::start, cdlod::update).chain())
+        .init_resource::<ExportedHeights>()
+        // After transforms settle, so patches follow this frame's camera, and before visibility,
+        // so new patches are seen the frame they appear.
+        .add_systems(
+            PostUpdate,
+            (cdlod::start, cdlod::update)
+                .chain()
+                .after(bevy::transform::TransformSystems::Propagate)
+                .before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate),
+        )
         .add_systems(
             Update,
             sync_variation.run_if(resource_changed::<TerrainVariation>),
@@ -81,15 +129,21 @@ impl Plugin for MapperTerrainPlugin {
             .get_resource::<GltfExtensionHandlers>()
             .map(|e| e.0.clone())
             .unwrap_or_default();
-        app.register_asset_loader(loader::MapperGlbLoader(GltfLoader {
-            supported_compressed_formats,
-            custom_vertex_attributes: Default::default(),
-            default_sampler,
-            default_convert_coordinates: Default::default(),
-            extensions,
-            default_skinned_mesh_bounds_policy: Default::default(),
-            default_mesh_compression: bevy::mesh::MeshCompressionArgs::none(),
-        }));
+        let kept = loader::KeptTextures::default();
+        app.insert_resource(kept.clone())
+            .add_systems(Last, loader::forget_textures);
+        app.register_asset_loader(loader::MapperGlbLoader(
+            GltfLoader {
+                supported_compressed_formats,
+                custom_vertex_attributes: Default::default(),
+                default_sampler,
+                default_convert_coordinates: Default::default(),
+                extensions,
+                default_skinned_mesh_bounds_policy: Default::default(),
+                default_mesh_compression: bevy::mesh::MeshCompressionArgs::none(),
+            },
+            kept,
+        ));
     }
 }
 
@@ -171,23 +225,33 @@ impl SplatMaps<'_> {
 pub type TerrainMaterial = ExtendedMaterial<StandardMaterial, TerrainSplat>;
 
 /// A painted terrain's splat map, blended on the GPU by `terrain.wesl`.
+// Bindless, so the material's textures and samplers sit in binding arrays: as plain bindings,
+// with the standard material's own, they pass Metal's 16 samplers per shader stage. The index
+// table's order is the shader's `*Indices` struct.
 #[derive(Asset, AsBindGroup, Reflect, Debug, Clone)]
+#[data(50, SplatParams, binding_array(101))]
+#[bindless(index_table(range(50..56), binding(100)))]
 pub struct TerrainSplat {
-    #[uniform(100)]
     params: SplatParams,
-    #[texture(101, dimension = "2d_array")]
-    #[sampler(102)]
+    #[texture(51, dimension = "2d_array")]
+    #[sampler(52)]
     base: Handle<Image>,
-    #[texture(103, dimension = "2d_array")]
+    #[texture(53, dimension = "2d_array")]
     normal: Handle<Image>,
-    #[texture(104, dimension = "2d_array")]
+    #[texture(54, dimension = "2d_array")]
     metal_rough: Handle<Image>,
-    #[texture(105, dimension = "2d_array")]
-    #[sampler(106)]
+    /// Read with `base`'s sampler.
+    #[texture(55, dimension = "2d_array")]
     weights: Handle<Image>,
 }
 
-#[derive(ShaderType, Reflect, Debug, Clone)]
+impl From<&TerrainSplat> for SplatParams {
+    fn from(splat: &TerrainSplat) -> Self {
+        splat.params.clone()
+    }
+}
+
+#[derive(ShaderType, Reflect, Debug, Clone, Default)]
 pub(crate) struct SplatParams {
     grid: Vec2,
     spacing: f32,
@@ -247,6 +311,10 @@ impl MaterialExtension for TerrainSplat {
         AssetPath::from_path_buf(embedded_path!("terrain.wesl"))
             .with_source("embedded")
             .into()
+    }
+    // The same shader writes the G-buffer in deferred rendering.
+    fn deferred_fragment_shader() -> ShaderRef {
+        Self::fragment_shader()
     }
 }
 
@@ -311,13 +379,38 @@ fn mips(width: u32, height: u32, pixels: &[u8], color: bool) -> (Vec<u8>, u32) {
 pub fn texture([width, height, layers]: [u32; 3], pixels: &[u8], kind: Kind) -> Image {
     let mut data = Vec::new();
     let mut levels = 1;
-    for layer in pixels.chunks_exact((width * height * 4) as usize) {
-        if kind == Kind::Weights {
-            data.extend_from_slice(layer);
-        } else {
-            let (chain, count) = mips(width, height, layer, kind == Kind::Color);
+    let key = (kind != Kind::Weights).then(|| {
+        let shape: Vec<u8> = [width, height, layers, kind as u32].iter().flat_map(|v| v.to_le_bytes()).collect();
+        crate::cache::key(&[b"mips 1", &shape, pixels])
+    });
+    if let Some(kept) = key.as_deref().and_then(|key| crate::cache::get("mips", key, None)) {
+        levels = kept[0] as u32;
+        data = kept[1..].to_vec();
+    } else {
+        let layer_bytes = (width * height * 4) as usize;
+        let chains: Vec<(Vec<u8>, u32)> = std::thread::scope(|scope| {
+            let jobs: Vec<_> = pixels
+                .chunks_exact(layer_bytes)
+                .map(|layer| {
+                    scope.spawn(move || {
+                        if kind == Kind::Weights {
+                            (layer.to_vec(), 1)
+                        } else {
+                            mips(width, height, layer, kind == Kind::Color)
+                        }
+                    })
+                })
+                .collect();
+            jobs.into_iter().map(|j| j.join().expect("mip thread")).collect()
+        });
+        for (chain, count) in chains {
             data.extend(chain);
             levels = count;
+        }
+        if let Some(key) = &key {
+            let mut kept = vec![levels as u8];
+            kept.extend_from_slice(&data);
+            crate::cache::put("mips", key, &kept);
         }
     }
     let mut image = Image::new_uninit(

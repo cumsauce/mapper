@@ -1,13 +1,20 @@
 // Road and worn surfaces: the shader form of `surface.rs`, which draws the
 // same thing without a GPU. Change them together. The mesh's UVs are meters,
 // across and along.
+import bevy_render::bindless::{bindless_samplers_filtering, bindless_textures_2d, bindless_textures_2d_array};
+import bevy_pbr::render::mesh_bindings::mesh;
+import bevy_pbr::render::pbr_fragment::pbr_input_from_standard_material;
+// The deferred pass (the live window's) writes the G-buffer from the same inputs; the forward
+// pass lights here.
+@if(PREPASS_PIPELINE)
+import bevy_pbr::{
+    prepass::io::{FragmentOutput, VertexOutput},
+    deferred::functions::deferred_output,
+};
+@else
 import bevy_pbr::render::{
     forward_io::{FragmentOutput, VertexOutput},
-    pbr_fragment::pbr_input_from_standard_material,
-    pbr_functions::{
-        apply_pbr_lighting,
-        main_pass_post_lighting_processing,
-    },
+    pbr_functions::{apply_pbr_lighting, main_pass_post_lighting_processing},
     pbr_types::STANDARD_MATERIAL_FLAGS_UNLIT_BIT,
 };
 
@@ -54,12 +61,142 @@ struct Surface {
     marks: array<Mark, 128>,
 }
 
-@group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> road: Surface;
-@group(constants::MATERIAL_BIND_GROUP) @binding(101) var base_slots: texture_2d_array<f32>;
-@group(constants::MATERIAL_BIND_GROUP) @binding(102) var slot_sampler: sampler;
-@group(constants::MATERIAL_BIND_GROUP) @binding(103) var normal_slots: texture_2d_array<f32>;
-@group(constants::MATERIAL_BIND_GROUP) @binding(104) var rough_slots: texture_2d_array<f32>;
-@group(constants::MATERIAL_BIND_GROUP) @binding(105) var noise_map: texture_2d<f32>;
+// Material bindings, bindless or not: every read of the material's data and textures goes
+// through these functions. Keep the bindings and the `*Indices` struct in step with the
+// material's `#[bindless]`, `#[data]` and `#[texture]` attributes in Rust.
+
+struct RoadIndices {
+    material: u32,
+    base: u32,
+    sampler_: u32,
+    normal: u32,
+    rough: u32,
+    noise: u32,
+}
+@if(BINDLESS) {
+@group(constants::MATERIAL_BIND_GROUP) @binding(100) var<storage> material_indices_ext: array<RoadIndices>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(101) var<storage> material_data: array<Surface>;
+}
+@else {
+@group(constants::MATERIAL_BIND_GROUP) @binding(50) var<uniform> material_data_u: Surface;
+@group(constants::MATERIAL_BIND_GROUP) @binding(51) var base_slots: texture_2d_array<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(52) var slot_sampler: sampler;
+@group(constants::MATERIAL_BIND_GROUP) @binding(53) var normal_slots: texture_2d_array<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(54) var rough_slots: texture_2d_array<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(55) var noise_map: texture_2d<f32>;
+}
+@if(BINDLESS)
+var<private> material_slot: u32;
+
+fn material_now() -> u32 {
+@if(BINDLESS)
+    return material_indices_ext[material_slot].material;
+@if(!BINDLESS)
+    return 0u;
+}
+fn road_clear() -> f32 {
+@if(BINDLESS)
+    return material_data[material_now()].clear;
+@if(!BINDLESS)
+    return material_data_u.clear;
+}
+fn road_feather() -> vec2<f32> {
+@if(BINDLESS)
+    return material_data[material_now()].feather;
+@if(!BINDLESS)
+    return material_data_u.feather;
+}
+fn road_marks_at(i: i32) -> Mark {
+@if(BINDLESS)
+    return material_data[material_now()].marks[i];
+@if(!BINDLESS)
+    return material_data_u.marks[i];
+}
+fn road_paths_at(i: i32) -> Path {
+@if(BINDLESS)
+    return material_data[material_now()].paths[i];
+@if(!BINDLESS)
+    return material_data_u.paths[i];
+}
+fn road_seed() -> u32 {
+@if(BINDLESS)
+    return material_data[material_now()].seed;
+@if(!BINDLESS)
+    return material_data_u.seed;
+}
+fn road_shape() -> vec4<f32> {
+@if(BINDLESS)
+    return material_data[material_now()].shape;
+@if(!BINDLESS)
+    return material_data_u.shape;
+}
+fn road_state() -> vec4<f32> {
+@if(BINDLESS)
+    return material_data[material_now()].state;
+@if(!BINDLESS)
+    return material_data_u.state;
+}
+fn road_tiles() -> vec4<f32> {
+@if(BINDLESS)
+    return material_data[material_now()].tiles;
+@if(!BINDLESS)
+    return material_data_u.tiles;
+}
+fn road_tiles_at(i: i32) -> f32 {
+@if(BINDLESS)
+    return material_data[material_now()].tiles[i];
+@if(!BINDLESS)
+    return material_data_u.tiles[i];
+}
+fn road_tracks_at(i: i32) -> Track {
+@if(BINDLESS)
+    return material_data[material_now()].tracks[i];
+@if(!BINDLESS)
+    return material_data_u.tracks[i];
+}
+fn base_slots_grad(uv: vec2<f32>, layer: u32, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> {
+@if(BINDLESS)
+    return textureSampleGrad(bindless_textures_2d_array[material_indices_ext[material_slot].base], bindless_samplers_filtering[material_indices_ext[material_slot].sampler_], uv, layer, dx, dy);
+@if(!BINDLESS)
+    return textureSampleGrad(base_slots, slot_sampler, uv, layer, dx, dy);
+}
+fn base_slots_sample(uv: vec2<f32>, layer: u32) -> vec4<f32> {
+@if(BINDLESS)
+    return textureSample(bindless_textures_2d_array[material_indices_ext[material_slot].base], bindless_samplers_filtering[material_indices_ext[material_slot].sampler_], uv, layer);
+@if(!BINDLESS)
+    return textureSample(base_slots, slot_sampler, uv, layer);
+}
+fn noise_map_level(uv: vec2<f32>, level: f32) -> vec4<f32> {
+@if(BINDLESS)
+    return textureSampleLevel(bindless_textures_2d[material_indices_ext[material_slot].noise], bindless_samplers_filtering[material_indices_ext[material_slot].sampler_], uv, level);
+@if(!BINDLESS)
+    return textureSampleLevel(noise_map, slot_sampler, uv, level);
+}
+fn normal_slots_grad(uv: vec2<f32>, layer: u32, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> {
+@if(BINDLESS)
+    return textureSampleGrad(bindless_textures_2d_array[material_indices_ext[material_slot].normal], bindless_samplers_filtering[material_indices_ext[material_slot].sampler_], uv, layer, dx, dy);
+@if(!BINDLESS)
+    return textureSampleGrad(normal_slots, slot_sampler, uv, layer, dx, dy);
+}
+fn normal_slots_sample(uv: vec2<f32>, layer: u32) -> vec4<f32> {
+@if(BINDLESS)
+    return textureSample(bindless_textures_2d_array[material_indices_ext[material_slot].normal], bindless_samplers_filtering[material_indices_ext[material_slot].sampler_], uv, layer);
+@if(!BINDLESS)
+    return textureSample(normal_slots, slot_sampler, uv, layer);
+}
+fn rough_slots_grad(uv: vec2<f32>, layer: u32, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> {
+@if(BINDLESS)
+    return textureSampleGrad(bindless_textures_2d_array[material_indices_ext[material_slot].rough], bindless_samplers_filtering[material_indices_ext[material_slot].sampler_], uv, layer, dx, dy);
+@if(!BINDLESS)
+    return textureSampleGrad(rough_slots, slot_sampler, uv, layer, dx, dy);
+}
+fn rough_slots_sample(uv: vec2<f32>, layer: u32) -> vec4<f32> {
+@if(BINDLESS)
+    return textureSample(bindless_textures_2d_array[material_indices_ext[material_slot].rough], bindless_samplers_filtering[material_indices_ext[material_slot].sampler_], uv, layer);
+@if(!BINDLESS)
+    return textureSample(rough_slots, slot_sampler, uv, layer);
+}
+
 
 fn hash(x: i32, y: i32, seed: u32) -> f32 {
     var h = (bitcast<u32>(x) * 0x8da6b343u) ^ (bitcast<u32>(y) * 0xd8163841u) ^ (seed * 0xcb1ab31fu);
@@ -77,7 +214,7 @@ fn noise(p: vec2<f32>, size: vec2<f32>, seed: u32) -> f32 {
     let f = q - floor(q);
     let t = f * f * (3.0 - 2.0 * f);
     let at = (vec2<f32>(i) + t + 0.5) / 256.0;
-    return textureSampleLevel(noise_map, slot_sampler, at, 0.0).r;
+    return noise_map_level(at, 0.0).r;
 }
 
 fn linear(v: vec3<f32>) -> vec3<f32> {
@@ -103,9 +240,9 @@ fn edge(a: vec2<f32>, b: vec2<f32>, p: vec2<f32>, turn: f32) -> f32 {
 }
 
 fn cover(i: u32, p: vec2<f32>, aa: f32) -> f32 {
-    let r = road.marks[i].rect;
-    let again = road.marks[i].repeats;
-    let kind = road.marks[i].look.x;
+    let r = road_marks_at(i32(i)).rect;
+    let again = road_marks_at(i32(i)).repeats;
+    let kind = road_marks_at(i32(i)).look.x;
     var inside: f32;
     if kind > 1.5 {
         let a = r.xy;
@@ -121,7 +258,7 @@ fn cover(i: u32, p: vec2<f32>, aa: f32) -> f32 {
         let along = run(p.y - select(r.z, 0.0, again.x > 0.0), again.x, again.y);
         var shifted = p.x - r.x;
         if again.z > 0.0 {
-            shifted = p.x + road.marks[i].more.y * p.y - r.x;
+            shifted = p.x + road_marks_at(i32(i)).more.y * p.y - r.x;
         }
         let across = run(shifted, again.z, again.w);
         // A repeat finer than a pixel shows as its average.
@@ -154,24 +291,24 @@ fn cover(i: u32, p: vec2<f32>, aa: f32) -> f32 {
 }
 
 fn crack(p: vec2<f32>) -> f32 {
-    let age = road.shape.y;
-    if road.state.y > 0.5 || road.shape.z >= 0.5 || age <= 0.0 {
+    let age = road_shape().y;
+    if road_state().y > 0.5 || road_shape().z >= 0.5 || age <= 0.0 {
         return 0.0;
     }
-    let field = noise(p, vec2(1.1), road.seed ^ 53u) + 0.18 * noise(p, vec2(0.2), road.seed ^ 9u);
-    let there = noise(p, vec2(3.0), road.seed ^ 89u) > 0.95 - 0.4 * age;
+    let field = noise(p, vec2(1.1), road_seed() ^ 53u) + 0.18 * noise(p, vec2(0.2), road_seed() ^ 9u);
+    let there = noise(p, vec2(3.0), road_seed() ^ 89u) > 0.95 - 0.4 * age;
     return select(0.0, 1.0, there && abs(field - 0.59) < 0.0045);
 }
 
 // 1 on a track's middle, falling to 0 at its edge and below beyond.
 fn track_profile(i: u32, x: f32) -> f32 {
-    let band = road.tracks[i].band;
+    let band = road_tracks_at(i32(i)).band;
     return 1.0 - pow((x - band.x) / band.y, 2.0);
 }
 
 // Meters from p to a wear path's segment.
 fn path_distance(i: u32, p: vec2<f32>) -> f32 {
-    let ends = road.paths[i].ends;
+    let ends = road_paths_at(i32(i)).ends;
     let d = ends.zw - ends.xy;
     let q = p - ends.xy;
     let long = dot(d, d);
@@ -184,33 +321,33 @@ fn path_distance(i: u32, p: vec2<f32>) -> f32 {
 
 // Whether p is near enough a wear path's box to feel it.
 fn path_near(i: u32, p: vec2<f32>) -> bool {
-    let ends = road.paths[i].ends;
-    let reach = road.paths[i].band.x * 1.06;
+    let ends = road_paths_at(i32(i)).ends;
+    let reach = road_paths_at(i32(i)).band.x * 1.06;
     return all(p > min(ends.xy, ends.zw) - reach) && all(p < max(ends.xy, ends.zw) + reach);
 }
 
 // 1 on a wear path's middle, falling to 0 at its edge and below beyond.
 fn path_profile(i: u32, d: f32) -> f32 {
-    return 1.0 - pow(d / road.paths[i].band.x, 2.0);
+    return 1.0 - pow(d / road_paths_at(i32(i)).band.x, 2.0);
 }
 
 // Where worn paint really lies: age leaves no edge straight.
 fn ragged(p: vec2<f32>) -> vec2<f32> {
-    let amount = max(road.state.x, road.shape.y);
-    let x = (noise(p, vec2(0.035), road.seed ^ 61u) - 0.5) * 0.06
-        + (noise(p, vec2(0.25), road.seed ^ 61u ^ 1u) - 0.5) * 0.07;
-    let y = (noise(p, vec2(0.035), road.seed ^ 69u) - 0.5) * 0.06
-        + (noise(p, vec2(0.25), road.seed ^ 69u ^ 1u) - 0.5) * 0.07;
+    let amount = max(road_state().x, road_shape().y);
+    let x = (noise(p, vec2(0.035), road_seed() ^ 61u) - 0.5) * 0.06
+        + (noise(p, vec2(0.25), road_seed() ^ 61u ^ 1u) - 0.5) * 0.07;
+    let y = (noise(p, vec2(0.035), road_seed() ^ 69u) - 0.5) * 0.06
+        + (noise(p, vec2(0.25), road_seed() ^ 69u ^ 1u) - 0.5) * 0.07;
     return p + amount * vec2(x, y);
 }
 
 // Whether paint here could belong to a layer, allowing for ragged edges.
 fn reaches(i: u32, p: vec2<f32>, margin: f32) -> bool {
-    let r = road.marks[i].rect;
+    let r = road_marks_at(i32(i)).rect;
     var low = r.xz;
     var high = r.yw;
-    if road.marks[i].look.x > 1.5 {
-        let c = road.marks[i].repeats.xy;
+    if road_marks_at(i32(i)).look.x > 1.5 {
+        let c = road_marks_at(i32(i)).repeats.xy;
         low = min(min(r.xy, r.zw), c);
         high = max(max(r.xy, r.zw), c);
     }
@@ -222,6 +359,8 @@ fn fragment(
     vertex_output: VertexOutput,
     @builtin(front_facing) is_front: bool,
 ) -> FragmentOutput {
+@if(BINDLESS)
+    material_slot = mesh[vertex_output.instance_index].material_and_lightmap_bind_group_slot & 0xffffu;
     var pbr_input = pbr_input_from_standard_material(vertex_output, is_front);
     let p = vertex_output.uv;
     // Meters a pixel covers, and how much fine detail still resolves.
@@ -233,37 +372,37 @@ fn fragment(
 
     // Only the surface's own material is read everywhere; a layer's material is
     // read where that layer lies.
-    let uv = p / road.tiles.x;
-    var color = textureSample(base_slots, slot_sampler, uv, 0).rgb;
-    var normal = textureSample(normal_slots, slot_sampler, uv, 0).xyz * 2.0 - 1.0;
-    let first = textureSample(rough_slots, slot_sampler, uv, 0).gb;
+    let uv = p / road_tiles().x;
+    var color = base_slots_sample(uv, 0).rgb;
+    var normal = normal_slots_sample(uv, 0).xyz * 2.0 - 1.0;
+    let first = rough_slots_sample(uv, 0).gb;
     var rough = first.x;
     var metal = first.y;
 
-    let width = road.shape.x;
-    let age = road.shape.y;
-    let grain = road.shape.z;
+    let width = road_shape().x;
+    let age = road_shape().y;
+    let grain = road_shape().z;
     // Grain smaller than a pixel only costs time.
     var speck = 0.5;
     if aa < 0.1 {
-        speck = noise(p, vec2(0.1), road.seed);
+        speck = noise(p, vec2(0.1), road_seed());
     }
-    let patched = noise(p, vec2(0.9), road.seed ^ 17u);
+    let patched = noise(p, vec2(0.9), road_seed() ^ 17u);
     var shade = 1.0 + grain * ((speck - 0.5) * 0.45 + (patched - 0.5) * 0.35);
     var dust = 0.0;
     if age > 0.0 {
-        let blotch = noise(p, vec2(2.6), road.seed ^ 31u) * 0.7 + noise(p, vec2(0.5), road.seed ^ 5u) * 0.3;
+        let blotch = noise(p, vec2(2.6), road_seed() ^ 31u) * 0.7 + noise(p, vec2(0.5), road_seed() ^ 5u) * 0.3;
         let dirt = clamp((blotch - 0.45) * 2.5, 0.0, 1.0) * age;
         shade *= (1.0 - 0.22 * dirt) * (1.0 + age * (speck - 0.5) * 0.18);
-        if road.state.y > 0.5 {
-            let streak = noise(p, vec2(0.22, 3.0), road.seed ^ 71u) * noise(p, vec2(1.3, 6.0), road.seed ^ 3u);
+        if road_state().y > 0.5 {
+            let streak = noise(p, vec2(0.22, 3.0), road_seed() ^ 71u) * noise(p, vec2(1.3, 6.0), road_seed() ^ 3u);
             shade *= 1.0 - 0.3 * clamp((streak - 0.28) * 3.0, 0.0, 1.0) * age;
         }
     }
     var height = (speck - 0.5) * (0.004 * age + 0.006 * grain) + (patched - 0.5) * 0.02 * grain;
-    for (var i = 0u; i < u32(road.state.z); i += 1u) {
-        let band = road.tracks[i].band;
-        let look = road.tracks[i].look;
+    for (var i = 0u; i < u32(road_state().z); i += 1u) {
+        let band = road_tracks_at(i32(i)).band;
+        let look = road_tracks_at(i32(i)).look;
         let off = p.x - band.x;
         // A rut reaches at most 1.05 of the track's half width.
         if abs(off) > band.y * 1.06 {
@@ -273,7 +412,7 @@ fn fragment(
         height -= look.x * age * whole;
         var w = whole;
         if w > 0.0 && look.w > 0.0 {
-            let blot = clamp((noise(p, vec2(0.4, 2.5), road.seed ^ 41u) - 0.35) * 2.0, 0.0, 1.0);
+            let blot = clamp((noise(p, vec2(0.4, 2.5), road_seed() ^ 41u) - 0.35) * 2.0, 0.0, 1.0);
             w *= 1.0 - look.w * (1.0 - blot);
         }
         shade *= 1.0 - age * band.z * w;
@@ -290,12 +429,12 @@ fn fragment(
     var path_sink = 0.0;
     var path_rut = 0.0;
     var path_dip = 0.0;
-    for (var i = 0u; i < u32(road.shape.w); i += 1u) {
+    for (var i = 0u; i < u32(road_shape().w); i += 1u) {
         if !path_near(i, p) {
             continue;
         }
-        let band = road.paths[i].band;
-        let look = road.paths[i].look;
+        let band = road_paths_at(i32(i)).band;
+        let look = road_paths_at(i32(i)).look;
         let d = path_distance(i, p);
         // A rut reaches at most 1.05 of the path's half width.
         if d > band.x * 1.06 {
@@ -305,7 +444,7 @@ fn fragment(
         path_sink = max(path_sink, band.w * whole);
         var w = whole;
         if w > 0.0 && look.z > 0.0 {
-            let blot = clamp((noise(p, vec2(0.4, 2.5), road.seed ^ 41u) - 0.35) * 2.0, 0.0, 1.0);
+            let blot = clamp((noise(p, vec2(0.4, 2.5), road_seed() ^ 41u) - 0.35) * 2.0, 0.0, 1.0);
             w *= 1.0 - look.z * (1.0 - blot);
         }
         path_grime = max(path_grime, band.y * w);
@@ -320,13 +459,13 @@ fn fragment(
     height -= path_sink + path_dip * 0.05;
     // Worked out once, and only where something needs it.
     var rough_p = p;
-    if aa < 0.08 && max(road.state.x, age) > 0.0 {
+    if aa < 0.08 && max(road_state().x, age) > 0.0 {
         rough_p = ragged(p);
     }
     if width > 0.0 && age > 0.0 {
         let r = rough_p;
-        let cell = hash(i32(floor(r.x / 1.6)), i32(floor(r.y / 3.0)), road.seed ^ 101u);
-        let reach = age * (0.1 + 0.5 * noise(p, vec2(0.15, 0.7), road.seed ^ 67u));
+        let cell = hash(i32(floor(r.x / 1.6)), i32(floor(r.y / 3.0)), road_seed() ^ 101u);
+        let reach = age * (0.1 + 0.5 * noise(p, vec2(0.15, 0.7), road_seed() ^ 67u));
         if abs(p.x) > width / 2.0 - reach {
             shade *= 1.0 - 0.3 * age * (0.5 + speck);
         }
@@ -339,36 +478,36 @@ fn fragment(
     }
     color *= pow(max(shade, 0.0), 2.2);
 
-    let fade = max(road.state.x, age);
+    let fade = max(road_state().x, age);
     var worn = 1.0;
     var weighed = false;
-    for (var i = 0u; i < u32(road.state.w); i += 1u) {
+    for (var i = 0u; i < u32(road_state().w); i += 1u) {
         if !reaches(i, p, aa + 0.08) {
             continue;
         }
         var at = p;
-        if road.marks[i].more.z > 0.5 {
+        if road_marks_at(i32(i)).more.z > 0.5 {
             at = rough_p;
         }
         var c = cover(i, at, aa);
         if c <= 0.0 {
             continue;
         }
-        let look = road.marks[i].look;
-        let more = road.marks[i].more;
-        let paint = road.marks[i].color;
+        let look = road_marks_at(i32(i)).look;
+        let more = road_marks_at(i32(i)).more;
+        let paint = road_marks_at(i32(i)).color;
         if more.z > 0.5 {
             if !weighed {
                 weighed = true;
-                let flake = noise(p, vec2(0.06), road.seed ^ 13u) * 0.45
-                    + noise(p, vec2(0.45), road.seed ^ 23u) * 0.55;
+                let flake = noise(p, vec2(0.06), road_seed() ^ 13u) * 0.45
+                    + noise(p, vec2(0.45), road_seed() ^ 23u) * 0.55;
                 var tyres = 0.0;
-                for (var k = 0u; k < u32(road.state.z); k += 1u) {
-                    tyres = max(tyres, track_profile(k, p.x) * road.tracks[k].look.z);
+                for (var k = 0u; k < u32(road_state().z); k += 1u) {
+                    tyres = max(tyres, track_profile(k, p.x) * road_tracks_at(i32(k)).look.z);
                 }
-                for (var k = 0u; k < u32(road.shape.w); k += 1u) {
+                for (var k = 0u; k < u32(road_shape().w); k += 1u) {
                     if path_near(k, p) {
-                        tyres = max(tyres, path_profile(k, path_distance(k, p)) * road.paths[k].look.y);
+                        tyres = max(tyres, path_profile(k, path_distance(k, p)) * road_paths_at(i32(k)).look.y);
                     }
                 }
                 let gone = clamp((flake - (0.82 - fade * 0.42 - tyres * fade * 0.1)) * 7.0, 0.0, 1.0);
@@ -378,13 +517,13 @@ fn fragment(
         }
         if look.w >= 0.0 {
             let slot = i32(look.w);
-            let tile = road.tiles[slot];
+            let tile = road_tiles_at(i32(slot));
             let at_uv = p / tile;
             let dx = duv1 / tile;
             let dy = duv2 / tile;
-            let there = textureSampleGrad(rough_slots, slot_sampler, at_uv, slot, dx, dy).gb;
-            color = mix(color, textureSampleGrad(base_slots, slot_sampler, at_uv, slot, dx, dy).rgb, c);
-            normal = mix(normal, textureSampleGrad(normal_slots, slot_sampler, at_uv, slot, dx, dy).xyz * 2.0 - 1.0, c);
+            let there = rough_slots_grad(at_uv, u32(slot), dx, dy).gb;
+            color = mix(color, base_slots_grad(at_uv, u32(slot), dx, dy).rgb, c);
+            normal = mix(normal, normal_slots_grad(at_uv, u32(slot), dx, dy).xyz * 2.0 - 1.0, c);
             rough = mix(rough, there.x, c);
             metal = mix(metal, there.y, c);
         }
@@ -428,18 +567,25 @@ fn fragment(
     let gradient = (dpdx(height) * r1 + dpdy(height) * r2) * sign(det);
     pbr_input.N = normalize(abs(det) * pbr_input.N - gradient * near);
 
-    var out: FragmentOutput;
-    if (pbr_input.material.flags & STANDARD_MATERIAL_FLAGS_UNLIT_BIT) == 0u {
-        out.color = apply_pbr_lighting(pbr_input);
-    } else {
-        out.color = pbr_input.material.base_color;
+@if(PREPASS_PIPELINE)
+    {
+        return deferred_output(vertex_output, pbr_input);
     }
-    out.color = main_pass_post_lighting_processing(pbr_input, out.color);
-    if road.feather.y > road.feather.x {
-        let near = clamp((road.feather.y - abs(p.x)) / (road.feather.y - road.feather.x), 0.0, 1.0);
-        let grains = noise(p, vec2(0.09), road.seed ^ 111u) * 0.5 + noise(p, vec2(0.4), road.seed ^ 131u) * 0.5;
-        out.color.a = clamp((near - (grains * 0.8 + 0.1)) * 5.0 + 0.5, 0.0, 1.0);
+@if(!PREPASS_PIPELINE)
+    {
+        var out: FragmentOutput;
+        if (pbr_input.material.flags & STANDARD_MATERIAL_FLAGS_UNLIT_BIT) == 0u {
+            out.color = apply_pbr_lighting(pbr_input);
+        } else {
+            out.color = pbr_input.material.base_color;
+        }
+        out.color = main_pass_post_lighting_processing(pbr_input, out.color);
+        if road_feather().y > road_feather().x {
+            let near = clamp((road_feather().y - abs(p.x)) / (road_feather().y - road_feather().x), 0.0, 1.0);
+            let grains = noise(p, vec2(0.09), road_seed() ^ 111u) * 0.5 + noise(p, vec2(0.4), road_seed() ^ 131u) * 0.5;
+            out.color.a = clamp((near - (grains * 0.8 + 0.1)) * 5.0 + 0.5, 0.0, 1.0);
+        }
+        out.color.a *= 1.0 - road_clear();
+        return out;
     }
-    out.color.a *= 1.0 - road.clear;
-    return out;
 }

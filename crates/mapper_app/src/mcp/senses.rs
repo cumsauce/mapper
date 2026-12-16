@@ -240,15 +240,41 @@ impl Server {
     fn view_map(&self, Parameters(args): Parameters<ViewMap>) -> Result<CallToolResult, ErrorData> {
         let (project, heads, root) = self.snapshot(args.doc)?;
         let scope = args.scope.unwrap_or(MapGeometryScope::Visual);
-        let geometry = Geometry::evaluate(
-            &project,
-            root.as_deref(),
-            scope.into(),
-            args.entity_ids.as_deref(),
-        )
-        .map_err(problem)?;
         let width = args.width.unwrap_or(768);
         let height = args.height.unwrap_or(512);
+        // Groups and kinds name entities as `entity_ids` does.
+        let ids = if args.groups.is_some() || args.kinds.is_some() {
+            let groups = args.groups.as_deref().unwrap_or_default();
+            let kinds = args.kinds.as_deref().unwrap_or_default();
+            let mut ids = args.entity_ids.clone().unwrap_or_default();
+            for entity in project.entities.values().filter(|e| !e.hidden) {
+                let grouped = entity.group.as_ref().is_some_and(|g| groups.contains(g));
+                let kind = || {
+                    serde_json::to_value(&entity.kind)
+                        .ok()
+                        .and_then(|k| k.get("type")?.as_str().map(str::to_owned))
+                };
+                if grouped || (!kinds.is_empty() && kind().is_some_and(|k| kinds.contains(&k))) {
+                    ids.push(entity.id.clone());
+                }
+            }
+            if ids.is_empty() {
+                return Err(problem(
+                    "no visible entity in those groups or of those kinds".into(),
+                ));
+            }
+            Some(ids)
+        } else {
+            args.entity_ids.clone()
+        };
+        let lod = match (args.detail.unwrap_or_default(), &args.camera) {
+            (ViewDetail::Full, _) => Lod::Full,
+            (ViewDetail::Auto, Some(camera)) => Lod::From(camera.position),
+            (ViewDetail::Auto, None) => Lod::Framed(width.max(height)),
+        };
+        let geometry =
+            Geometry::evaluate_at(&project, root.as_deref(), scope.into(), ids.as_deref(), lod)
+                .map_err(problem)?;
         let textures = args.textures.then(|| {
             (
                 &project,

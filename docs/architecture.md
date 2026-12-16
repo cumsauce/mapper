@@ -12,6 +12,14 @@ authored entities (Project)          src/lib.rs
   -> desktop view | diagnostics | export
 ```
 
+The editor's viewport and `view_map` pictures draw what `export::draws` lists
+(`src/export/draws.rs`), which is the export's own layout: generated meshes
+cleaned, a near and a far level for each entity whose kind declares `far`,
+and the copies of a repeated piece as one mesh drawn in many places. Reduced
+levels are kept between calls by what they were made from, so an edit reduces
+again only what it changed. Probes and audits read `geometry::evaluate`, the
+geometry exactly as generated.
+
 Mapper's core is agnostic about cities: it stores entities and builds
 geometry primitives, and has no road, road node, building, ground or stunt
 type. Those are plugin kinds (`EntityKind::Custom`) of the preinstalled
