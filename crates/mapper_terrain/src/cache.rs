@@ -1,11 +1,7 @@
 //! A folder of work Mapper's loaders would otherwise redo at every start, by a hash of what it was
 //! made from: tangents of exported meshes, and terrain textures' mip chains. Off until a program
 //! names the folder with [`set_cache_dir`]; a missing or unreadable entry is made again.
-use std::{
-    hash::Hasher,
-    path::PathBuf,
-    sync::OnceLock,
-};
+use std::{hash::Hasher, path::PathBuf, sync::OnceLock};
 
 static DIR: OnceLock<PathBuf> = OnceLock::new();
 

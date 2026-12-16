@@ -43,13 +43,20 @@ pub struct ExportedHeights {
 
 impl Default for ExportedHeights {
     fn default() -> Self {
-        Self { heights: Vec::new(), detail: 4. }
+        Self {
+            heights: Vec::new(),
+            detail: 4.,
+        }
     }
 }
 
 impl ExportedHeights {
     /// The heights whose corner is `corner` and extent `extent`, within half a sample.
-    pub fn matching(&self, corner: Vec2, extent: Vec2) -> Option<std::sync::Arc<crate::heights::Heights>> {
+    pub fn matching(
+        &self,
+        corner: Vec2,
+        extent: Vec2,
+    ) -> Option<std::sync::Arc<crate::heights::Heights>> {
         self.heights
             .iter()
             .find(|h| {
@@ -281,7 +288,10 @@ pub struct TerrainVariation {
 
 impl Default for TerrainVariation {
     fn default() -> Self {
-        Self { amount: 0.0, scale_m: 240.0 }
+        Self {
+            amount: 0.0,
+            scale_m: 240.0,
+        }
     }
 }
 
@@ -380,10 +390,16 @@ pub fn texture([width, height, layers]: [u32; 3], pixels: &[u8], kind: Kind) -> 
     let mut data = Vec::new();
     let mut levels = 1;
     let key = (kind != Kind::Weights).then(|| {
-        let shape: Vec<u8> = [width, height, layers, kind as u32].iter().flat_map(|v| v.to_le_bytes()).collect();
+        let shape: Vec<u8> = [width, height, layers, kind as u32]
+            .iter()
+            .flat_map(|v| v.to_le_bytes())
+            .collect();
         crate::cache::key(&[b"mips 1", &shape, pixels])
     });
-    if let Some(kept) = key.as_deref().and_then(|key| crate::cache::get("mips", key, None)) {
+    if let Some(kept) = key
+        .as_deref()
+        .and_then(|key| crate::cache::get("mips", key, None))
+    {
         levels = kept[0] as u32;
         data = kept[1..].to_vec();
     } else {
@@ -401,7 +417,9 @@ pub fn texture([width, height, layers]: [u32; 3], pixels: &[u8], kind: Kind) -> 
                     })
                 })
                 .collect();
-            jobs.into_iter().map(|j| j.join().expect("mip thread")).collect()
+            jobs.into_iter()
+                .map(|j| j.join().expect("mip thread"))
+                .collect()
         });
         for (chain, count) in chains {
             data.extend(chain);

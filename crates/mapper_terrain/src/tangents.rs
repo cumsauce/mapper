@@ -31,7 +31,8 @@ fn view(json: &Value, bin: &[u8], accessor: &Value, item: usize) -> Option<(Vec<
     if view["buffer"].as_u64().unwrap_or(0) != 0 {
         return None;
     }
-    let start = view["byteOffset"].as_u64().unwrap_or(0) as usize + accessor["byteOffset"].as_u64().unwrap_or(0) as usize;
+    let start = view["byteOffset"].as_u64().unwrap_or(0) as usize
+        + accessor["byteOffset"].as_u64().unwrap_or(0) as usize;
     let stride = view["byteStride"].as_u64().map_or(item, |s| s as usize);
     let mut out = Vec::with_capacity(count * item);
     for i in 0..count {
@@ -49,7 +50,9 @@ fn floats<const N: usize>(json: &Value, bin: &[u8], index: &Value) -> Option<Vec
     let (raw, _) = view(json, bin, accessor, N * 4)?;
     Some(
         raw.chunks_exact(N * 4)
-            .map(|c| std::array::from_fn(|k| f32::from_le_bytes(c[k * 4..k * 4 + 4].try_into().unwrap())))
+            .map(|c| {
+                std::array::from_fn(|k| f32::from_le_bytes(c[k * 4..k * 4 + 4].try_into().unwrap()))
+            })
             .collect(),
     )
 }
@@ -82,15 +85,19 @@ fn make(job: &Job) -> Option<Vec<u8>> {
     if let Some(kept) = crate::cache::get("tangents", &job.key, Some(len)) {
         return Some(kept);
     }
-    let mut mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
-        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, job.positions.clone())
-        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, job.normals.clone())
-        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, job.uvs.clone());
+    let mut mesh = Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::default(),
+    )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, job.positions.clone())
+    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, job.normals.clone())
+    .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, job.uvs.clone());
     if let Some(indices) = &job.indices {
         mesh.insert_indices(Indices::U32(indices.clone()));
     }
     mesh.generate_tangents().ok()?;
-    let Some(VertexAttributeValues::Float32x4(tangents)) = mesh.attribute(Mesh::ATTRIBUTE_TANGENT) else {
+    let Some(VertexAttributeValues::Float32x4(tangents)) = mesh.attribute(Mesh::ATTRIBUTE_TANGENT)
+    else {
         return None;
     };
     let bytes = bytes_of(tangents).to_vec();
@@ -104,9 +111,17 @@ pub(crate) fn fill(glb: &[u8]) -> Result<Option<Vec<u8>>, String> {
     let materials = json["materials"].as_array().cloned().unwrap_or_default();
     let mut jobs: Vec<Job> = Vec::new();
     for (m, mesh) in json["meshes"].as_array().into_iter().flatten().enumerate() {
-        for (p, primitive) in mesh["primitives"].as_array().into_iter().flatten().enumerate() {
+        for (p, primitive) in mesh["primitives"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .enumerate()
+        {
             let attributes = &primitive["attributes"];
-            let Some(material) = primitive["material"].as_u64().and_then(|i| materials.get(i as usize)) else {
+            let Some(material) = primitive["material"]
+                .as_u64()
+                .and_then(|i| materials.get(i as usize))
+            else {
                 continue;
             };
             let normal_map = &material["normalTexture"];
@@ -155,15 +170,28 @@ pub(crate) fn fill(glb: &[u8]) -> Result<Option<Vec<u8>>, String> {
                 bytes_of(&uvs),
                 indices.as_deref().map_or(&[][..], bytes_of),
             ]);
-            jobs.push(Job { primitives: vec![(m, p)], positions, normals, uvs, indices, key });
+            jobs.push(Job {
+                primitives: vec![(m, p)],
+                positions,
+                normals,
+                uvs,
+                indices,
+                key,
+            });
         }
     }
     if jobs.is_empty() {
         return Ok(None);
     }
     let made: Vec<Option<Vec<u8>>> = std::thread::scope(|scope| {
-        let handles: Vec<_> = jobs.iter().map(|job| scope.spawn(move || make(job))).collect();
-        handles.into_iter().map(|h| h.join().unwrap_or(None)).collect()
+        let handles: Vec<_> = jobs
+            .iter()
+            .map(|job| scope.spawn(move || make(job)))
+            .collect();
+        handles
+            .into_iter()
+            .map(|h| h.join().unwrap_or(None))
+            .collect()
     });
     let mut out = bin.to_vec();
     for (job, tangents) in jobs.iter().zip(made) {
@@ -171,7 +199,9 @@ pub(crate) fn fill(glb: &[u8]) -> Result<Option<Vec<u8>>, String> {
         while out.len() % 4 != 0 {
             out.push(0);
         }
-        let views = json["bufferViews"].as_array_mut().ok_or("no buffer views")?;
+        let views = json["bufferViews"]
+            .as_array_mut()
+            .ok_or("no buffer views")?;
         views.push(json!({"buffer": 0, "byteOffset": out.len(), "byteLength": tangents.len()}));
         let view = views.len() - 1;
         out.extend_from_slice(&tangents);

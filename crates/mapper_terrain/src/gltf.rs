@@ -97,8 +97,13 @@ pub(crate) fn apply(
         let heights = if exported.heights.is_empty() {
             None
         } else {
-            let Ok(aabb) = bounds.get(entity) else { continue };
-            exported.matching(Vec3::from(aabb.min()).xz(), Vec2::from(waiting.splat.extent_m))
+            let Ok(aabb) = bounds.get(entity) else {
+                continue;
+            };
+            exported.matching(
+                Vec3::from(aabb.min()).xz(),
+                Vec2::from(waiting.splat.extent_m),
+            )
         };
         let Some(pixels) = waiting
             .images
@@ -130,7 +135,11 @@ pub(crate) fn apply(
             weights: &weights,
         };
         // The exported UVs run once across the terrain; the heights' count meters.
-        let uv_meters = if heights.is_some() { Vec2::ONE } else { Vec2::from(splat.extent_m) };
+        let uv_meters = if heights.is_some() {
+            Vec2::ONE
+        } else {
+            Vec2::from(splat.extent_m)
+        };
         let mut extension = maps.extension(uv_meters, |size, pixels, kind| {
             images.add(texture(size, pixels, kind))
         });

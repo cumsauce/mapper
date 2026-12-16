@@ -12,11 +12,11 @@ mod collision;
 mod compact;
 mod draws;
 mod files;
-pub mod probes;
 mod glb;
 mod heights;
 mod instancing;
 mod levels;
+pub mod probes;
 mod uv_map;
 pub(crate) use bsn::value;
 pub use bsn::{export_scene, render};
@@ -397,7 +397,10 @@ fn prepare_project(
     }
     let exported = |kind: &str| {
         let name = relative(&format!("{stem}.{kind}.json")).ok()?;
-        outputs.iter().find(|(n, _)| *n == name).map(|(_, bytes)| bytes.as_slice())
+        outputs
+            .iter()
+            .find(|(n, _)| *n == name)
+            .map(|(_, bytes)| bytes.as_slice())
     };
     if let Some(bytes) = probes::placement(exported("lanes"), exported("walks")) {
         outputs.push((relative(&format!("{stem}.probes.json"))?, bytes));

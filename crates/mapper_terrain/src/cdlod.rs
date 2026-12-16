@@ -110,7 +110,10 @@ struct LodData {
 
 impl From<&LodHeights> for LodData {
     fn from(heights: &LodHeights) -> Self {
-        LodData { lod: heights.params.clone(), splat: heights.splat.clone() }
+        LodData {
+            lod: heights.params.clone(),
+            splat: heights.splat.clone(),
+        }
     }
 }
 
@@ -337,7 +340,8 @@ pub(crate) fn update(
             };
             let half = cells as f32 / 2.;
             let (low, high) = p.bounds;
-            let place = Transform::from_xyz(corner[0], 0., corner[1]).with_scale(Vec3::new(cell, 1., cell));
+            let place =
+                Transform::from_xyz(corner[0], 0., corner[1]).with_scale(Vec3::new(cell, 1., cell));
             commands.entity(child).insert((
                 Mesh3d(drawn.grids[usize::from(p.quarter.is_some())].clone()),
                 MeshMaterial3d(drawn.material.clone()),
