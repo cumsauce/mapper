@@ -13,8 +13,8 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
   simplified, a car as its hull, a plant as its trunk). Model guardrails tip
   to their run, and fence and railing bars slope between their posts. On
   Steep Grade: 419 of 420 lot props had no collider under them, now all 420
-  are within 8 cm; collision 621k to 2.34M triangles. Open: rampup-bevy's copy
-  is not re-exported, and a bake with the larger mesh has not been timed.
+  are within 8 cm; collision 621k to 2.34M triangles. rampup-bevy's copy is re-exported. Open: a bake with the
+  larger mesh has not been timed.
 - KTX2 textures (Dec 16, 2026): exports write baked textures as BC7 KTX2 files
   with mips in `textures/mapper/` under the asset root, named by their pixels
   and shared between maps. Steep Grade: glb 57 to 39 MB plus 12 MB of
