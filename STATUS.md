@@ -22,7 +22,7 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
 - Building placeholders are reported (Dec 17, 2026): generic art drawn on
   buildings, and interior furniture and handrails, join the `placeholder
   models in use` warning. Road and lot props stay unreported. Plugin suite
-  passes; the installed app has not been rebuilt with this.
+  passes, and the app is installed with this and the road pits.
 - Steep Grade playtest fixes (Dec 16, 2026): hedge sections turn so their X
   runs along the line (Modeler's hedge is long in X). Street trees default
   only to sidewalks of 4.5 m or more, every 18 m, turned at random, each in a
