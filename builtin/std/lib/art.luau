@@ -12,6 +12,8 @@
 --       stand `name` at base ([x, y, z]) with its +Z toward facing ([x, z]);
 --       `built` is a table the caller keeps for the run (pieces drawn so far);
 --       nil keeps one for `ctx`
+--   art.stand_in(ctx, built, name, id, base, facing, group)
+--       the same, reported as a placeholder model in use
 local M = {}
 
 M.NAMES = {
@@ -69,6 +71,13 @@ function M.place(ctx, built, name, id, base, facing, group, own, scale)
 		build(name)
 	end
 	ctx.out.place({ id = id, piece = `art/{name}`, transform = transform, group = group })
+end
+
+-- `place` with nothing in its slot: the map's warnings list `name` among the
+-- placeholder models in use.
+function M.stand_in(ctx, built, name, id, base, facing, group)
+	ctx.out.stand_in(name)
+	M.place(ctx, built, name, id, base, facing, group)
 end
 
 return M

@@ -350,7 +350,9 @@ a few flat-coloured boxes each, defined as data in
 `builtin/std/lib/art_models.luau` and drawn with `draw`. `@std/art` draws each
 model once a run as the piece `art/<name>` and places copies. They are
 stand-ins: replace them through a slot or a `props` entry in your game, not by
-editing the art. A new generic asset is a new box model there.
+editing the art. A new generic asset is a new box model there. What a building
+draws from it, and its placeholder furniture and handrails, is listed in the
+`placeholder models in use` warning.
 
 - `facade.clutter` on a flat roof plants a stair hut, a water tank on 4 to
   14 floors, condensers, vents and a dish. They are seeded by the building's

@@ -66,7 +66,8 @@ IDs `owner#part`, are rebuilt on demand and are never saved.
   stay separate. Games share one road material per look.
 - **Stand-ins are reported when a plugin says so.** `ctx.out.stand_in(kind)`
   adds the kind to the `placeholder models in use` warning of `lower`. The city
-  plugin does not use it: its drawn props are its default models.
+  plugin uses it for what buildings draw (generic art, furniture, handrails);
+  its road and lot props are its default models and are not reported.
 - **Generation is deterministic.** Seed from IDs or a given seed, never time.
 - **Old maps keep loading.** New fields take `#[serde(default)]`, or a
   `default` in a plugin kind's schema (filled in when an entity is read).

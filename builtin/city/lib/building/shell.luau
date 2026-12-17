@@ -285,7 +285,7 @@ function M.build(ctx, e, col, others)
 					end
 					-- A garage's main door is a wide up-and-over door from the art.
 					if main and facade.fittings.garage_door then
-						art.place(ctx, built, "garage_door", e.id .. "#gd", v.at(point(middle, 0), low), outward, e.group)
+						art.stand_in(ctx, built, "garage_door", e.id .. "#gd", v.at(point(middle, 0), low), outward, e.group)
 						w, door = 0, false
 					end
 					if door then
@@ -391,20 +391,20 @@ function M.build(ctx, e, col, others)
 						local reach = fire_escape_half
 						local landed = not (against(middle - reach) or against(middle) or against(middle + reach))
 						if escaping and clear and landed and floor > 0 and middle - 1.6 >= 0.3 and middle + 1.6 <= width - 0.3 then
-							art.place(ctx, built, "fire_escape", e.id .. "#fe" .. tag, v.at(point(middle, 0), low), outward, e.group)
+							art.stand_in(ctx, built, "fire_escape", e.id .. "#fe" .. tag, v.at(point(middle, 0), low), outward, e.group)
 						elseif escaping then
 							-- Nothing else in its column.
 						elseif clear and inside_ends and spans_free and floor > 0 and not door and fit.balcony and column < fit.balcony and bay >= 2.9 and not facade.slots.balcony then
 							-- Its slab's top a hand over the floor's line, off any band.
-							art.place(ctx, built, "balcony", e.id .. "#fb" .. tag, v.at(point(middle, 0), low - 0.165), outward, e.group)
+							art.stand_in(ctx, built, "balcony", e.id .. "#fb" .. tag, v.at(point(middle, 0), low - 0.165), outward, e.group)
 						elseif clear and middle >= 0.95 and middle <= width - 0.95 and floor > 0 and not door and fit.window_ac and (spot % 997) / 997 < fit.window_ac then
-							art.place(ctx, built, "window_ac", e.id .. "#fa" .. tag, v.at(point(middle, 0), o.bottom), outward, e.group)
+							art.stand_in(ctx, built, "window_ac", e.id .. "#fa" .. tag, v.at(point(middle, 0), o.bottom), outward, e.group)
 						end
 						if floor == 0 and main and fit.lamp then
-							art.place(ctx, built, "wall_lamp", e.id .. "#fl", v.at(point(o.to + 0.4, 0), o.top - 0.2), outward, e.group)
+							art.stand_in(ctx, built, "wall_lamp", e.id .. "#fl", v.at(point(o.to + 0.4, 0), o.top - 0.2), outward, e.group)
 						elseif floor == 0 and not door and fit.sign and facade.shopfront and not signed and o.to + 0.9 < left + bay then
 							signed = true
-							art.place(ctx, built, "shop_sign", e.id .. "#fs", v.at(point(o.to + 0.45, 0), o.top + 0.1), outward, e.group)
+							art.stand_in(ctx, built, "shop_sign", e.id .. "#fs", v.at(point(o.to + 0.45, 0), o.top + 0.1), outward, e.group)
 						end
 					end
 					-- A hollow building's panes sit mid-wall, and its doorway is open.

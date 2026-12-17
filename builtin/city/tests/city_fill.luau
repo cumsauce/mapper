@@ -75,7 +75,7 @@ return {
 		})
 		local report = t.roads_report()
 		assert(#report.blocks == 9, `{#report.blocks} blocks`)
-		assert(#report.warnings == 0, t.show(report.warnings))
+		assert(#require("test/common").problems(report.warnings) == 0, t.show(report.warnings))
 		local groups, kinds, buildings = {}, 0, 0
 		for _, e in map.list("building") do
 			buildings += 1

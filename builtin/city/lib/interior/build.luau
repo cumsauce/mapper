@@ -194,6 +194,7 @@ function M.build(ctx, e, frame, facade, interior, door, drawing, col, service)
 				S.slab(drawing, frame, { { hole[1], hole[3] }, { hole[1] + C.FLIGHT, hole[3] } }, low, low + 1.1)
 			end
 			if interior.handrails and facade.floor_height > rails.DROP then
+				ctx.out.stand_in("handrails")
 				for _, hole in ipairs(holes) do
 					rails.opening(drawing, frame, plan, hole, low)
 				end
@@ -238,6 +239,7 @@ function M.build(ctx, e, frame, facade, interior, door, drawing, col, service)
 					data.chain(col, chain, C.FLIGHT, "stair", floor)
 				end
 				if interior.handrails then
+					ctx.out.stand_in("handrails")
 					rails.stair(drawing, frame, plan, { u, sv }, low, height, back)
 				end
 				holes[#holes + 1] = { u, u + C.SHAFT, sv + C.LANDING, back }
@@ -329,6 +331,7 @@ function M.build(ctx, e, frame, facade, interior, door, drawing, col, service)
 		end
 		if interior.furniture then
 			for _, piece in ipairs(furniture.furnish(frame, plan, starts, targets, reached, openings, fl)) do
+				ctx.out.stand_in("furniture")
 				S.block(drawing, frame, C.WOOD, piece.rect, low + 0.02, low + 0.02 + piece.height)
 			end
 		end

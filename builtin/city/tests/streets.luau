@@ -29,7 +29,7 @@ return {
 			},
 		})
 		local report = t.roads_report()
-		assert(#report.warnings == 0, t.show(report.warnings))
+		assert(#require("test/common").problems(report.warnings) == 0, t.show(report.warnings))
 		assert(#report.blocks >= 6, `{#report.blocks} blocks`)
 		-- Some block is not a rectangle: a ring street curves round it.
 		local curved = false
@@ -50,7 +50,7 @@ return {
 			{ op = "road_streets", id = "hill", terrain = "land", size = 420, max_grade = 0.08, seed = 3 },
 		})
 		local report = t.roads_report()
-		assert(#report.warnings == 0, t.show(report.warnings))
+		assert(#require("test/common").problems(report.warnings) == 0, t.show(report.warnings))
 		assert(#report.blocks >= 3, `{#report.blocks} blocks`)
 		local worst = steepest()
 		assert(worst < 0.1, `a street climbs {worst}`)
@@ -92,7 +92,7 @@ return {
 			},
 		})
 		local report = t.roads_report()
-		assert(#report.warnings == 0, t.show(report.warnings))
+		assert(#require("test/common").problems(report.warnings) == 0, t.show(report.warnings))
 		local buildings = #map.list("building")
 		assert(buildings > 25, `{buildings} buildings`)
 		local worst = t.worst_poke()

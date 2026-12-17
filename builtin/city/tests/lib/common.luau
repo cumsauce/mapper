@@ -41,9 +41,21 @@ function M.starts(text, prefix)
 	return string.sub(text, 1, #prefix) == prefix
 end
 
--- Fails when the generators warn; returns the (empty) warnings.
+-- `warnings` without the list of placeholder models in use.
+function M.problems(warnings)
+	local found = {}
+	for _, w in warnings do
+		if not M.starts(w, "placeholder models in use") then
+			table.insert(found, w)
+		end
+	end
+	return found
+end
+
+-- Fails when the generators warn, other than to list the placeholder models
+-- in use; returns the (empty) warnings.
 function M.no_warnings(context)
-	local warnings = generated.warnings()
+	local warnings = M.problems(generated.warnings())
 	assert(#warnings == 0, (if context then context .. ": " else "") .. table.concat(warnings, " | "))
 	return warnings
 end

@@ -206,7 +206,7 @@ function M.plant(ctx, built, e, ring, roof, facade)
 			if fits then
 				taken[#taken + 1] = { p = p, reach = reach }
 				local facing = if random() < 0.5 then into else v.scale(into, -1)
-				art.place(ctx, built, name, `{e.id}#r{k}`, { p[1], roof, p[2] }, facing, e.group)
+				art.stand_in(ctx, built, name, `{e.id}#r{k}`, { p[1], roof, p[2] }, facing, e.group)
 				break
 			end
 		end

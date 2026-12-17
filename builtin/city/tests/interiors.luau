@@ -14,7 +14,7 @@ end
 -- What the generators make of a house, sorted by ID, and their warnings.
 local function built(interior, floors)
 	house(interior, floors)
-	local warnings = generated.warnings()
+	local warnings = require("test/common").problems(generated.warnings())
 	generated.meshes({ entity = "h" })
 	local parts = generated.entities()
 	table.sort(parts, function(a, b)

@@ -176,7 +176,7 @@ function M.chimney(ctx, built, e, crown, roof, facade)
 		local q = v.add(centre, v.add(v.scale(across, k[1] * size[1] / 2), v.scale(along, k[2] * size[3] / 2)))
 		low = math.min(low, surface(q))
 	end
-	art.place(ctx, built, "chimney", e.id .. "#ch", v.at(centre, low - 0.1), along, e.group)
+	art.stand_in(ctx, built, "chimney", e.id .. "#ch", v.at(centre, low - 0.1), along, e.group)
 end
 
 return M

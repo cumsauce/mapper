@@ -43,6 +43,26 @@ return {
 		assert(marks().r == nil, "roof plant under a roof slot")
 	end,
 
+	building_art_is_reported_as_placeholder = function()
+		local function warned(facade)
+			map.put({
+				id = "tall",
+				name = "tall",
+				transform = { translation = { 0, 0, 0 }, rotation = { 0, 0, 0 }, scale = { 1, 1, 1 } },
+				kind = {
+					type = "building",
+					footprint = { { 0, 0 }, { 24, 0 }, { 24, 18 }, { 0, 18 } },
+					facade = facade,
+				},
+			})
+			return table.concat(generated.warnings(), " | ")
+		end
+		local drawn = warned({ floors = 6, clutter = true })
+		assert(string.find(drawn, "placeholder models in use for: .*stair_hut"), drawn)
+		local swapped = warned({ floors = 6, clutter = true, slots = { roof = { prefab = "nothing" } } })
+		assert(not string.find(swapped, "stair_hut"), swapped)
+	end,
+
 	-- Every intersection with a sidewalk gets one street name sign.
 	intersections_get_a_street_sign = function()
 		places.block(50)
