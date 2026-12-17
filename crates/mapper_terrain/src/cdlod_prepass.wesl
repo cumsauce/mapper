@@ -6,6 +6,11 @@ import bevy_pbr::{
     render::{mesh_functions, view_transformations::position_world_to_clip},
     prepass::io::{Vertex, VertexOutput},
 };
+@if(PREPASS_FRAGMENT)
+import bevy_pbr::{
+    prepass::io::FragmentOutput,
+    render::pbr_prepass_functions::calculate_motion_vector,
+};
 
 struct Lod {
     world_from_terrain: mat4x4<f32>,
@@ -219,4 +224,35 @@ fn vertex(v: Vertex) -> VertexOutput {
 @if(VERTEX_OUTPUT_INSTANCE_INDEX)
     out.instance_index = v.instance_index;
     return out;
+}
+
+// An open cell (a tunnel's mouth, a pit) writes no depth and casts no shadow, as `cdlod.wesl`
+// draws no color there: otherwise the ground hides everything under the opening. Runs in the
+// depth and shadow passes only for terrains with open cells (their material is alpha masked).
+fn skip_open(in: VertexOutput) {
+@if(BINDLESS)
+    material_slot = mesh[in.instance_index].material_and_lightmap_bind_group_slot & 0xffffu;
+    let at = (lod_terrain_from_world() * in.world_position).xz;
+    if texel(vec2<i32>(floor((at - lod_origin()) / lod_spacing()))).y > 0.5 {
+        discard;
+    }
+}
+
+@if(PREPASS_FRAGMENT)
+@fragment
+fn fragment(in: VertexOutput) -> FragmentOutput {
+    skip_open(in);
+    var out: FragmentOutput;
+@if(UNCLIPPED_DEPTH_ORTHO_EMULATION)
+    out.frag_depth = in.unclipped_depth;
+@if(NORMAL_PREPASS)
+    out.normal = vec4(normalize(in.world_normal) * 0.5 + vec3(0.5), 1.0);
+@if(MOTION_VECTOR_PREPASS)
+    out.motion_vector = calculate_motion_vector(in.world_position, in.previous_world_position);
+    return out;
+}
+@else
+@fragment
+fn fragment(in: VertexOutput) {
+    skip_open(in);
 }

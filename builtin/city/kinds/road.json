@@ -196,6 +196,65 @@
             "default": true,
             "description": "Whether lanes collect tyre marks and oil."
           },
+          "pits": {
+            "type": "array",
+            "default": [],
+            "maxItems": 16,
+            "description": "Pits sunk into the driving surface: the surface is left out over each and the hole is lined with a dark box (walls and floor, all colliding). Side walls start `slot` meters down, so panels a game slides out under the kerbs can pass. The map holds no panels; open the terrain's cells beneath with its `holes`.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "along"
+              ],
+              "properties": {
+                "along": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "description": "Meters along, negative counting back from the far end."
+                },
+                "across": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "default": null,
+                  "description": "Meters across from the middle (positive to the right). Default the whole width between the kerbs."
+                },
+                "depth": {
+                  "type": "number",
+                  "minimum": 0.1,
+                  "maximum": 100,
+                  "default": 6,
+                  "description": "Meters down to the floor."
+                },
+                "slot": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 5,
+                  "default": 0,
+                  "description": "Meters under the surface the side walls start."
+                },
+                "material": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "default": null,
+                  "description": "`#RRGGBB` or `mat:NAME` for the walls and floor; default dark concrete."
+                }
+              }
+            }
+          },
           "layers": {
             "type": "array",
             "items": {

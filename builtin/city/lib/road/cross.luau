@@ -41,6 +41,7 @@ local kerb = require("road/kerb")
 local marks = require("road/marks")
 local pgeo = require("road/profile_geo")
 local surface = require("road/surface")
+local pit = require("road/pit")
 
 local M = {}
 
@@ -264,9 +265,17 @@ function M.section(road, ends, openings, d)
 		local r = right(x.d)
 		return { x.p[1] + r[1] * o, x.y - DEPTH, x.p[2] + r[2] * o }
 	end
-	for k = 1, #all - 1 do
-		local w0, w1 = all[k], all[k + 1]
-		d:quad(profile.curb, { under(w0, -out), under(w1, -out), under(w1, out), under(w0, out) }, { 0, -1, 0 })
+	-- Not over a pit cut in the road: it opens to the road's surface.
+	local pits = pit.of(profile, ax.length)
+	for _, piece in pit.cut(pits, all[1].s, all[#all].s) do
+		local spans = if piece[3] then pit.outside(piece[3], out) else { { -out, out } }
+		local stations = axis.span(ax, piece[1], piece[2])
+		for k = 1, #stations - 1 do
+			local w0, w1 = stations[k], stations[k + 1]
+			for _, x in spans do
+				d:quad(profile.curb, { under(w0, x[1]), under(w1, x[1]), under(w1, x[2]), under(w0, x[2]) }, { 0, -1, 0 })
+			end
+		end
 	end
 	local crossings = { ends[1] ~= "open", ends[2] ~= "open" }
 	local pocket = pgeo.pocket(profile)

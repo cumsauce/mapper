@@ -63,7 +63,7 @@ function M.clean(profile)
 	for k, x in profile do
 		out[k] = x
 	end
-	for _, k in { "props", "layers", "sweeps" } do
+	for _, k in { "props", "layers", "sweeps", "pits" } do
 		out[k] = M.list(out[k])
 	end
 	return out

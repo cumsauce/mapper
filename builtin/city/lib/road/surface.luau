@@ -11,6 +11,7 @@ local marks = require("road/marks")
 local pgeo = require("road/profile_geo")
 local bus = require("road/bus")
 local tram = require("road/tram")
+local pit = require("road/pit")
 
 local M = {}
 
@@ -53,8 +54,15 @@ function M.surface_of(road, ends, openings, d)
 		and empty(profile.layers)
 		and not bus.on(profile)
 		and not tram.on(profile)
+	local pits = pit.of(profile, ax.length)
 	if plain or not marks.accepts(profile.asphalt) then
-		kerb.strip(d, profile.asphalt, axis.span(ax, from, to), { -half, half }, 0)
+		for _, piece in pit.cut(pits, from, to) do
+			local ranges = if piece[3] then pit.outside(piece[3], half) else { { -half, half } }
+			for _, range in ranges do
+				kerb.strip(d, profile.asphalt, axis.span(ax, piece[1], piece[2]), range, 0)
+			end
+		end
+		pit.draw(d, ax, pits)
 		return
 	end
 	local crossings = { ends[1] ~= "open", ends[2] ~= "open" }
@@ -329,22 +337,30 @@ function M.surface_of(road, ends, openings, d)
 		local piece = { materials = sheet.materials, recipe = table.clone(recipe) }
 		piece.recipe.marks = here
 		local material = marks.material(piece)
-		local pairs_ = axis.span(ax, a, b)
-		for k = 1, #pairs_ - 1 do
-			local p0, p1 = pairs_[k], pairs_[k + 1]
-			d:textured(material, {
-				point(p0, -half, 0),
-				point(p1, -half, 0),
-				point(p1, half, 0),
-				point(p0, half, 0),
-			}, {
-				{ -half, p0.s },
-				{ -half, p1.s },
-				{ half, p1.s },
-				{ half, p0.s },
-			}, { 0, 1, 0 })
+		-- Where a pit lies the surface is left out over it.
+		for _, cut in pit.cut(pits, a, b) do
+			local ranges = if cut[3] then pit.outside(cut[3], half) else { { -half, half } }
+			local pairs_ = axis.span(ax, cut[1], cut[2])
+			for _, range in ranges do
+				local x0, x1 = range[1], range[2]
+				for k = 1, #pairs_ - 1 do
+					local p0, p1 = pairs_[k], pairs_[k + 1]
+					d:textured(material, {
+						point(p0, x0, 0),
+						point(p1, x0, 0),
+						point(p1, x1, 0),
+						point(p0, x1, 0),
+					}, {
+						{ x0, p0.s },
+						{ x0, p1.s },
+						{ x1, p1.s },
+						{ x1, p0.s },
+					}, { 0, 1, 0 })
+				end
+			end
 		end
 	end
+	pit.draw(d, ax, pits)
 end
 
 return M

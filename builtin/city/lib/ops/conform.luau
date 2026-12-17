@@ -5,6 +5,7 @@
 local network = require("road/network")
 local presets = require("road/presets")
 local ax = require("road/axis")
+local pit = require("road/pit")
 local v = require("@std/vec")
 
 local function at(p, y)
@@ -61,5 +62,11 @@ return function(args)
 		end
 		corridors[#corridors + 1] = run
 	end
-	terrain.level(args.terrain, { margin = args.margin or 6, clear = args.bridge or 3, tunnel = args.tunnel or 6, pieces = pieces, corridors = corridors })
+	-- Pits cut in the roads open the ground under them.
+	local openings = pit.rings(net)
+	terrain.level(args.terrain, {
+		margin = args.margin or 6, clear = args.bridge or 3, tunnel = args.tunnel or 6,
+		-- (An empty table reads as a map, not a list: left out when no road has a pit.)
+		pieces = pieces, corridors = corridors, openings = if #openings > 0 then openings else nil,
+	})
 end

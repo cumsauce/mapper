@@ -8,6 +8,7 @@
 //!   Galin et al., "Procedural generation of roads" (2010). Ground near the
 //!   `favored` `[x, z]` points is cheaper; `water` is a height to stay above.
 //! - `terrain.level(terrain, spec)`: see [`Level`].
+//! - `terrain.open(terrain, rings)`: opens the ground inside plan rings at every level of detail.
 //! - `terrain.carve(terrain, points, width, depth)`: a channel along points
 //!   whose heights are the surface of what flows in it.
 //! - `terrain.under(terrain, surfaces, drop)`: sinks a terrain below flat
@@ -20,7 +21,7 @@ mod route;
 mod shape;
 
 pub(crate) use route::route;
-pub(crate) use shape::{Level, carve, grade, level, sunk, under};
+pub(crate) use shape::{Level, carve, grade, level, open, sunk, under};
 
 fn fail(error: impl ToString) -> mlua::Error {
     mlua::Error::runtime(error.to_string())
@@ -52,6 +53,11 @@ pub(crate) const LUAU: &[crate::api::Luau] = &[
         "terrain.samples",
         "(terrain: string, origin: Vec2, spacing: number, width: number, depth: number) -> {number}",
         "One terrain's drawn heights on a grid: `width` by `depth` samples from `origin`, `spacing` meters apart, row by row with X fastest (as the `terrain_heights` op takes them). Fails where the grid runs off the terrain.",
+    ),
+    crate::api::luau(
+        "terrain.open",
+        "(terrain: string, rings: {{Vec2}}) -> ()",
+        "Opens a terrain inside plan rings of [x, z] corners, at every level of detail (a pit cut in a road); its heights stay.",
     ),
     crate::api::luau(
         "terrain.route",
@@ -222,6 +228,16 @@ pub(crate) fn install<'scope, 'env, 'p>(
             let mut state = state.borrow_mut();
             let (project, touched) = &mut *state;
             level(project, &id, &spec).map_err(fail)?;
+            touched.insert(id);
+            Ok(())
+        })?,
+    )?;
+    terrain.set(
+        "open",
+        scope.create_function(|_, (id, rings): (String, Vec<Vec<V2>>)| {
+            let mut state = state.borrow_mut();
+            let (project, touched) = &mut *state;
+            open(project, &id, &rings).map_err(fail)?;
             touched.insert(id);
             Ok(())
         })?,

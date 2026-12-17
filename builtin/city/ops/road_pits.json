@@ -1,0 +1,13 @@
+{
+  "params_schema": {
+    "type": "object",
+    "properties": {
+      "terrain": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "terrain"
+    ]
+  }
+}

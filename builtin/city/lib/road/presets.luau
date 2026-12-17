@@ -215,7 +215,7 @@ M.PRESETS = {
 }
 
 -- Lists that default to empty.
-local LISTS = { "props", "layers", "sweeps" }
+local LISTS = { "props", "layers", "sweeps", "pits" }
 
 function M.profile(p)
 	local full = {}

@@ -622,6 +622,8 @@ declare terrain: {
 	height: (terrain: string, x: number, z: number) -> number?,
 	--- One terrain's drawn heights on a grid: `width` by `depth` samples from `origin`, `spacing` meters apart, row by row with X fastest (as the `terrain_heights` op takes them). Fails where the grid runs off the terrain.
 	samples: (terrain: string, origin: Vec2, spacing: number, width: number, depth: number) -> {number},
+	--- Opens a terrain inside plan rings of [x, z] corners, at every level of detail (a pit cut in a road); its heights stay.
+	open: (terrain: string, rings: {{Vec2}}) -> (),
 	--- A gentle way over a terrain; ground near `favored` points is cheaper.
 	route: (terrain: string, from: Vec2, to: Vec2, max_grade: number, water: number?, favored: {Vec2}?) -> {Vec3},
 	--- Level a terrain under capsules, tunnelling under deep corridors.

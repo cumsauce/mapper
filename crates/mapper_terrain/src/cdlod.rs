@@ -143,6 +143,9 @@ impl MaterialExtension for LodHeights {
     fn prepass_vertex_shader() -> ShaderRef {
         shader("cdlod_prepass.wesl")
     }
+    fn prepass_fragment_shader() -> ShaderRef {
+        shader("cdlod_prepass.wesl")
+    }
     fn deferred_vertex_shader() -> ShaderRef {
         shader("cdlod_prepass.wesl")
     }
@@ -254,7 +257,16 @@ pub(crate) fn start(
         });
         splat.params.variation = variation.packed();
         let material = materials.add(ExtendedMaterial {
-            base: lod.surface.clone(),
+            base: StandardMaterial {
+                // Only a masked material runs a fragment in the depth and shadow passes, where
+                // open cells are skipped.
+                alpha_mode: if h.open.contains(&true) {
+                    AlphaMode::Mask(0.5)
+                } else {
+                    lod.surface.alpha_mode
+                },
+                ..lod.surface.clone()
+            },
             extension: LodHeights {
                 params: LodParams {
                     world_from_terrain: Mat4::IDENTITY,

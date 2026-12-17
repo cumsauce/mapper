@@ -27,6 +27,10 @@ pub(crate) struct Level {
     /// Headroom inside a tunnel.
     #[serde(default = "bore")]
     pub bore: f32,
+    /// Where the ground opens at every level of detail whatever its depth (a pit cut in a road):
+    /// rings of world `[x, z]` corners, cells whose middle is inside one open.
+    #[serde(default)]
+    pub openings: Vec<Vec<V2>>,
 }
 
 fn clear() -> f32 {
@@ -57,6 +61,7 @@ pub(crate) fn level(project: &mut Project, terrain: &str, spec: &Level) -> Resul
         clear,
         tunnel,
         bore,
+        openings,
     } = spec;
     let (margin, clear, tunnel, bore) = (*margin, *clear, *tunnel, *bore);
     let pieces: Vec<(V3, V3, f32)> = pieces.iter().map(|p| (p.a, p.b, p.half)).collect();
@@ -183,7 +188,61 @@ pub(crate) fn level(project: &mut Project, terrain: &str, spec: &Level) -> Resul
             (distance <= half + s * 0.5 && low < q[1] + bore && high > q[1] + 0.2).then_some(true)
         });
     }
+    // And where something is cut into it.
+    open_rings(&mut field, &frame, openings);
     Ok(())
+}
+
+fn open_rings(field: &mut FieldMut, frame: &Frame, rings: &[Vec<V2>]) {
+    for ring in rings {
+        if ring.len() < 3 {
+            continue;
+        }
+        let lo = ring
+            .iter()
+            .fold([f32::MAX; 2], |m, p| [m[0].min(p[0]), m[1].min(p[1])]);
+        let hi = ring
+            .iter()
+            .fold([f32::MIN; 2], |m, p| [m[0].max(p[0]), m[1].max(p[1])]);
+        let (lo, hi) = frame.rect(lo, hi);
+        field.set_holes(lo, hi, |_, cell| {
+            let p = frame.world(cell.middle);
+            inside(ring, p).then_some(true)
+        });
+    }
+}
+
+/// Opens a terrain at every level of detail inside the rings (world `[x, z]` corners), leaving
+/// its heights and other openings as they are: what `terrain.level` does with its `openings`.
+pub(crate) fn open(project: &mut Project, terrain: &str, rings: &[Vec<V2>]) -> Result<(), String> {
+    let entity = project
+        .entities
+        .get_mut(terrain)
+        .ok_or_else(|| format!("no entity `{terrain}`"))?;
+    let t = entity.transform.clone();
+    if t.rotation != [0.; 3] {
+        return Err("rotated terrain cannot be opened".into());
+    }
+    let mut field =
+        FieldMut::of(&mut entity.kind).ok_or_else(|| format!("`{terrain}` is not a terrain"))?;
+    open_rings(&mut field, &Frame(&t), rings);
+    Ok(())
+}
+
+/// Whether `p` is inside the ring (even-odd).
+fn inside(ring: &[V2], p: V2) -> bool {
+    let mut odd = false;
+    let mut j = ring.len() - 1;
+    for i in 0..ring.len() {
+        let (a, b) = (ring[i], ring[j]);
+        if (a[1] > p[1]) != (b[1] > p[1])
+            && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0]
+        {
+            odd = !odd;
+        }
+        j = i;
+    }
+    odd
 }
 
 /// Meters between the samples of ground levelled under a road.
