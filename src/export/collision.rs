@@ -128,7 +128,12 @@ pub(super) fn linked_solids(
 ) -> Mesh {
     let mut placed = std::collections::BTreeMap::new();
     for entity in lowered.entities.values().filter(|e| !e.hidden) {
-        if let crate::EntityKind::LinkedProp { asset, .. } = &entity.kind {
+        if let crate::EntityKind::LinkedProp {
+            asset,
+            body: crate::Body::Static,
+            ..
+        } = &entity.kind
+        {
             placed
                 .entry(asset.clone())
                 .or_insert_with(Vec::new)

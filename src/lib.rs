@@ -121,6 +121,9 @@ pub enum EntityKind {
         asset: PathBuf,
         #[serde(default)]
         source: Option<PathBuf>,
+        /// Whether a game holds it in place or simulates it.
+        #[serde(default, skip_serializing_if = "Body::is_static")]
+        body: Body,
     },
     Light {
         #[serde(default, skip_serializing_if = "LightType::is_point")]
@@ -489,9 +492,27 @@ impl Project {
         result
     }
 }
+/// How a game's physics treats a placed model.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum Body {
+    /// Part of the map: it never moves, and its shape is in the collision file.
+    #[default]
+    Static,
+    /// A loose prop, a traffic cone: left out of the collision file for the
+    /// game to simulate.
+    Dynamic,
+}
+impl Body {
+    pub fn is_static(&self) -> bool {
+        *self == Body::Static
+    }
+}
 #[allow(clippy::collapsible_if)]
 fn validate_entity(e: &Entity) -> Result<(), Error> {
-    if let EntityKind::LinkedProp { asset, source } = &e.kind {
+    if let EntityKind::LinkedProp { asset, source, .. } = &e.kind {
         if std::iter::once(asset).chain(source.iter()).any(|path| {
             path.as_os_str().is_empty()
                 || path

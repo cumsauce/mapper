@@ -47,7 +47,7 @@ pub fn inspector(view: &View, project: &mapper::Project, root: Option<&Path>, ho
         return json!({ "state": "none" });
     };
     let (stem, modeler) = match &entity.kind {
-        EntityKind::LinkedProp { asset, source } => (
+        EntityKind::LinkedProp { asset, source, .. } => (
             asset
                 .file_stem()
                 .map(|s| s.to_string_lossy().replace(['-', '_'], " ")),

@@ -143,6 +143,17 @@ local function material(m): Element?
   }
 end
 
+local function body(m): Element?
+  local k = m.entity.kind
+  if k.type ~= "linked_prop" then
+    return nil
+  end
+  return ui.section {
+    title = "Physics",
+    ui.choice { label = "Body", bind = "selected.kind.body", value = k.body or "static", options = { "static", "dynamic" }, labels = { "Static", "Dynamic" } },
+  }
+end
+
 local function cuts(m): Element?
   local c = m.cut
   if not c then
@@ -198,7 +209,7 @@ return function(_entity: Entity?, ctx: UiCtx): Made
     m.modeler == "edit" and ui.button { label = "Edit in Modeler", action = "editor:edit_in_modeler" },
     m.modeler == "link" and ui.button { label = "Link Modeler source", action = "editor:link_source" },
   }
-  local all = { identity, properties(m), kind(m), cuts(m), material(m) }
+  local all = { identity, properties(m), body(m), kind(m), cuts(m), material(m) }
   for _, c in components(m) do
     table.insert(all, c)
   end

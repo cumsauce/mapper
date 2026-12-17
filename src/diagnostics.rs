@@ -224,6 +224,7 @@ pub fn list_assets(root: &std::path::Path, query: &str) -> (Vec<Asset>, bool) {
                 crate::EntityKind::LinkedProp {
                     asset: path.to_owned(),
                     source: None,
+                    body: Default::default(),
                 },
             );
             let mut asset = Asset {

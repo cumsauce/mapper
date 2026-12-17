@@ -43,6 +43,8 @@ export type Rail = { s: number, foot: Vec3, top: Vec3, back: Vec3 }
 export type Placement = { id: string, prefab: string?, piece: string?, pivot: Vec3?, transform: Transform?, hidden: boolean?, group: string? }
 --- A terrain's cells: the plan point of its first sample and one cell's size. Each cell is drawn as two triangles split from its +x corner to its +z corner.
 export type TerrainGrid = { origin: Vec2, cell: Vec2 }
+--- How a game's physics treats a placed model.
+export type Body = "static" | "dynamic"
 export type BrushOperation = "add" | "subtract"
 export type BrushShape = {
 	type: "box",
@@ -153,6 +155,8 @@ export type EntityKind = {
 	width: number,
 } | {
 	asset: string,
+	--- Whether a game holds it in place or simulates it.
+	body: Body?,
 	source: string?,
 	type: "linked_prop",
 } | {

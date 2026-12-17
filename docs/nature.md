@@ -52,7 +52,8 @@ city ground). Writing again with the same `id` replaces the planting.
   count (default 2000).
 - **Line**: a slot every spacing of the species picked there, the first
   half a spacing in, each nudged up to `jitter` meters along and across;
-  a hedge faces along the line and is stretched to meet the next section.
+  a hedge section turns so its own X runs along the line (a hedge model is
+  long in X, as a fence panel is) and is stretched to meet the next section.
 - **Clear of the map**: each plant keeps `keep_clear` meters (default 1)
   plus a quarter of its spacing from what the `avoid` groups cover. Groups
   are declared in `keep_clear.json`; left out, `avoid` is every group a

@@ -7,7 +7,7 @@
 -- `plant` (tree only) names a style of the plant catalogue (@nature/plants/species).
 --
 --   local props = require("props")
---   props.KINDS                    -- the 24 prop kind names
+--   props.KINDS                    -- the 25 prop kind names
 --   props.spacing(profile, kind)   -- meters between a kind along a road, or nil
 --                                  --   (barrier: length of one piece)
 --
@@ -51,7 +51,7 @@ local M = {}
 
 M.KINDS = {
 	"exit_sign", "crash_cushion", "bollard", "ped_signal", "yield_sign", "utility_pole",
-	"parked_car", "cone", "roadwork", "lamp", "tree", "bench", "bin", "hydrant",
+	"parked_car", "cone", "roadwork", "lamp", "tree", "tree_planter", "bench", "bin", "hydrant",
 	"speed_sign", "bus_stop", "barrier", "pier_column", "pier_cap",
 	"tram_pole", "crossbuck", "rail_barrier", "street_sign", "tunnel_portal",
 }
@@ -104,8 +104,11 @@ function M.spacing(profile, kind)
 		usual = 90
 	elseif kind == "bin" and walk >= 2 then
 		usual = 45
-	elseif kind == "tree" and walk >= 3.5 then
-		usual = 14
+	elseif kind == "tree_planter" then
+		return 1
+	-- Street trees are for the wide sidewalks of a downtown boulevard.
+	elseif kind == "tree" and walk >= 4.5 then
+		usual = 18
 	elseif kind == "bench" and walk >= 3.5 then
 		usual = 60
 	elseif kind == "bollard" and walk >= 3.5 then
@@ -147,6 +150,9 @@ function M.rotation(facing, rise)
 	local sy, cy, sp, cp = math.sin(yaw), math.cos(yaw), math.sin(pitch), math.cos(pitch)
 	return { math.atan2(sp, cy * cp), math.asin(math.clamp(sy * cp, -1, 1)), math.atan2(-sy * sp, cy) }
 end
+
+-- What a car knocks over unless the slot says otherwise.
+local LOOSE = { cone = "dynamic", roadwork = "dynamic", bin = "dynamic" }
 
 local Placer = {}
 Placer.__index = Placer
@@ -200,7 +206,7 @@ function Placer:model(owner, profile, kind, id, base, facing, tall, rise, roll)
 		self.ctx.out.entity({
 			id = id,
 			name = id,
-			kind = { type = "linked_prop", asset = prop.asset },
+			kind = { type = "linked_prop", asset = prop.asset, body = prop.body or LOOSE[kind] },
 			transform = transform,
 		})
 	else
@@ -280,6 +286,18 @@ local PARKED = { "#8f2f2a", "#2c4f7c", "#c9c9c4", "#2b2e31" }
 
 -- `rise`, if given, pitches it along a slope (see M.rotation).
 function Placer:stand(owner, profile, kind, id, base, facing, text, rise)
+	if kind == "tree" then
+		-- One on a sidewalk grows out of a planter, square to the street.
+		local walk = profile.sidewalk
+		if (walk == nil or walk > 0) and M.spacing(profile, "tree_planter") then
+			self.built = self.built or {}
+			local own = profile.props and profile.props.tree_planter
+			art.place(self.ctx, self.built, "tree_planter", (string.gsub(id, "#tree", "#tree_planter", 1)), { base[1], base[2] - 0.12, base[3] }, facing, owner.group, own)
+		end
+		-- No two trees stand turned alike.
+		local a = math.rad(geo.seed(id) % 360)
+		facing = { math.sin(a), math.cos(a) }
+	end
 	if self:model(owner, profile, kind, id, base, facing, 1, rise) then
 		return
 	end

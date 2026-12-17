@@ -65,6 +65,55 @@ local function seating(footprint, front, at)
 	return math.clamp(y, low, high), low
 end
 
+-- A house's floor and how it meets the ground before it. It stands at the
+-- highest ground along its front (the footprint's first side), so the
+-- slope never runs into its porch, and its porch (a stoop where it has
+-- none) says how far the ground falls: `fall` at its steps, `drop` to the
+-- lowest ground under it. Returns the floor and the lowest ground.
+local function house_seating(footprint, f, front, at)
+	local y, low = seating(footprint, front, at)
+	if y == nil then
+		return nil, nil
+	end
+	local a, b = footprint[1], footprint[2]
+	for k = 0, 4 do
+		local h = at(v.add(a, v.scale(v.sub(b, a), k / 4)))
+		if h then
+			y = math.max(y, h)
+		end
+	end
+	local out = v.right(v.unit(v.sub(b, a)))
+	local mid = v.scale(v.add(a, b), 0.5)
+	if v.dot(out, v.sub(mid, plan.middle(footprint))) < 0 then
+		out = v.scale(out, -1)
+	end
+	local p = f.porch
+	if p and p.open then
+		f.porch, p = nil, nil
+	end
+	local depth = if p then p.depth else 1
+	local wide = if p then p.width else 1.4
+	local foot = at(v.add(mid, v.scale(out, depth + 0.6)))
+	local fall = if foot then math.round((y - foot) * 100) / 100 else 0
+	local lowest = foot or y
+	for _, u in { -0.5, 0, 0.5 } do
+		for _, o in { 0, depth } do
+			local h = at(v.add(mid, v.add(v.scale(v.unit(v.sub(b, a)), u * wide), v.scale(out, o))))
+			lowest = if h then math.min(lowest, h) else lowest
+		end
+	end
+	local drop = math.round((y - lowest) * 100) / 100
+	if p == nil and fall > 0.25 then
+		p = { width = 1.4, depth = 1, open = true }
+		f.porch = p
+	end
+	if p then
+		p.fall = if fall > 0.25 then fall else nil
+		p.drop = if drop > 0.25 then drop else nil
+	end
+	return y, math.min(low, lowest)
+end
+
 -- How deep a building's plinth goes below its floor at `y` to reach the
 -- lowest ground `low`, and a little under it; none on level ground.
 local function plinth(y, low)
@@ -356,24 +405,30 @@ return function(args)
 	end
 	-- Where a building sits: at the ground's height in the middle of its
 	-- front wall, on a plinth down to the lowest ground under it.
-	local function seat(footprint, fallback)
+	local function seat(footprint, fallback, house)
 		local function at(p)
 			return surface(block_ground, p[1], p[2])
 		end
-		local y, low = seating(footprint, fallback, at)
+		local y, low
+		if house then
+			y, low = house_seating(footprint, house, fallback, at)
+		else
+			y, low = seating(footprint, fallback, at)
+		end
 		y = y or height(fallback)
 		return y + 0.02, plinth(y, low), grade(footprint, y, at)
 	end
-	local function building(footprint, f, fallback, extra)
+	-- `house`: seated as a house, with steps down to the ground.
+	local function building(footprint, f, fallback, extra, house)
 		local kind = { type = "building", footprint = footprint, facade = f }
 		for key, x in extra or {} do
 			kind[key] = x
 		end
-		local y, depth, slope = seat(footprint, fallback)
+		local y, depth, slope = seat(footprint, fallback, if house then f else nil)
 		kind.plinth = depth
 		kind.grade = slope
 		local e = add(kind, "Building", y)
-		seats[e.id] = { outline = block_ground, lift = block_lift }
+		seats[e.id] = { outline = block_ground, lift = block_lift, house = house }
 		fronts[e.id] = fallback
 		return e
 	end
@@ -515,7 +570,7 @@ return function(args)
 	local function house(lot)
 		local point = frame(lot)
 		local h = yard(lot)
-		building(h.footprint, h.facade, point(lot.width / 2, 0))
+		building(h.footprint, h.facade, point(lot.width / 2, 0), nil, true)
 		if h.garage then
 			building(h.garage.footprint, h.garage.facade, point(lot.width / 2, 0))
 		end
@@ -683,7 +738,12 @@ return function(args)
 					end
 					return drape.height(ring, heights, at.lift, EASE, p, surface(at.outline, p[1], p[2]))
 				end
-				local y, low = seating(entity.kind.footprint, fronts[entity.id], draped)
+				local y, low
+				if at.house then
+					y, low = house_seating(entity.kind.footprint, entity.kind.facade, fronts[entity.id], draped)
+				else
+					y, low = seating(entity.kind.footprint, fronts[entity.id], draped)
+				end
 				if any and y then
 					entity.transform.translation[2] = y + 0.02
 					entity.kind.plinth = plinth(y, low)

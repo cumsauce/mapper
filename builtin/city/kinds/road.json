@@ -109,7 +109,7 @@
           },
           "props": {
             "type": "object",
-            "description": "Models and spacing by prop kind; `bus_stop`, `parked_car`, `cone` and `roadwork` appear only when listed. `tram_pole` stands along roads with tram; `crossbuck` and `rail_barrier` stand at level crossings; one `street_sign` (generic art) stands on a corner of each intersection.",
+            "description": "Models and spacing by prop kind; `bus_stop`, `parked_car`, `cone` and `roadwork` appear only when listed. `tram_pole` stands along roads with tram; `crossbuck` and `rail_barrier` stand at level crossings; one `street_sign` (generic art) stands on a corner of each intersection. Trees stand by default only on sidewalks 4.5 m or wider, each in a `tree_planter` (generic art, `off` for none) and turned at random.",
             "additionalProperties": {
               "$ref": "schemas/prop.json"
             },
@@ -126,6 +126,7 @@
                 "roadwork",
                 "lamp",
                 "tree",
+                "tree_planter",
                 "bench",
                 "bin",
                 "hydrant",

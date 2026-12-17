@@ -17,6 +17,15 @@
       "description": "Or a linked glTF, made the same way.",
       "default": null
     },
+    "body": {
+      "enum": [
+        "static",
+        "dynamic",
+        null
+      ],
+      "description": "How a game's physics treats an `asset`: dynamic is a loose prop, left out of the collision file for the game to simulate. Default: dynamic for cone, roadwork and bin, else static.",
+      "default": null
+    },
     "spacing": {
       "type": [
         "number",

@@ -179,6 +179,10 @@ local function build(ctx, e, built, published)
 			local yaw = rand() * 2 * math.pi
 			if sp.yaw == "along" and plant.d then
 				yaw = math.atan2(plant.d[1], plant.d[2])
+				-- A hedge section is long along its own X, like a fence panel.
+				if sp.style == "hedge" then
+					yaw -= math.pi / 2
+				end
 			end
 			local p = plant.p
 			local y = around.height(p) or own_height(p)

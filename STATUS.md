@@ -19,6 +19,20 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
 
 ## Current checkpoint
 
+- Steep Grade playtest fixes (Dec 16, 2026): hedge sections turn so their X
+  runs along the line (Modeler's hedge is long in X). Street trees default
+  only to sidewalks of 4.5 m or more, every 18 m, turned at random, each in a
+  `tree_planter`. city_fill seats a house over the highest ground along its
+  front and gives its porch a foundation and steps (a stoop where it has
+  none); existing maps need their fills run again. Linked models have `body`
+  `static`/`dynamic` (cone, roadwork and bin slots default to dynamic);
+  dynamic ones are left out of the collision file and marked in `map.json`.
+  The editor gives linked models their `extras.lod` ranges and culls them by
+  size; before, it drew every level of every model at any distance. Checked
+  by tests and headless renders of a 15% street. Open: the editor's frame
+  rate on Steep Grade is unmeasured; rampup-bevy does not read `body` yet;
+  Steep Grade's 46 cones are authored and still static.
+
 - Colliders and rails on slopes (Dec 16, 2026): `ground` is solid except
   water (`solid_unless` in a kind's doc); before, a game stood on the terrain
   `city_fill` sinks 35 cm under lawns. Brushes, mesh patches and linked models

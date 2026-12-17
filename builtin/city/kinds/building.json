@@ -393,6 +393,31 @@
                   "null"
                 ],
                 "description": "Color of its deck; default the posts'."
+              },
+              "fall": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 30,
+                "description": "Meters the ground lies below the door at the porch's front: steps run down that far. city_fill writes it on slopes."
+              },
+              "drop": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 30,
+                "description": "Meters the lowest ground under the porch lies below the door: its foundation reaches down that far. city_fill writes it on slopes."
+              },
+              "open": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "A stoop: the deck and steps without roof or posts."
               }
             },
             "additionalProperties": false,

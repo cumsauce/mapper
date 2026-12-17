@@ -104,6 +104,8 @@ export type Atmosphere = {
 	sun: SunPath?,
 }
 export type Axis = "x" | "y" | "z"
+--- How a game's physics treats a placed model.
+export type Body = "static" | "dynamic"
 export type BrushOperation = "add" | "subtract"
 export type BrushShape = {
 	type: "box",
@@ -214,6 +216,8 @@ export type EntityKind = {
 	width: number,
 } | {
 	asset: string,
+	--- Whether a game holds it in place or simulates it.
+	body: Body?,
 	source: string?,
 	type: "linked_prop",
 } | {

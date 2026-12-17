@@ -22,7 +22,7 @@
 --                                    asset or placeholder piece (built once per
 --                                    `built`, a table the run keeps), turned
 --                                    `yaw` radians from +Z toward +X; `stretch`
---                                    scales a placeholder along +Z (a hedge's run)
+--                                    scales a placeholder along +X (a hedge's run)
 local data = require("data")
 
 local M = {}
@@ -155,7 +155,7 @@ function M.draw(d, style, color)
 		frustum(d, color, O, 0, 0.6, O, 0.55, 0.9, 6, false, false)
 		frustum(d, color, O, 0.55, 0.9, O, 1.2, 0, 6, false, false)
 	elseif style == "hedge" then
-		local x, z, h = 0.4, 0.5, 1.3
+		local x, z, h = 0.5, 0.4, 1.3
 		for _, side in { { { -x, -z }, { x, -z }, { 0, -1 } }, { { x, -z }, { x, z }, { 1, 0 } }, { { x, z }, { -x, z }, { 0, 1 } }, { { -x, z }, { -x, -z }, { -1, 0 } } } do
 			d:wall(color, side[1], side[2], 0, h, side[3])
 		end
@@ -210,7 +210,7 @@ function M.place(ctx, built, owner, sp, id, base, yaw, scale, stretch)
 		})
 	else
 		-- A built-in piece's own height is its style's; the scale is the size.
-		transform.scale[3] = scale * (stretch or 1)
+		transform.scale[1] = scale * (stretch or 1)
 		local piece = M.piece(ctx, built, sp.style, sp.color)
 		ctx.out.place({ id = id, piece = piece, transform = transform, group = owner.group })
 	end

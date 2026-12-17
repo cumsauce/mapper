@@ -48,6 +48,7 @@ fn project_export_is_parseable_and_deterministic() {
         crate::EntityKind::LinkedProp {
             asset: "assets/crate.glb".into(),
             source: None,
+            body: Default::default(),
         },
     );
     let mut b = crate::Entity::new(
@@ -381,6 +382,7 @@ fn cross_project_packages_glb_and_rejects_conflicts() {
         crate::EntityKind::LinkedProp {
             asset: "models/prop.glb".into(),
             source: None,
+            body: Default::default(),
         },
     );
     project.entities.insert(prop.id.clone(), prop);
@@ -404,6 +406,7 @@ fn cross_project_packages_glb_and_rejects_conflicts() {
     prop.kind = crate::EntityKind::LinkedProp {
         asset: "models/prop.gltf".into(),
         source: None,
+        body: Default::default(),
     };
     std::fs::write(source.join("models/prop.gltf"), b"{}").unwrap();
     assert!(
@@ -422,6 +425,7 @@ fn fails_for_missing_assets_and_unsupported_geometry() {
         crate::EntityKind::LinkedProp {
             asset: "missing.glb".into(),
             source: None,
+            body: Default::default(),
         },
     );
     p.entities.insert(a.id.clone(), a);
@@ -463,6 +467,7 @@ fn a_linked_model_collides_where_it_stands() {
         crate::EntityKind::LinkedProp {
             asset: "post.gltf".into(),
             source: None,
+            body: Default::default(),
         },
     );
     prop.transform.translation = [10., 2., 0.];
@@ -473,6 +478,14 @@ fn a_linked_model_collides_where_it_stands() {
     xs.sort_by(f32::total_cmp);
     assert_eq!(xs, [10., 10., 11.]);
     assert!(mesh.positions.iter().all(|v| v[1] >= 2.));
+    // A loose prop is the game's to simulate.
+    if let crate::EntityKind::LinkedProp { body, .. } =
+        &mut p.entities.get_mut("post").unwrap().kind
+    {
+        *body = crate::Body::Dynamic;
+    }
+    let loose = super::collision::linked_solids(&p, &p, &tmp);
+    assert!(loose.indices.is_empty());
     std::fs::remove_dir_all(tmp).unwrap();
 }
 

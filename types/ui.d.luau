@@ -66,6 +66,8 @@ export type AvatarProps = {
 	--- so one person keeps one colour. A whole number.
 	seed: number?,
 }
+--- How a game's physics treats a placed model.
+export type Body = "static" | "dynamic"
 export type BrushOperation = "add" | "subtract"
 export type BrushShape = {
 	type: "box",
@@ -98,6 +100,8 @@ export type ButtonProps = {
 	--- A check mark at the right end when true: the selected entry of a
 	--- menu. None when false or missing.
 	checked: boolean?,
+	--- Drawn dim; pressing it sends nothing. Its `tip` can say why.
+	disabled: boolean?,
 	--- A kit icon name ([`crate::Icon::named`]); with no label, an icon button.
 	icon: string?,
 	label: string?,
@@ -115,7 +119,8 @@ export type ButtonVariant = "button" | "primary" | "menu" | "tab"
 --- A labelled choice among `options`, picked from a list under it.
 export type ChoiceProps = {
 	bind: string,
-	label: string,
+	--- Empty: the control has no label beside it.
+	label: string?,
 	--- What each option shows, in the same order; the options themselves
 	--- where missing.
 	labels: {string}?,
@@ -177,11 +182,21 @@ export type ColliderShape = {
 --- Values are sRGB, 0 to 1. Dragging previews; letting go changes.
 export type ColorProps = {
 	bind: string,
-	label: string,
+	--- Empty: the control has no label beside it.
+	label: string?,
 	value: {number},
 }
 --- Children stacked top to bottom, close together.
-export type ColumnProps = {}
+export type ColumnProps = {
+	--- As tall as its container (which must have a height): a column that
+	--- holds a fixed header and one `scroll` column.
+	fill: boolean?,
+	--- The space between children, px; 4 if missing.
+	gap: number?,
+	--- Takes the height its `fill` parent has left and scrolls its children
+	--- (mouse wheel) when they are taller.
+	scroll: boolean?,
+}
 --- When a field reports what was typed.
 export type Commit = "typing" | "enter"
 --- The solid a brush fills its `size` with. Cylinders and cones stand along
@@ -295,6 +310,8 @@ export type EntityKind = {
 	width: number,
 } | {
 	asset: string,
+	--- Whether a game holds it in place or simulates it.
+	body: Body?,
 	source: string?,
 	type: "linked_prop",
 } | {
@@ -321,6 +338,14 @@ export type FaceStyle = {
 	mapping: Mapping?,
 	--- "#RRGGBB", a project-relative image, or "mat:name" for a Modeler material.
 	material: string?,
+}
+--- A label beside any control: the child sits at the right. The inputs
+--- (number, text, toggle, choice, slider, color) label themselves; this
+--- labels anything else, a button or a row of them.
+export type FieldProps = {
+	label: string,
+	--- What the setting does, on hover.
+	tip: string?,
 }
 --- A short instruction in a bubble, as a mode's tools show.
 export type HintProps = {
@@ -439,7 +464,8 @@ export type NoteProps = {
 export type NumberProps = {
 	bind: string,
 	commit: Commit?,
-	label: string,
+	--- Empty: the control has no label beside it.
+	label: string?,
 	max: number?,
 	min: number?,
 	--- What the setting does, on hover.
@@ -447,6 +473,25 @@ export type NumberProps = {
 	--- Shown after the label: "m", "°".
 	unit: string?,
 	value: number,
+}
+--- A pane's body under its title: the subject of the pane (a part's name),
+--- a rule, then the children. Not closeable; a pane that goes away does so
+--- with what it shows.
+export type PanelProps = {
+	--- The space between the children of its body, px; 10 if missing.
+	gap: number?,
+	title: string,
+}
+--- A named agent or client as a small pill: a dot in the name's colour
+--- ([`crate::agent_color`]) and the name (cut at 18 characters), the dot and
+--- border bright while it is `live`.
+export type PillProps = {
+	--- The whole name: it picks the colour; shown cut at 18 characters.
+	label: string,
+	--- Working now: bright dot, coloured border, main text.
+	live: boolean?,
+	--- What it says on hover; the name if missing.
+	tip: string?,
 }
 export type Planet = "earth" | "hazy_earth" | "mars" | "venus" | "titan" | "custom"
 --- A floating card: a tool's settings, a flyout of subtools. The host
@@ -457,7 +502,14 @@ export type PopoverProps = {
 	title: string?,
 }
 --- Children side by side.
-export type RowProps = {}
+export type RowProps = {
+	--- Across its whole container, on one line (a `spacer` among its
+	--- children takes the spare room): a bar. Else it wraps, as wide as its
+	--- children.
+	fill: boolean?,
+	--- The space between children, px; 6 if missing.
+	gap: number?,
+}
 --- A titled group in a panel (Inspector, World).
 export type SectionProps = {
 	--- Sent when the heading of a folding section is clicked.
@@ -465,6 +517,8 @@ export type SectionProps = {
 	--- A fold arrow before the title: open (body shown) when true, closed
 	--- (body hidden) when false, no arrow when missing.
 	fold: boolean?,
+	--- The space between the children of its body, px; 6 if missing.
+	gap: number?,
 	--- Short text at the heading's right: a count, a unit.
 	meta: string?,
 	title: string,
@@ -474,7 +528,8 @@ export type SkyRendering = "lookup" | "raymarched"
 --- one, when let go, as the change.
 export type SliderProps = {
 	bind: string,
-	label: string,
+	--- Empty: the control has no label beside it.
+	label: string?,
 	max: number,
 	min: number,
 	--- What the value reads as ("Noon", "45°"); the number if missing.
@@ -519,7 +574,8 @@ export type TerrainTiles = {[string]: string}
 export type TextProps = {
 	bind: string,
 	commit: Commit?,
-	label: string,
+	--- Empty: the control has no label beside it.
+	label: string?,
 	--- Lines of a taller box under the label, full width, that wraps the
 	--- text (words of a voice line, a card); a short field beside the label
 	--- when missing.
@@ -544,11 +600,15 @@ export type TimelineProps = {
 	frame: number?,
 	--- The length, in frames. The playhead stays within it.
 	frames: number?,
+	--- Draws the time over the length (`0.5 / 2.0 s`) in the corner over the
+	--- lane labels, and keeps it with `frame`.
+	readout: boolean?,
 }
 --- A labelled on / off switch.
 export type ToggleProps = {
 	bind: string,
-	label: string,
+	--- Empty: the control has no label beside it.
+	label: string?,
 	--- What the setting does, on hover.
 	tip: string?,
 	value: boolean?,
@@ -566,7 +626,15 @@ export type ToolProps = {
 	label: string,
 	--- Marks a tool that opens a flyout (a small corner triangle).
 	menu: boolean?,
+	--- What the arrow half of a split tool sends.
+	menu_action: string?,
 	on: boolean?,
+	--- A split tool's menu is open (its flyout is shown).
+	open: boolean?,
+	--- A toggle and its menu as two halves of one tool: the main half sends
+	--- `action` and is lit in the accent when `on`; the arrow half sends
+	--- `menu_action` and shows the children as a flyout while `open`.
+	split: boolean?,
 }
 export type Transform = {
 	rotation: {number},
@@ -581,12 +649,30 @@ export type VectorProps = {
 	--- Values are shown multiplied by this and sent divided by it (57.2958
 	--- shows radians as degrees).
 	factor: number?,
-	label: string,
+	--- Empty: the control has no label beside it.
+	label: string?,
 	--- A short name per box ("U", "V"); coloured X, Y, Z, W if missing.
 	labels: {string}?,
 	max: number?,
 	min: number?,
 	value: {number},
+}
+--- A cube showing which way a 3D view looks. Dragging turns it about the
+--- screen's vertical and horizontal axes; clicking a face, edge or corner
+--- turns it to look from there.
+export type ViewcubeProps = {
+	--- The value events are sent to: `{q}` while dragging (a preview), and
+	--- `{dir, q}` when a click has finished turning the cube. `q` is the
+	--- orientation `[w, x, y, z]`, `dir` the view direction `[x, y, z]`.
+	bind: string?,
+	--- The starting tilt about the horizontal axis, radians; 0.52 when
+	--- missing.
+	pitch: number?,
+	--- The cube's width and height, px; 88 when missing.
+	size: number?,
+	--- The starting turn about the vertical axis, radians; -0.7 when
+	--- missing.
+	yaw: number?,
 }
 --- Map-wide settings. Colors are sRGB in 0..=1.
 export type World = {
@@ -613,6 +699,8 @@ declare ui: {
 	dialog: (props: DialogProps & Children) -> Element,
 	--- A rule between groups: horizontal, or with `vertical` a line between
 	divider: (props: DividerProps & Children) -> Element,
+	--- A label beside any control: the child sits at the right. The inputs
+	field: (props: FieldProps & Children) -> Element,
 	--- A short instruction in a bubble, as a mode's tools show.
 	hint: (props: HintProps & Children) -> Element,
 	--- One selectable row of a list or tree. Set `key` for its identity.
@@ -627,6 +715,10 @@ declare ui: {
 	note: (props: NoteProps & Children) -> Element,
 	--- A labelled number box; edits send numbers to `bind`.
 	number: (props: NumberProps & Children) -> Element,
+	--- A pane's body under its title: the subject of the pane (a part's name),
+	panel: (props: PanelProps & Children) -> Element,
+	--- A named agent or client as a small pill: a dot in the name's colour
+	pill: (props: PillProps & Children) -> Element,
 	--- A floating card: a tool's settings, a flyout of subtools. The host
 	popover: (props: PopoverProps & Children) -> Element,
 	--- Children side by side.
@@ -649,6 +741,8 @@ declare ui: {
 	tool: (props: ToolProps & Children) -> Element,
 	--- A label over a row of number boxes, one per value (X, Y, Z by default).
 	vector: (props: VectorProps & Children) -> Element,
+	--- A cube showing which way a 3D view looks. Dragging turns it about the
+	viewcube: (props: ViewcubeProps & Children) -> Element,
 	--- An element of a kind by name, for a kind whose name is not a valid field.
 	element: (kind: string, props: {[string]: any}) -> Element,
 }

@@ -30,7 +30,7 @@ local function left(h): Element
   if h.file then
     table.insert(row, ui.label { text = "/ " .. h.file, tone = "dim", wrap = false })
   end
-  return ui.row(row)
+  return ui.row { row }
 end
 
 -- An avatar per person (their initials in their colour; pressed to follow
@@ -50,7 +50,7 @@ local function people(h): Element
       })
     end
   end
-  return ui.row(row)
+  return ui.row { row }
 end
 
 return function(ctx: UiCtx): Made

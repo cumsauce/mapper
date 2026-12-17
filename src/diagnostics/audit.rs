@@ -503,6 +503,7 @@ mod tests {
             EntityKind::LinkedProp {
                 asset: "missing.glb".into(),
                 source: None,
+                body: Default::default(),
             },
         );
         project.entities.insert(asset.id.clone(), asset);

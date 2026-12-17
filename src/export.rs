@@ -68,6 +68,10 @@ pub struct Entity {
     pub components: Map<String, Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub variant: Option<String>,
+    /// `dynamic` on a loose prop: the game simulates it, and the collision
+    /// file leaves it out.
+    #[serde(default, skip_serializing_if = "crate::Body::is_static")]
+    pub body: crate::Body,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Light {
@@ -322,6 +326,10 @@ fn prepare_project(
             gltf_scene: None,
             components: source.components.clone().into_iter().collect(),
             variant: None,
+            body: match &source.kind {
+                crate::EntityKind::LinkedProp { body, .. } => *body,
+                _ => crate::Body::Static,
+            },
         });
     }
     if !evaluated.all.is_empty() {
@@ -366,6 +374,7 @@ fn prepare_project(
                 gltf_scene: Some(part.scene),
                 components: Map::new(),
                 variant: None,
+                body: crate::Body::Static,
             });
         }
     }

@@ -129,6 +129,7 @@ fn toggling_linked_visibility_preserves_outline_and_render_entities() {
         EntityKind::LinkedProp {
             asset: PathBuf::from("missing-model.glb"),
             source: None,
+            body: Default::default(),
         },
     );
     assert!(

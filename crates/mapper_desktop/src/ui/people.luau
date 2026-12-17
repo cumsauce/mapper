@@ -20,7 +20,7 @@ return function(ctx: UiCtx): Made
         })
         table.insert(buttons, ui.button { label = "Disconnect", action = "editor:revoke:" .. person.id })
       end
-      table.insert(rows, ui.row(buttons))
+      table.insert(rows, ui.row { buttons })
     end
     table.insert(out, ui.section { title = "Collaborators", rows })
   end

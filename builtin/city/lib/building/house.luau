@@ -9,7 +9,9 @@
 --       foot), outward, along ([x, z] units), left, right (meters of wall
 --       from the door's centre to each end), ceiling (the ground floor's
 --       height over at[2])}. The porch is centred on the door and kept
---       0.1 m inside the wall's ends.
+--       0.1 m inside the wall's ends. On a slope `drop` carries the deck's
+--       foundation down that far and `fall` runs steps down that far from
+--       its front; an `open` porch is a stoop: no roof or posts.
 --   house.chimney(ctx, built, e, crown, roof, facade)
 --       when facade.chimney and the roof is a gable or hip over four
 --       corners (`crown`, plan points, the eaves at height `roof`): the
@@ -50,10 +52,29 @@ function M.porch(d, facade, door)
 
 	-- The deck, from just off the wall out to its depth.
 	place.block(d, p.deck or DECK, v.at(at(shift, OFF + (depth - OFF) / 2), y - 0.25), out, { width, 0.27, depth - OFF })
-	-- A step in front of the door.
 	local step = math.min(1.4, width)
 	local su = math.clamp(0, u0 + step / 2, u1 - step / 2)
-	place.block(d, p.deck or DECK, v.at(at(su, depth + OFF + 0.175), deck_top - 0.4), out, { step, 0.2, 0.35 })
+	local fall, drop = p.fall or 0, math.max(p.drop or 0, p.fall or 0)
+	if drop > 0.25 then
+		local foot = y - drop - 0.3
+		place.block(d, p.deck or DECK, v.at(at(shift, OFF + (depth - OFF) / 2), foot), out, { width, y - 0.25 - foot, depth - OFF })
+	end
+	if fall > 0.25 then
+		-- Steps from the deck down to the ground, each solid to below it.
+		local count = math.min(math.ceil(fall / 0.19), 40)
+		local rise, tread = fall / count, 0.28
+		local foot = y - drop - 0.3
+		for k = 1, count - 1 do
+			local top = y - rise * k
+			place.block(d, p.deck or DECK, v.at(at(su, depth + OFF + tread * (k - 0.5)), foot), out, { step, top - foot, tread })
+		end
+	else
+		-- A step in front of the door.
+		place.block(d, p.deck or DECK, v.at(at(su, depth + OFF + 0.175), deck_top - 0.4), out, { step, 0.2, 0.35 })
+	end
+	if p.open then
+		return
+	end
 
 	-- The roof: its top from the wall at ceiling - 0.15 down to the front
 	-- at ceiling - 0.55, 0.15 m thick, overhanging the front and the sides

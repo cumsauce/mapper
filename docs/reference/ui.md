@@ -22,6 +22,7 @@ Definitions for editors: [`types/ui.d.luau`](../../types/ui.d.luau).
 | `ui.column` | `(props: ColumnProps & Children) -> Element` | Children stacked top to bottom, close together. |
 | `ui.dialog` | `(props: DialogProps & Children) -> Element` | A modal card centred over a dim backdrop; its children are its body. |
 | `ui.divider` | `(props: DividerProps & Children) -> Element` | A rule between groups: horizontal, or with `vertical` a line between |
+| `ui.field` | `(props: FieldProps & Children) -> Element` | A label beside any control: the child sits at the right. The inputs |
 | `ui.hint` | `(props: HintProps & Children) -> Element` | A short instruction in a bubble, as a mode's tools show. |
 | `ui.item` | `(props: ItemProps & Children) -> Element` | One selectable row of a list or tree. Set `key` for its identity. |
 | `ui.label` | `(props: LabelProps & Children) -> Element` | Plain text, with an optional icon before it. The Mac key symbols ⌘ and |
@@ -29,6 +30,8 @@ Definitions for editors: [`types/ui.d.luau`](../../types/ui.d.luau).
 | `ui.list` | `(props: ListProps & Children) -> Element` | A bordered, scrolling box of rows (`item`s, its children), with an add |
 | `ui.note` | `(props: NoteProps & Children) -> Element` | A muted line of explanation. |
 | `ui.number` | `(props: NumberProps & Children) -> Element` | A labelled number box; edits send numbers to `bind`. |
+| `ui.panel` | `(props: PanelProps & Children) -> Element` | A pane's body under its title: the subject of the pane (a part's name), |
+| `ui.pill` | `(props: PillProps & Children) -> Element` | A named agent or client as a small pill: a dot in the name's colour |
 | `ui.popover` | `(props: PopoverProps & Children) -> Element` | A floating card: a tool's settings, a flyout of subtools. The host |
 | `ui.row` | `(props: RowProps & Children) -> Element` | Children side by side. |
 | `ui.section` | `(props: SectionProps & Children) -> Element` | A titled group in a panel (Inspector, World). |
@@ -40,6 +43,7 @@ Definitions for editors: [`types/ui.d.luau`](../../types/ui.d.luau).
 | `ui.toggle` | `(props: ToggleProps & Children) -> Element` | A labelled on / off switch. |
 | `ui.tool` | `(props: ToolProps & Children) -> Element` | A tool button: an icon, named on hover, lit when `on`, or with no icon |
 | `ui.vector` | `(props: VectorProps & Children) -> Element` | A label over a row of number boxes, one per value (X, Y, Z by default). |
+| `ui.viewcube` | `(props: ViewcubeProps & Children) -> Element` | A cube showing which way a 3D view looks. Dragging turns it about the |
 | `ui.element` | `(kind: string, props: {[string]: any}) -> Element` | An element of a kind by name, for a kind whose name is not a valid field. |
 
 ### Globals
@@ -95,6 +99,7 @@ Definitions for editors: [`types/ui.d.luau`](../../types/ui.d.luau).
 | `ColumnProps` | from the JSON schema | Children stacked top to bottom, close together. See `describe_op`. |
 | `DialogProps` | from the JSON schema | A modal card centred over a dim backdrop; its children are its body. See `describe_op`. |
 | `DividerProps` | from the JSON schema | A rule between groups: horizontal, or with `vertical` a line between See `describe_op`. |
+| `FieldProps` | from the JSON schema | A label beside any control: the child sits at the right. The inputs See `describe_op`. |
 | `HintProps` | from the JSON schema | A short instruction in a bubble, as a mode's tools show. See `describe_op`. |
 | `ItemProps` | from the JSON schema | One selectable row of a list or tree. Set `key` for its identity. See `describe_op`. |
 | `LabelProps` | from the JSON schema | Plain text, with an optional icon before it. The Mac key symbols ⌘ and See `describe_op`. |
@@ -102,6 +107,8 @@ Definitions for editors: [`types/ui.d.luau`](../../types/ui.d.luau).
 | `ListProps` | from the JSON schema | A bordered, scrolling box of rows (`item`s, its children), with an add See `describe_op`. |
 | `NoteProps` | from the JSON schema | A muted line of explanation. See `describe_op`. |
 | `NumberProps` | from the JSON schema | A labelled number box; edits send numbers to `bind`. See `describe_op`. |
+| `PanelProps` | from the JSON schema | A pane's body under its title: the subject of the pane (a part's name), See `describe_op`. |
+| `PillProps` | from the JSON schema | A named agent or client as a small pill: a dot in the name's colour See `describe_op`. |
 | `PopoverProps` | from the JSON schema | A floating card: a tool's settings, a flyout of subtools. The host See `describe_op`. |
 | `RowProps` | from the JSON schema | Children side by side. See `describe_op`. |
 | `SectionProps` | from the JSON schema | A titled group in a panel (Inspector, World). See `describe_op`. |
@@ -113,6 +120,7 @@ Definitions for editors: [`types/ui.d.luau`](../../types/ui.d.luau).
 | `ToggleProps` | from the JSON schema | A labelled on / off switch. See `describe_op`. |
 | `ToolProps` | from the JSON schema | A tool button: an icon, named on hover, lit when `on`, or with no icon See `describe_op`. |
 | `VectorProps` | from the JSON schema | A label over a row of number boxes, one per value (X, Y, Z by default). See `describe_op`. |
+| `ViewcubeProps` | from the JSON schema | A cube showing which way a 3D view looks. Dragging turns it about the See `describe_op`. |
 
 ## Elements
 
@@ -138,6 +146,7 @@ A button that sends its `action`. With `menu`, it opens its children (menu butto
 | --- | --- | --- |
 | `action`? | `string` |  |
 | `checked`? | `boolean?` | A check mark at the right end when true: the selected entry of a menu. None when false or missing. |
+| `disabled`? | `boolean` | Drawn dim; pressing it sends nothing. Its `tip` can say why. |
 | `icon`? | `string?` | A kit icon name ([`crate::Icon::named`]); with no label, an icon button. |
 | `label`? | `string` |  |
 | `menu`? | `boolean` |  |
@@ -153,7 +162,7 @@ A labelled choice among `options`, picked from a list under it.
 | Field | Type | |
 | --- | --- | --- |
 | `bind` | `string` |  |
-| `label` | `string` |  |
+| `label`? | `string` | Empty: the control has no label beside it. |
 | `labels`? | `{string}?` | What each option shows, in the same order; the options themselves where missing. |
 | `options` | `{string}` |  |
 | `tip`? | `string?` | What the setting does, on hover. |
@@ -187,14 +196,18 @@ A labelled colour: a swatch that opens red, green and blue sliders. Values are s
 | Field | Type | |
 | --- | --- | --- |
 | `bind` | `string` |  |
-| `label` | `string` |  |
+| `label`? | `string` | Empty: the control has no label beside it. |
 | `value` | `{number}` |  |
 
 ### `column`
 
 Children stacked top to bottom, close together.
 
-`{[string]: any}`
+| Field | Type | |
+| --- | --- | --- |
+| `fill`? | `boolean` | As tall as its container (which must have a height): a column that holds a fixed header and one `scroll` column. |
+| `gap`? | `number?` | The space between children, px; 4 if missing. |
+| `scroll`? | `boolean` | Takes the height its `fill` parent has left and scrolls its children (mouse wheel) when they are taller. |
 
 ### `dialog`
 
@@ -216,6 +229,15 @@ A rule between groups: horizontal, or with `vertical` a line between the items o
 | Field | Type | |
 | --- | --- | --- |
 | `vertical`? | `boolean` |  |
+
+### `field`
+
+A label beside any control: the child sits at the right. The inputs (number, text, toggle, choice, slider, color) label themselves; this labels anything else, a button or a row of them.
+
+| Field | Type | |
+| --- | --- | --- |
+| `label` | `string` |  |
+| `tip`? | `string?` | What the setting does, on hover. |
 
 ### `hint`
 
@@ -303,12 +325,31 @@ A labelled number box; edits send numbers to `bind`.
 | --- | --- | --- |
 | `bind` | `string` |  |
 | `commit`? | `Commit` |  |
-| `label` | `string` |  |
+| `label`? | `string` | Empty: the control has no label beside it. |
 | `max`? | `number?` |  |
 | `min`? | `number?` |  |
 | `tip`? | `string?` | What the setting does, on hover. |
 | `unit`? | `string?` | Shown after the label: "m", "°". |
 | `value` | `number` |  |
+
+### `panel`
+
+A pane's body under its title: the subject of the pane (a part's name), a rule, then the children. Not closeable; a pane that goes away does so with what it shows.
+
+| Field | Type | |
+| --- | --- | --- |
+| `gap`? | `number?` | The space between the children of its body, px; 10 if missing. |
+| `title` | `string` |  |
+
+### `pill`
+
+A named agent or client as a small pill: a dot in the name's colour ([`crate::agent_color`]) and the name (cut at 18 characters), the dot and border bright while it is `live`.
+
+| Field | Type | |
+| --- | --- | --- |
+| `label` | `string` | The whole name: it picks the colour; shown cut at 18 characters. |
+| `live`? | `boolean` | Working now: bright dot, coloured border, main text. |
+| `tip`? | `string?` | What it says on hover; the name if missing. |
 
 ### `popover`
 
@@ -323,7 +364,10 @@ A floating card: a tool's settings, a flyout of subtools. The host places it; it
 
 Children side by side.
 
-`{[string]: any}`
+| Field | Type | |
+| --- | --- | --- |
+| `fill`? | `boolean` | Across its whole container, on one line (a `spacer` among its children takes the spare room): a bar. Else it wraps, as wide as its children. |
+| `gap`? | `number?` | The space between children, px; 6 if missing. |
 
 ### `section`
 
@@ -333,6 +377,7 @@ A titled group in a panel (Inspector, World).
 | --- | --- | --- |
 | `action`? | `string?` | Sent when the heading of a folding section is clicked. |
 | `fold`? | `boolean?` | A fold arrow before the title: open (body shown) when true, closed (body hidden) when false, no arrow when missing. |
+| `gap`? | `number?` | The space between the children of its body, px; 6 if missing. |
 | `meta`? | `string?` | Short text at the heading's right: a count, a unit. |
 | `title` | `string` |  |
 
@@ -343,7 +388,7 @@ A labelled slider. Dragging sends each value as a preview, and the last one, whe
 | Field | Type | |
 | --- | --- | --- |
 | `bind` | `string` |  |
-| `label` | `string` |  |
+| `label`? | `string` | Empty: the control has no label beside it. |
 | `max` | `number` |  |
 | `min` | `number` |  |
 | `readout`? | `string?` | What the value reads as ("Noon", "45°"); the number if missing. |
@@ -372,7 +417,7 @@ A labelled text box; edits send text to `bind`.
 | --- | --- | --- |
 | `bind` | `string` |  |
 | `commit`? | `Commit` |  |
-| `label` | `string` |  |
+| `label`? | `string` | Empty: the control has no label beside it. |
 | `lines`? | `number?` | Lines of a taller box under the label, full width, that wraps the text (words of a voice line, a card); a short field beside the label when missing. |
 | `tip`? | `string?` | What the setting does, on hover. |
 | `value`? | `string` |  |
@@ -388,6 +433,7 @@ A ruler and lanes over time, with a playhead. Its children are lanes. It fills i
 | `fps`? | `number` | Frames per second, for the ruler's times (m:ss); 60 when missing. |
 | `frame`? | `number` | Where the playhead stands, in frames; none is drawn when negative. |
 | `frames`? | `number` | The length, in frames. The playhead stays within it. |
+| `readout`? | `boolean` | Draws the time over the length (`0.5 / 2.0 s`) in the corner over the lane labels, and keeps it with `frame`. |
 
 ### `toggle`
 
@@ -396,7 +442,7 @@ A labelled on / off switch.
 | Field | Type | |
 | --- | --- | --- |
 | `bind` | `string` |  |
-| `label` | `string` |  |
+| `label`? | `string` | Empty: the control has no label beside it. |
 | `tip`? | `string?` | What the setting does, on hover. |
 | `value`? | `boolean` |  |
 
@@ -411,7 +457,10 @@ A tool button: an icon, named on hover, lit when `on`, or with no icon its label
 | `icon`? | `string` | A kit icon name ([`crate::Icon::named`]) or an image the host named in [`crate::element::ImageIcons`]; empty shows the label instead. |
 | `label` | `string` |  |
 | `menu`? | `boolean` | Marks a tool that opens a flyout (a small corner triangle). |
+| `menu_action`? | `string` | What the arrow half of a split tool sends. |
 | `on`? | `boolean` |  |
+| `open`? | `boolean` | A split tool's menu is open (its flyout is shown). |
+| `split`? | `boolean` | A toggle and its menu as two halves of one tool: the main half sends `action` and is lit in the accent when `on`; the arrow half sends `menu_action` and shows the children as a flyout while `open`. |
 
 ### `vector`
 
@@ -422,9 +471,20 @@ A label over a row of number boxes, one per value (X, Y, Z by default). Each box
 | `bind` | `string` |  |
 | `commit`? | `Commit` |  |
 | `factor`? | `number?` | Values are shown multiplied by this and sent divided by it (57.2958 shows radians as degrees). |
-| `label` | `string` |  |
+| `label`? | `string` | Empty: the control has no label beside it. |
 | `labels`? | `{string}?` | A short name per box ("U", "V"); coloured X, Y, Z, W if missing. |
 | `max`? | `number?` |  |
 | `min`? | `number?` |  |
 | `value` | `{number}` |  |
+
+### `viewcube`
+
+A cube showing which way a 3D view looks. Dragging turns it about the screen's vertical and horizontal axes; clicking a face, edge or corner turns it to look from there.
+
+| Field | Type | |
+| --- | --- | --- |
+| `bind`? | `string` | The value events are sent to: `{q}` while dragging (a preview), and `{dir, q}` when a click has finished turning the cube. `q` is the orientation `[w, x, y, z]`, `dir` the view direction `[x, y, z]`. |
+| `pitch`? | `number?` | The starting tilt about the horizontal axis, radians; 0.52 when missing. |
+| `size`? | `number?` | The cube's width and height, px; 88 when missing. |
+| `yaw`? | `number?` | The starting turn about the vertical axis, radians; -0.7 when missing. |
 

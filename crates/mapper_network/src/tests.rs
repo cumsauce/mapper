@@ -249,6 +249,7 @@ fn loopback_retry_reconnect_review_and_revoke() {
         EntityKind::LinkedProp {
             asset: asset.clone(),
             source: None,
+            body: Default::default(),
         },
     );
     let (doc, heads) = current(&owner);

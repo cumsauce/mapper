@@ -59,7 +59,7 @@ function M.model(ctx, owner, props, kind, id, base, facing, tall, rise)
 			id = id,
 			name = id,
 			transform = transform,
-			kind = { type = "linked_prop", asset = prop.asset },
+			kind = { type = "linked_prop", asset = prop.asset, body = prop.body },
 		})
 	else
 		return false
@@ -74,6 +74,11 @@ local BUILT = setmetatable({}, { __mode = "k" })
 
 -- A street prop: the map's model, or the built-in one.
 function M.stand(ctx, d, owner, props, kind, id, base, facing, rise)
+	-- No two trees stand turned alike.
+	if kind == "tree" then
+		local a = math.rad(geo.seed(id) % 360)
+		facing = { math.sin(a), math.cos(a) }
+	end
 	if M.model(ctx, owner, props, kind, id, base, facing, 1, rise) then
 		return
 	end

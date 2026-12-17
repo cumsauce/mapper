@@ -93,6 +93,7 @@ mod footer_ui;
 mod header_ui;
 mod kind_fields;
 mod layout;
+mod linked_lod;
 mod materials;
 mod outline;
 mod people_ui;
@@ -432,6 +433,7 @@ pub fn run(workspace: SharedWorkspace, network: Option<mapper_network::Collabora
                 .after(rebuild_ui),
             plugin_view::tips,
             plugin_view::icons,
+            linked_lod::range_linked_meshes,
         ),
     )
     .add_systems(

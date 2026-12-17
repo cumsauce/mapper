@@ -238,6 +238,7 @@ pub(super) fn run_action(
                 EntityKind::LinkedProp {
                     asset: path.clone(),
                     source: None,
+                    body: Default::default(),
                 },
             ));
             view.tool = ObjectTool::Entity;
@@ -481,7 +482,7 @@ fn modeler_source(
     let Some(mut entity) = selected_entity(view, workspace) else {
         return Ok(());
     };
-    let EntityKind::LinkedProp { asset, source } = &mut entity.kind else {
+    let EntityKind::LinkedProp { asset, source, .. } = &mut entity.kind else {
         return Ok(());
     };
     let root = workspace
@@ -543,6 +544,7 @@ fn pick_model(
                     EntityKind::LinkedProp {
                         asset,
                         source: None,
+                        body: Default::default(),
                     },
                     session,
                     view,
@@ -565,7 +567,15 @@ fn pick_model(
                 .to_owned();
             let source = asset.with_extension("model.json");
             let source = root.join(&source).is_file().then_some(source);
-            then(EntityKind::LinkedProp { asset, source }, session, view)
+            then(
+                EntityKind::LinkedProp {
+                    asset,
+                    source,
+                    body: Default::default(),
+                },
+                session,
+                view,
+            )
         })
         .within(&within),
     )

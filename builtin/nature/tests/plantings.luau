@@ -86,7 +86,8 @@ return {
 		assert(#list == 20, `{#list} hedge sections on 20 m`)
 		for _, p in list do
 			assert(p.style == "hedge", p.style)
-			assert(math.abs(p.heading - 90) < 1e-3, `heading {p.heading}`)
+			-- A section is long along its own X, which lies along the line.
+			assert(math.abs(p.heading) < 1e-3, `heading {p.heading}`)
 			assert(math.abs(p.at[3] - 5) < 1e-3, `off the line at {t.show(p.at)}`)
 		end
 	end,

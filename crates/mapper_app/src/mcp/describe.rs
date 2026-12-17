@@ -222,6 +222,7 @@ pub(super) fn describe_operation(kind: Option<&str>) -> Result<Value, String> {
             EntityKind::LinkedProp {
                 asset: PathBuf::from("assets/crate.glb"),
                 source: None,
+                body: Default::default(),
             },
             "Reference a glTF or GLB asset by its project-relative path.",
         ),

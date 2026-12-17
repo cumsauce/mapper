@@ -112,6 +112,42 @@ return {
 		assert(walk > 4, `the sidewalk at the crest stands at {walk}`)
 		assert(math.abs(ground - walk) < 0.12, `the ground at {ground}, its sidewalk at {walk}`)
 	end,
+	houses_on_a_steep_street_stand_over_their_front_with_steps_down = function()
+		local function y(x)
+			return 0.15 * x
+		end
+		for _, z in { -30, 30 } do
+			map.shape({ op = "road", id = `x{z}`, points = { { -70, y(-70), z }, { 70, y(70), z } } })
+		end
+		for _, x in { -50, 50 } do
+			map.shape({ op = "road", id = `z{x}`, points = { { x, y(x), -45 }, { x, y(x), 45 } } })
+		end
+		map.shape({ op = "city_fill", id = "b", near = { 0, 0 }, district = "houses", seed = 2 })
+		local block = map.get("b-1").kind.outline
+		local houses, stepped = 0, 0
+		for _, e in map.list("building") do
+			local f = e.kind.facade
+			if f.fittings and f.fittings.garage_door then
+				continue
+			end
+			houses += 1
+			local base = e.transform.translation[2]
+			local a, b = e.kind.footprint[1], e.kind.footprint[2]
+			for k = 0, 4 do
+				local at = surface(block, a[1] + (b[1] - a[1]) * k / 4, a[2] + (b[2] - a[2]) * k / 4)
+				if at then
+					assert(at - base < 0.05, `{e.id}: the ground stands {at - base} m over its floor in front`)
+				end
+			end
+			local p = f.porch
+			if p and p.fall then
+				stepped += 1
+				assert(p.drop and p.drop > 0.25, `{e.id}: steps and no foundation`)
+			end
+		end
+		assert(houses > 3, `{houses} houses`)
+		assert(stepped > 0, "no house has steps down to the ground")
+	end,
 	buildings_step_up_a_steep_street_on_plinths = function()
 		-- Two streets climb 8% east; the block between fills with midtown.
 		local function y(x)

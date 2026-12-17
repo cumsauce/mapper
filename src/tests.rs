@@ -59,6 +59,7 @@ fn project_round_trip() {
         EntityKind::LinkedProp {
             asset: "assets/crate.glb".into(),
             source: None,
+            body: Default::default(),
         },
     ))])
     .unwrap();
@@ -76,7 +77,8 @@ fn rejects_asset_traversal() {
             "bad",
             EntityKind::LinkedProp {
                 asset: "../outside.glb".into(),
-                source: None
+                source: None,
+                body: Default::default(),
             }
         ))])
         .is_err()
