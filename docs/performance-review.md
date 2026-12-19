@@ -702,6 +702,7 @@ Unlike the sections above, these are timings. The map is a generated town:
 ```sh
 MAPPER_BUDGET_LINES=8 cargo test --release -p mapper --lib export::budget_tests::edit_cost -- --ignored --nocapture
 MAPPER_BUDGET_LINES=8 cargo test --release -p mapper --lib export::budget_tests::document_edit_cost -- --ignored --nocapture
+MAPPER_BUDGET_LINES=8 cargo test --release -p mapper --lib export::budget_tests::lower_cost -- --ignored --nocapture
 ```
 
 | What | Before | After | How |
@@ -711,7 +712,7 @@ MAPPER_BUDGET_LINES=8 cargo test --release -p mapper --lib export::budget_tests:
 | One building moved, in the document (`Workspace::edit`) | 3.3 s | 0.55 s | O1: reads are kept by heads (`collab/kept.rs`) and an edit leaves its result kept |
 | The whole town as one edit | 2.2 s | 1.6 s | The same |
 | Save / open | 4.0 s / 3.7 s | 0.8 s / 1.7 s | The same; `dirty()` no longer clones the document (summary item 10, in part) |
-| First lowering of the town | 15.5 s | 12.4 s | The script time limit read the clock at every Luau call and loop turn, 11% of all CPU; `script::limit_time` reads it every 256th |
+| First lowering of the town | 15.5 s | 4.7 s | The script time limit read the clock at every Luau call and loop turn, 11% of all CPU; `script::limit_time` reads it every 256th (12.4 s). Then the draped grounds, below |
 | Peak memory over the run | 4.05 GB | 3.4 GB | Fewer copies of the meshes on the way to the draws |
 
 Also found: `export::draws` gave different meshes from one call to the next
@@ -720,12 +721,20 @@ sorted now (`geom/simplify.rs`), and the draws of an unchanged map are the
 same across calls and processes. The editor can lower once and pass the
 result to `export::draws_of`.
 
+The draped grounds were 11 of those 12.4 s. A block's base ground is about
+45,000 triangles over the terrain's finest cells, and the `ground` generator
+handled each in Luau: three heights looked up by a formatted string key, each
+new one a loop over the outline's sides, and a `Draw:textured` call. Three
+generic natives take the bulk: `terrain.mesh` gives the pieces as points and
+indices, `geo.near_ring` finds the nearest side for every point in one call,
+and `Draw:mesh` draws them in one. A block's ground went from 0.9 s to under
+0.1 s. The ground is the same but for slivers under a millimetre, which are
+no longer drawn (163 of 3.4 M triangles on a smaller town).
+`export::budget_tests::lower_cost` times it. mlua's `luau-jit` feature was
+tried on the old loop and made the run slower (5.5 s for 4.8 s).
+
 Not sped up, with what was seen:
 
-- **The first lowering is Luau.** 12.4 s of it, nearly all in the `ground`
-  generator: each of the 49 blocks' base grounds takes about 0.9 s, of which
-  15 ms is in natives. The loop is the drape (`@std/drape`, `M.edge`) and its
-  `string.format` keys. mlua's `luau-jit` feature made no difference here.
 - **The first near and far levels take about 6 s** and are kept only in
   memory, as are generator results: a reopened map pays both again. A cache
   on disk by content would remove most of an open; it needs a place and a

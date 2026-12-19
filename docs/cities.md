@@ -547,7 +547,7 @@ the garage gets one level.
   and downhill ground and is cut flat where the hill stands above the
   street; with `level: false` it follows the whole slope. A draped ground
   is cut along the triangles the terrain is drawn as, at every level of
-  detail (`terrain.pieces`), so it lies its `lift` over the terrain everywhere
+  detail (`terrain.mesh`), so it lies its `lift` over the terrain everywhere
   and never chords under a bend. Each building stands at the draped block's
   height in the middle of its front, on a plinth down to the lowest point
   under its footprint.

@@ -166,30 +166,27 @@ local function build(ctx, e)
 	if surface == "water" then
 		water.draw(d, ring, world, localp, geo.seed(e.id) % 9973)
 	else
-		local known = {}
-		local function at(p)
-			local key = string.format("%.3f %.3f", p[1], p[2])
-			local h = known[key]
-			if h == nil then
-				if draped then
-					h = drape.height(ring, heights, lift, ease, p)
-				else
-					h = drape.spanned(ring, heights, p)
-				end
-				known[key] = h
-			end
-			return { p[1], h, p[2] }
-		end
 		-- A spanned surface is smooth: a large ground is cut coarser.
 		local cell = if draped then CELL else math.max(CELL, math.sqrt(math.abs(geo.area(ring))) / 24)
 		-- Draped, it is cut along the triangles the terrain is drawn as, at
-		-- every level of detail, so it never cuts under a bend in it.
-		local pieces = if draped then terrain.pieces(ring, holes) else nil
-		for _, t in ipairs(pieces or drape.pieces(ring, cell, holes)) do
-			local a, b, c = at(t[1]), at(t[2]), at(t[3])
-			local uv = { localp(t[1]), localp(t[2]), localp(t[3]) }
-			d:textured(material, { a, b, c, c }, { uv[1], uv[2], uv[3], uv[3] }, { 0, 1, 0 })
+		-- every level of detail, so it never cuts under a bend in it. That is
+		-- tens of thousands of triangles under a block: each point is worked
+		-- out once and the lot drawn in one call.
+		local mesh = if draped then terrain.mesh(ring, holes) else nil
+		local points, indices
+		if mesh then
+			points, indices = mesh.points, mesh.indices
+		else
+			points, indices = drape.indexed(drape.pieces(ring, cell, holes))
 		end
+		local draped_at = if draped then drape.heights(ring, heights, lift, ease, points) else nil
+		local at, uvs = table.create(#points), table.create(#points)
+		for i, p in points do
+			local h = if draped_at then draped_at[i] else drape.spanned(ring, heights, p)
+			at[i] = { p[1], h, p[2] }
+			uvs[i] = localp(p)
+		end
+		d:mesh(material, at, uvs, indices, { 0, 1, 0 })
 	end
 	local function height(p)
 		if draped then

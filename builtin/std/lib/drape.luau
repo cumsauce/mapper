@@ -11,6 +11,11 @@
 --                                 exactly the outline's along it (undraped grounds)
 --   drape.height(ring, heights, lift, ease, p, flat) -> number
 --                                 the draped height at p; `flat` (or the edge) off the terrain
+--   drape.heights(ring, heights, lift, ease, points) -> {number}
+--                                 the draped height at each of many points, in one go
+--   drape.indexed(pieces) -> points, indices
+--                                 triangles as each point once and three indices a
+--                                 triangle, as `terrain.mesh` gives and `Draw:mesh` takes
 --   drape.pieces(ring, cell, holes) -> {{Vec2}}
 --                                 triangles filling a ring less its holes, cut at a
 --                                 world grid of `cell` meters (generators only)
@@ -86,6 +91,53 @@ function M.height(ring, heights, lift, ease, p, flat)
 		h += (e - h) * w
 	end
 	return h
+end
+
+-- `height` at every point: the nearest sides are found in one native call,
+-- which is what makes a ground of tens of thousands of points quick.
+function M.heights(ring, heights, lift, ease, points)
+	local n = #ring
+	local sides, along, gaps = geo.near_ring(ring, points)
+	local out = table.create(#points)
+	for i, p in points do
+		local a = sides[i]
+		local h = heights[a] + (heights[a % n + 1] - heights[a]) * along[i]
+		local ground = terrain.ground(p[1], p[2])
+		if ground ~= nil then
+			local e = h
+			h = ground + lift
+			if ease > 0 then
+				local w = math.clamp(1 - gaps[i] / ease, 0, 1)
+				w = w * w * (3 - 2 * w)
+				h += (e - h) * w
+			end
+		end
+		out[i] = h
+	end
+	return out
+end
+
+-- Points within a millimetre are one point.
+function M.indexed(pieces)
+	local found, points, indices = {}, {}, {}
+	for _, t in pieces do
+		local corners = {}
+		for k = 1, 3 do
+			local p = t[k]
+			local key = math.round(p[1] * 1000) * 67108864 + math.round(p[2] * 1000)
+			local i = found[key]
+			if i == nil then
+				i = #points + 1
+				points[i] = p
+				found[key] = i
+			end
+			corners[k] = i
+		end
+		if corners[1] ~= corners[2] and corners[2] ~= corners[3] and corners[3] ~= corners[1] then
+			table.move(corners, 1, 3, #indices + 1, indices)
+		end
+	end
+	return points, indices
 end
 
 -- A convex polygon cut by the line f(p) = value, keeping the side where f

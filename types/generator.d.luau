@@ -244,6 +244,8 @@ export type Draw = {
 	quad: (self: Draw, material: string, p: {Vec3}, toward: Vec3) -> (),
 	--- A quad with its own texture coordinates.
 	textured: (self: Draw, material: string, p: {Vec3}, uvs: {Vec2}, toward: Vec3) -> (),
+	--- Triangles in one call: a texture coordinate for each point, three one-based indices a triangle, each facing `toward`. For surfaces of thousands of triangles, where a call each is slow.
+	mesh: (self: Draw, material: string, points: {Vec3}, uvs: {Vec2}, indices: {number}, toward: Vec3) -> (),
 	--- A flat floor filling a ring at height `y`.
 	floor: (self: Draw, material: string, ring: Ring, y: number) -> (),
 	--- A wall from `a` to `b` between two heights, facing `toward`.
@@ -276,6 +278,8 @@ declare geo: {
 	inset: (ring: Ring, by: number) -> Ring?,
 	--- The distance, segment plus fraction (from 0) and point of a path nearest a plan point.
 	nearest: (points: {Vec3}, p: Vec2) -> (number, number, Vec3),
+	--- For each plan point, the side of a closed ring nearest it: the one-based corner the side starts at, how far along it (0 to 1) and the distance. One call for thousands of points.
+	near_ring: (ring: {Vec2}, points: {Vec2}) -> ({number}, {number}, {number}),
 	--- The faces a planar graph encloses, largest first.
 	faces: (edges: {FaceEdge}) -> {Face},
 	--- The straight skeleton of a simple ring: for each edge the face its wavefront sweeps, y being the distance from that edge.
@@ -306,6 +310,8 @@ declare terrain: {
 	grid: (x: number, z: number, reach: number?) -> TerrainGrid?,
 	--- Plan triangles filling a ring less its holes, cut along the triangles the terrain under its first corner over one is drawn as (at every level of detail), so a surface draped from them lies over one terrain triangle each; nil when no corner is over a terrain.
 	pieces: (ring: {Vec2}, holes: {{Vec2}}?) -> {{Vec2}}?,
+	--- `terrain.pieces` as an indexed mesh: each plan point once (points within a millimetre are one) and three one-based indices a triangle, ready for `Draw:mesh`. Much cheaper to walk than the pieces.
+	mesh: (ring: {Vec2}, holes: {{Vec2}}?) -> { points: {Vec2}, indices: {number} }?,
 }
 export type Ctx = {
 	--- Entities of a kind (or all). For the generator's own kinds, one entity at a time when it builds per entity.

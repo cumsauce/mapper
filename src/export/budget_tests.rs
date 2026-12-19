@@ -758,3 +758,25 @@ fn document_edit_cost() {
     let _ = std::fs::remove_file(&path);
     opened.unwrap();
 }
+
+/// How long the town's first lowering takes, and a hash of what it gives:
+/// the cost of the generators themselves, nothing kept.
+#[test]
+#[ignore]
+fn lower_cost() {
+    let project = town();
+    let t = std::time::Instant::now();
+    let (lowered, problems) = crate::generate::lower(&project);
+    let took = t.elapsed().as_secs_f32();
+    let scene = crate::geometry::evaluate(lowered.as_ref()).unwrap();
+    println!(
+        "lowered {} entities in {took:.2} s ({problems:?}, {} triangles, {:016x})",
+        lowered.entities.len(),
+        scene
+            .meshes
+            .iter()
+            .map(|m| m.indices.len() / 3)
+            .sum::<usize>(),
+        fingerprint(&scene.meshes),
+    );
+}

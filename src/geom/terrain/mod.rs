@@ -27,6 +27,36 @@ fn fail(error: impl ToString) -> mlua::Error {
     mlua::Error::runtime(error.to_string())
 }
 
+/// Plan triangles as `{ points, indices }`: each point once, points within
+/// a millimetre being one, and three one-based indices a triangle. A triangle
+/// that loses a corner this way is left out.
+pub(crate) fn indexed(lua: &Lua, pieces: &[[V2; 3]]) -> mlua::Result<mlua::Table> {
+    let (points, indices) = weld(pieces);
+    let out = lua.create_table()?;
+    out.set("points", points)?;
+    out.set("indices", indices)?;
+    Ok(out)
+}
+
+fn weld(pieces: &[[V2; 3]]) -> (Vec<V2>, Vec<u32>) {
+    let mut found = std::collections::HashMap::new();
+    let mut points = Vec::new();
+    let mut indices = Vec::with_capacity(pieces.len() * 3);
+    for piece in pieces {
+        let corners = piece.map(|p| {
+            let key = [p[0], p[1]].map(|v| (f64::from(v) * 1000.).round() as i64);
+            *found.entry(key).or_insert_with(|| {
+                points.push(p);
+                points.len() as u32
+            })
+        });
+        if corners[0] != corners[1] && corners[1] != corners[2] && corners[2] != corners[0] {
+            indices.extend(corners);
+        }
+    }
+    (points, indices)
+}
+
 /// The `terrain` natives of scripts (see [`crate::api`]).
 pub(crate) const LUAU: &[crate::api::Luau] = &[
     crate::api::luau(
@@ -43,6 +73,11 @@ pub(crate) const LUAU: &[crate::api::Luau] = &[
         "terrain.pieces",
         "(ring: {Vec2}, holes: {{Vec2}}?) -> {{Vec2}}?",
         "Plan triangles filling a ring less its holes, cut along the triangles the terrain under its first corner over one is drawn as (at every level of detail), so a surface draped from them lies over one terrain triangle each; nil when no corner is over a terrain.",
+    ),
+    crate::api::luau(
+        "terrain.mesh",
+        "(ring: {Vec2}, holes: {{Vec2}}?) -> { points: {Vec2}, indices: {number} }?",
+        "`terrain.pieces` as an indexed mesh: each plan point once (points within a millimetre are one) and three one-based indices a triangle, ready for `Draw:mesh`. Much cheaper to walk than the pieces.",
     ),
     crate::api::luau(
         "terrain.height",
@@ -146,6 +181,19 @@ pub(crate) fn install<'scope, 'env, 'p>(
                 &holes.unwrap_or_default(),
             ) {
                 Some(pieces) => pieces.map(Some).map_err(fail),
+                None => Ok(None),
+            }
+        })?,
+    )?;
+    terrain.set(
+        "mesh",
+        scope.create_function(|lua, (ring, holes): (Vec<V2>, Option<Vec<Vec<V2>>>)| {
+            match crate::geometry::ground_pieces(
+                &crate::geometry::terrains(state.borrow().0),
+                &ring,
+                &holes.unwrap_or_default(),
+            ) {
+                Some(pieces) => indexed(lua, &pieces.map_err(fail)?).map(Some),
                 None => Ok(None),
             }
         })?,
@@ -289,4 +337,21 @@ pub(crate) fn install<'scope, 'env, 'p>(
     super::contour::add(scope, state, &terrain)?;
     let _ = give::<()>;
     lua.globals().set("terrain", terrain)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn welded_pieces_share_their_points_and_drop_slivers() {
+        let pieces = [
+            [[0., 0.], [1., 0.], [0., 1.]],
+            // Shares an edge, a hair off at one end.
+            [[1.0002, 0.], [1., 1.], [0., 1.]],
+            // Two corners within a millimetre: no triangle left.
+            [[1., 1.], [1.0003, 1.], [2., 2.]],
+        ];
+        let (points, indices) = super::weld(&pieces);
+        assert_eq!(points, [[0., 0.], [1., 0.], [0., 1.], [1., 1.], [2., 2.]]);
+        assert_eq!(indices, [1, 2, 3, 2, 4, 3]);
+    }
 }

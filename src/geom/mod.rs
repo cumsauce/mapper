@@ -70,6 +70,11 @@ pub(crate) const GEO: &[crate::api::Luau] = &[
         "The distance, segment plus fraction (from 0) and point of a path nearest a plan point.",
     ),
     crate::api::luau(
+        "geo.near_ring",
+        "(ring: {Vec2}, points: {Vec2}) -> ({number}, {number}, {number})",
+        "For each plan point, the side of a closed ring nearest it: the one-based corner the side starts at, how far along it (0 to 1) and the distance. One call for thousands of points.",
+    ),
+    crate::api::luau(
         "geo.faces",
         "(edges: {FaceEdge}) -> {Face}",
         "The faces a planar graph encloses, largest first.",
@@ -89,6 +94,28 @@ pub(crate) const SHAPES: &[crate::api::Shape] = &[
         "A face of a planar graph: its corners, area, height and the edges around it.",
     ),
 ];
+
+/// The side of a closed ring nearest `p`: the corner it starts at, how far
+/// along it and the distance. The first of equally near sides.
+fn near_ring(ring: &[[f64; 2]], p: [f64; 2]) -> (usize, f64, f64) {
+    let mut best = (0, 0., f64::INFINITY);
+    for (i, a) in ring.iter().enumerate() {
+        let b = ring[(i + 1) % ring.len()];
+        let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
+        let len2 = dx * dx + dz * dz;
+        let t = if len2 > 1e-12 {
+            (((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / len2).clamp(0., 1.)
+        } else {
+            0.
+        };
+        let (ex, ez) = (a[0] + dx * t - p[0], a[1] + dz * t - p[1]);
+        let gap = (ex * ex + ez * ez).sqrt();
+        if gap < best.2 {
+            best = (i, t, gap);
+        }
+    }
+    best
+}
 
 fn fail(error: impl ToString) -> mlua::Error {
     mlua::Error::runtime(error.to_string())
@@ -218,6 +245,22 @@ pub(crate) fn geo(lua: &Lua) -> mlua::Result<Table> {
                 return Err(fail("nearest needs a path of at least one point"));
             }
             Ok(nearest(&points, p))
+        })?,
+    )?;
+    geo.set(
+        "near_ring",
+        lua.create_function(|_, (ring, points): (Vec<[f64; 2]>, Vec<[f64; 2]>)| {
+            if ring.is_empty() {
+                return Err(fail("near_ring needs a ring of at least one point"));
+            }
+            let (mut sides, mut along, mut gaps) = (Vec::new(), Vec::new(), Vec::new());
+            for p in points {
+                let (side, t, gap) = near_ring(&ring, p);
+                sides.push(side + 1);
+                along.push(t);
+                gaps.push(gap);
+            }
+            Ok((sides, along, gaps))
         })?,
     )?;
     geo.set(

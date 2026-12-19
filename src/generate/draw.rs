@@ -97,6 +97,37 @@ impl Drawing {
         }
     }
 
+    /// Triangles by index: `uvs` a texture coordinate for each point,
+    /// `indices` three one-based corners a triangle, each facing `toward`.
+    pub fn indexed(
+        &mut self,
+        material: &str,
+        points: &[V3],
+        uvs: &[V2],
+        indices: &[u32],
+        toward: V3,
+    ) -> Result<(), String> {
+        if uvs.len() != points.len() {
+            return Err("mesh needs a texture coordinate for each point".into());
+        }
+        if !indices.len().is_multiple_of(3) {
+            return Err("mesh needs three indices a triangle".into());
+        }
+        if indices.iter().any(|&i| i == 0 || i as usize > points.len()) {
+            return Err("mesh has an index with no point".into());
+        }
+        for t in indices.chunks(3) {
+            let [a, b, c] = [t[0], t[1], t[2]].map(|i| i as usize - 1);
+            self.textured(
+                material,
+                [points[a], points[b], points[c], points[c]],
+                [uvs[a], uvs[b], uvs[c], uvs[c]],
+                toward,
+            );
+        }
+        Ok(())
+    }
+
     pub fn quad(&mut self, material: &str, [a, b, c, d]: [V3; 4], toward: V3) {
         self.triangle(material, [a, b, c], toward);
         self.triangle(material, [a, c, d], toward);
@@ -294,4 +325,44 @@ pub fn triangulate(ring: &[V2]) -> Vec<[usize; 3]> {
         out.push([left[0], left[1], left[2]]);
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Drawing;
+
+    #[test]
+    fn an_indexed_mesh_is_its_triangles_drawn_one_by_one() {
+        let points = [[0., 0., 0.], [2., 0.5, 0.], [2., 1., 3.], [0., 0., 3.]];
+        let uvs = [[0., 0.], [1., 0.], [1., 1.], [0., 1.]];
+        // The second is wound the other way; both face up.
+        let indices = [1, 2, 3, 1, 3, 4];
+        let mut all = Drawing::default();
+        all.indexed("m", &points, &uvs, &indices, [0., 1., 0.])
+            .unwrap();
+        let mut each = Drawing::default();
+        for t in indices.chunks(3) {
+            let [a, b, c] = [t[0], t[1], t[2]].map(|i| i as usize - 1);
+            each.textured(
+                "m",
+                [points[a], points[b], points[c], points[c]],
+                [uvs[a], uvs[b], uvs[c], uvs[c]],
+                [0., 1., 0.],
+            );
+        }
+        let (a, b) = (&all.0["m"], &each.0["m"]);
+        assert_eq!(
+            (&a.vertices, &a.uvs, &a.indices),
+            (&b.vertices, &b.uvs, &b.indices)
+        );
+        assert_eq!(all.0["m"].indices.len(), 6);
+        assert_eq!(all.0["m"].uvs[..3], [[0., 0.], [1., 1.], [1., 0.]]);
+        for bad in [&[1, 2][..], &[0, 1, 2], &[1, 2, 5]] {
+            assert!(all.indexed("m", &points, &uvs, bad, [0., 1., 0.]).is_err());
+        }
+        assert!(
+            all.indexed("m", &points, &uvs[..3], &indices, [0., 1., 0.])
+                .is_err()
+        );
+    }
 }

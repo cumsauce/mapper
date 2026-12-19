@@ -57,6 +57,14 @@ impl UserData for Draw {
                 Ok(())
             },
         );
+        m.add_method_mut(
+            "mesh",
+            |_, d, (mat, points, uvs, indices, toward): (String, Vec<V3>, Vec<V2>, Vec<u32>, V3)| {
+                d.mesh
+                    .indexed(&mat, &points, &uvs, &indices, toward)
+                    .map_err(mlua::Error::runtime)
+            },
+        );
         m.add_method_mut("floor", |_, d, (mat, ring, y): (String, Vec<V2>, f32)| {
             d.mesh.floor(&mat, &ring, y);
             Ok(())
@@ -171,6 +179,11 @@ pub(crate) const LUAU: &[crate::api::Luau] = &[
         "A quad with its own texture coordinates.",
     ),
     crate::api::luau(
+        "Draw:mesh",
+        "(self: Draw, material: string, points: {Vec3}, uvs: {Vec2}, indices: {number}, toward: Vec3) -> ()",
+        "Triangles in one call: a texture coordinate for each point, three one-based indices a triangle, each facing `toward`. For surfaces of thousands of triangles, where a call each is slow.",
+    ),
+    crate::api::luau(
         "Draw:floor",
         "(self: Draw, material: string, ring: Ring, y: number) -> ()",
         "A flat floor filling a ring at height `y`.",
@@ -229,6 +242,11 @@ pub(crate) const LUAU: &[crate::api::Luau] = &[
         "terrain.pieces",
         "(ring: {Vec2}, holes: {{Vec2}}?) -> {{Vec2}}?",
         "Plan triangles filling a ring less its holes, cut along the triangles the terrain under its first corner over one is drawn as (at every level of detail), so a surface draped from them lies over one terrain triangle each; nil when no corner is over a terrain.",
+    ),
+    crate::api::luau(
+        "terrain.mesh",
+        "(ring: {Vec2}, holes: {{Vec2}}?) -> { points: {Vec2}, indices: {number} }?",
+        "`terrain.pieces` as an indexed mesh: each plan point once (points within a millimetre are one) and three one-based indices a triangle, ready for `Draw:mesh`. Much cheaper to walk than the pieces.",
     ),
     crate::api::luau(
         "require",
@@ -426,7 +444,7 @@ pub(super) fn install<'scope, 'env>(
     // The map's terrains, found once for every height looked up.
     let found: Rc<std::cell::OnceCell<Vec<&crate::Entity>>> = Rc::default();
     let terrains = Lazy(found, project);
-    let (for_grid, for_pieces) = (terrains.clone(), terrains.clone());
+    let (for_grid, for_pieces, for_mesh) = (terrains.clone(), terrains.clone(), terrains.clone());
     terrain.set(
         "ground",
         scope.create_function(move |_, (x, z): (f32, f32)| {
@@ -456,6 +474,19 @@ pub(super) fn install<'scope, 'env>(
                 &holes.unwrap_or_default(),
             ) {
                 Some(pieces) => pieces.map(Some).map_err(mlua::Error::runtime),
+                None => Ok(None),
+            }
+        })?,
+    )?;
+    terrain.set(
+        "mesh",
+        scope.create_function(move |lua, (ring, holes): (Vec<V2>, Option<Vec<Vec<V2>>>)| {
+            match crate::geometry::ground_pieces(for_mesh.get(), &ring, &holes.unwrap_or_default())
+            {
+                Some(pieces) => {
+                    let pieces = pieces.map_err(mlua::Error::runtime)?;
+                    crate::geom::terrain::indexed(lua, &pieces).map(Some)
+                }
                 None => Ok(None),
             }
         })?,

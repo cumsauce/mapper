@@ -84,6 +84,7 @@ Definitions for editors: [`types/script.d.luau`](../../types/script.d.luau).
 | `geo.longest` | `(ring: Ring) -> number` | The one-based corner that starts the ring's longest side. |
 | `geo.inset` | `(ring: Ring, by: number) -> Ring?` | The ring moved inwards by `by` meters, or nil if it loses its shape. |
 | `geo.nearest` | `(points: {Vec3}, p: Vec2) -> (number, number, Vec3)` | The distance, segment plus fraction (from 0) and point of a path nearest a plan point. |
+| `geo.near_ring` | `(ring: {Vec2}, points: {Vec2}) -> ({number}, {number}, {number})` | For each plan point, the side of a closed ring nearest it: the one-based corner the side starts at, how far along it (0 to 1) and the distance. One call for thousands of points. |
 | `geo.faces` | `(edges: {FaceEdge}) -> {Face}` | The faces a planar graph encloses, largest first. |
 | `geo.skeleton` | `(ring: Ring) -> {SkeletonFace}` | The straight skeleton of a simple ring: for each edge the face its wavefront sweeps, y being the distance from that edge. |
 | `geo.flood_trace` | `(spec: TraceSpec) -> { reached: {boolean}, paths: {TracePath}, rings: {Ring} }` | The walk grid of `grid.flood` traced: a shortest way from a start to each target it reaches, and with `outline` the outlines of the reached area grown by `grow` and simplified within `simplify`. |
@@ -123,6 +124,7 @@ Definitions for editors: [`types/script.d.luau`](../../types/script.d.luau).
 | `terrain.ground` | `(x: number, z: number) -> number?` | The terrain height under a plan point, or nil. |
 | `terrain.grid` | `(x: number, z: number, reach: number?) -> TerrainGrid?` | The cells of the terrain under a plan point (the one `terrain.ground` reads): the finest drawn within `reach` m of it (default 0), or nil. |
 | `terrain.pieces` | `(ring: {Vec2}, holes: {{Vec2}}?) -> {{Vec2}}?` | Plan triangles filling a ring less its holes, cut along the triangles the terrain under its first corner over one is drawn as (at every level of detail), so a surface draped from them lies over one terrain triangle each; nil when no corner is over a terrain. |
+| `terrain.mesh` | `(ring: {Vec2}, holes: {{Vec2}}?) -> { points: {Vec2}, indices: {number} }?` | `terrain.pieces` as an indexed mesh: each plan point once (points within a millimetre are one) and three one-based indices a triangle, ready for `Draw:mesh`. Much cheaper to walk than the pieces. |
 | `terrain.height` | `(terrain: string, x: number, z: number) -> number?` | One terrain's height under a plan point, or nil off it. |
 | `terrain.samples` | `(terrain: string, origin: Vec2, spacing: number, width: number, depth: number) -> {number}` | One terrain's drawn heights on a grid: `width` by `depth` samples from `origin`, `spacing` meters apart, row by row with X fastest (as the `terrain_heights` op takes them). Fails where the grid runs off the terrain. |
 | `terrain.open` | `(terrain: string, rings: {{Vec2}}) -> ()` | Opens a terrain inside plan rings of [x, z] corners, at every level of detail (a pit cut in a road); its heights stay. |
@@ -208,6 +210,7 @@ Definitions for editors: [`types/generator.d.luau`](../../types/generator.d.luau
 | `Draw:triangle` | `(self: Draw, material: string, p: {Vec3}, toward: Vec3) -> ()` | A triangle facing `toward`. |
 | `Draw:quad` | `(self: Draw, material: string, p: {Vec3}, toward: Vec3) -> ()` | A quad of four corners facing `toward`. |
 | `Draw:textured` | `(self: Draw, material: string, p: {Vec3}, uvs: {Vec2}, toward: Vec3) -> ()` | A quad with its own texture coordinates. |
+| `Draw:mesh` | `(self: Draw, material: string, points: {Vec3}, uvs: {Vec2}, indices: {number}, toward: Vec3) -> ()` | Triangles in one call: a texture coordinate for each point, three one-based indices a triangle, each facing `toward`. For surfaces of thousands of triangles, where a call each is slow. |
 | `Draw:floor` | `(self: Draw, material: string, ring: Ring, y: number) -> ()` | A flat floor filling a ring at height `y`. |
 | `Draw:wall` | `(self: Draw, material: string, a: Vec2, b: Vec2, bottom: number, top: number, toward: Vec2) -> ()` | A wall from `a` to `b` between two heights, facing `toward`. |
 | `Draw:weather` | `(self: Draw, seed: string, amount: number, grain: number, clean: {string}?) -> ()` | Weather what is drawn so far, except the `clean` materials. |
@@ -228,6 +231,7 @@ Definitions for editors: [`types/generator.d.luau`](../../types/generator.d.luau
 | `geo.longest` | `(ring: Ring) -> number` | The one-based corner that starts the ring's longest side. |
 | `geo.inset` | `(ring: Ring, by: number) -> Ring?` | The ring moved inwards by `by` meters, or nil if it loses its shape. |
 | `geo.nearest` | `(points: {Vec3}, p: Vec2) -> (number, number, Vec3)` | The distance, segment plus fraction (from 0) and point of a path nearest a plan point. |
+| `geo.near_ring` | `(ring: {Vec2}, points: {Vec2}) -> ({number}, {number}, {number})` | For each plan point, the side of a closed ring nearest it: the one-based corner the side starts at, how far along it (0 to 1) and the distance. One call for thousands of points. |
 | `geo.faces` | `(edges: {FaceEdge}) -> {Face}` | The faces a planar graph encloses, largest first. |
 | `geo.skeleton` | `(ring: Ring) -> {SkeletonFace}` | The straight skeleton of a simple ring: for each edge the face its wavefront sweeps, y being the distance from that edge. |
 | `geo.flood_trace` | `(spec: TraceSpec) -> { reached: {boolean}, paths: {TracePath}, rings: {Ring} }` | The walk grid of `grid.flood` traced: a shortest way from a start to each target it reaches, and with `outline` the outlines of the reached area grown by `grow` and simplified within `simplify`. |
@@ -256,6 +260,7 @@ Definitions for editors: [`types/generator.d.luau`](../../types/generator.d.luau
 | `terrain.ground` | `(x: number, z: number) -> number?` | The terrain height under a plan point, or nil. |
 | `terrain.grid` | `(x: number, z: number, reach: number?) -> TerrainGrid?` | The cells of the terrain under a plan point (the one `terrain.ground` reads): the finest drawn within `reach` m of it (default 0), or nil. |
 | `terrain.pieces` | `(ring: {Vec2}, holes: {{Vec2}}?) -> {{Vec2}}?` | Plan triangles filling a ring less its holes, cut along the triangles the terrain under its first corner over one is drawn as (at every level of detail), so a surface draped from them lies over one terrain triangle each; nil when no corner is over a terrain. |
+| `terrain.mesh` | `(ring: {Vec2}, holes: {{Vec2}}?) -> { points: {Vec2}, indices: {number} }?` | `terrain.pieces` as an indexed mesh: each plan point once (points within a millimetre are one) and three one-based indices a triangle, ready for `Draw:mesh`. Much cheaper to walk than the pieces. |
 
 ### `Ctx`
 

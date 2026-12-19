@@ -572,6 +572,8 @@ declare geo: {
 	inset: (ring: Ring, by: number) -> Ring?,
 	--- The distance, segment plus fraction (from 0) and point of a path nearest a plan point.
 	nearest: (points: {Vec3}, p: Vec2) -> (number, number, Vec3),
+	--- For each plan point, the side of a closed ring nearest it: the one-based corner the side starts at, how far along it (0 to 1) and the distance. One call for thousands of points.
+	near_ring: (ring: {Vec2}, points: {Vec2}) -> ({number}, {number}, {number}),
 	--- The faces a planar graph encloses, largest first.
 	faces: (edges: {FaceEdge}) -> {Face},
 	--- The straight skeleton of a simple ring: for each edge the face its wavefront sweeps, y being the distance from that edge.
@@ -618,6 +620,8 @@ declare terrain: {
 	grid: (x: number, z: number, reach: number?) -> TerrainGrid?,
 	--- Plan triangles filling a ring less its holes, cut along the triangles the terrain under its first corner over one is drawn as (at every level of detail), so a surface draped from them lies over one terrain triangle each; nil when no corner is over a terrain.
 	pieces: (ring: {Vec2}, holes: {{Vec2}}?) -> {{Vec2}}?,
+	--- `terrain.pieces` as an indexed mesh: each plan point once (points within a millimetre are one) and three one-based indices a triangle, ready for `Draw:mesh`. Much cheaper to walk than the pieces.
+	mesh: (ring: {Vec2}, holes: {{Vec2}}?) -> { points: {Vec2}, indices: {number} }?,
 	--- One terrain's height under a plan point, or nil off it.
 	height: (terrain: string, x: number, z: number) -> number?,
 	--- One terrain's drawn heights on a grid: `width` by `depth` samples from `origin`, `spacing` meters apart, row by row with X fastest (as the `terrain_heights` op takes them). Fails where the grid runs off the terrain.
