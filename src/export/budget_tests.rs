@@ -501,7 +501,7 @@ fn viewer_draws() {
     let _ = crate::geometry::evaluate(&project).unwrap();
     println!("evaluate: {:.1} s", t.elapsed().as_secs_f32());
     let t = std::time::Instant::now();
-    let found = super::instancing::drawn(&project, lowered.as_ref()).unwrap();
+    let found = super::instancing::drawn(&project, lowered.as_ref(), false).unwrap();
     println!(
         "evaluate each and find copies: {:.1} s",
         t.elapsed().as_secs_f32()
@@ -589,4 +589,172 @@ fn whole_map_pictures() {
             t.elapsed().as_secs_f32()
         );
     }
+}
+
+/// A hilly town of `MAPPER_BUDGET_LINES` streets each way (default 12, 90 m
+/// apart), built by `city_grid`.
+fn town() -> crate::Project {
+    let lines: f64 = std::env::var("MAPPER_BUDGET_LINES")
+        .ok()
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(12.);
+    let size = lines * 90. + 200.;
+    let ops: Vec<crate::shaping::ShapeOp> = serde_json::from_value(serde_json::json!([
+        {"op": "terrain_create", "id": "land", "center": [0, 0, 0], "size": [size, size], "spacing": 4},
+        {"op": "terrain_noise", "id": "land", "amount": 16, "feature": 180, "seed": 5},
+        {"op": "city_grid", "id": "town", "terrain": "land", "lines": [lines, lines],
+         "spacing": 90, "max_grade": 0.08, "junction": "signals", "seed": 2},
+    ]))
+    .unwrap();
+    let mut editor = crate::Editor::new(crate::Project::new("town")).unwrap();
+    for op in ops {
+        let commands = crate::shaping::apply(&editor.project, &[op]).unwrap();
+        editor.apply(commands).unwrap();
+    }
+    editor.project
+}
+
+fn hashed(bytes: &[u8]) -> u64 {
+    use std::hash::Hasher;
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    h.write(bytes);
+    h.finish()
+}
+
+/// A hash of every mesh, to see that a change left them as they were.
+fn fingerprint(meshes: &[crate::geometry::EvaluatedMesh]) -> u64 {
+    let mut bytes = Vec::new();
+    for mesh in meshes {
+        bytes.extend(mesh.entity_id.as_bytes());
+        bytes.extend(
+            format!("{:?}{}{:?}", mesh.material, mesh.natural_tile, mesh.detail).as_bytes(),
+        );
+        for v in mesh.positions.iter().chain(&mesh.normals).flatten() {
+            bytes.extend(v.to_bits().to_le_bytes());
+        }
+        for v in mesh.uvs.iter().flatten() {
+            bytes.extend(v.to_bits().to_le_bytes());
+        }
+        for i in &mesh.indices {
+            bytes.extend(i.to_le_bytes());
+        }
+    }
+    hashed(&bytes)
+}
+
+/// What the editor pays to draw a town the first time, and again after one
+/// building moved: each stage of `draws`, then the whole of it.
+#[test]
+#[ignore]
+fn edit_cost() {
+    let t = std::time::Instant::now();
+    let mut project = town();
+    println!(
+        "built {} entities in {:.1} s",
+        project.entities.len(),
+        t.elapsed().as_secs_f32()
+    );
+    let stages = |project: &crate::Project, turn: &str| {
+        let lap = |t: &mut std::time::Instant| {
+            let s = t.elapsed().as_secs_f32();
+            *t = std::time::Instant::now();
+            s
+        };
+        let mut t = std::time::Instant::now();
+        project.validate().unwrap();
+        let validate = lap(&mut t);
+        let (lowered, _) = crate::generate::lower(project);
+        let lower = lap(&mut t);
+        let found = super::instancing::drawn(project, lowered.as_ref(), false).unwrap();
+        let drawn = lap(&mut t);
+        let _ = super::levels::levels(project, found.meshes(), false);
+        let levels = lap(&mut t);
+        let _ = super::instancing::shapes(&found.copies);
+        let shapes = lap(&mut t);
+        drop(found);
+        drop(lowered);
+        let mut t = std::time::Instant::now();
+        let all = super::draws(project).unwrap();
+        let whole = lap(&mut t);
+        println!(
+            "{turn}: validate {validate:.2} lower {lower:.2} evaluate+copies {drawn:.2} levels {levels:.2} shapes {shapes:.2}; draws {whole:.2} s ({} draws, {} tris near, {:016x})",
+            all.draws.len(),
+            all.triangles(false),
+            fingerprint(&all.meshes),
+        );
+    };
+    stages(&project, "first");
+    stages(&project, "unchanged");
+    let id = project
+        .entities
+        .values()
+        .find(|e| matches!(&e.kind, crate::EntityKind::Custom { kind, .. } if kind == "building"))
+        .map(|e| e.id.clone())
+        .expect("a building");
+    project.entities.get_mut(&id).unwrap().transform.translation[1] += 0.5;
+    project.revision += 1;
+    stages(&project, "one building moved");
+    let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+    for line in status.lines().filter(|l| l.starts_with("VmHWM")) {
+        println!("most memory held: {line}");
+    }
+}
+
+/// What one small edit costs in the shared document of a town, before
+/// anything is drawn: moving one building through `Workspace::edit`, and
+/// saving and opening the map.
+#[test]
+#[ignore]
+fn document_edit_cost() {
+    let project = town();
+    let mut workspace = crate::workspace::Workspace::new(None).unwrap();
+    let t = std::time::Instant::now();
+    let all = project
+        .entities
+        .values()
+        .map(|entity| crate::Command::Put {
+            entity: entity.clone(),
+        })
+        .collect();
+    workspace.edit("me".into(), "town".into(), all).unwrap();
+    println!(
+        "the whole town as one edit: {:.2} s",
+        t.elapsed().as_secs_f32()
+    );
+    let mut building = workspace
+        .editor
+        .project
+        .entities
+        .values()
+        .find(|e| matches!(&e.kind, crate::EntityKind::Custom { kind, .. } if kind == "building"))
+        .cloned()
+        .expect("a building");
+    for turn in 0..3 {
+        building.transform.translation[1] += 0.5;
+        let t = std::time::Instant::now();
+        let put = crate::Command::Put {
+            entity: building.clone(),
+        };
+        workspace
+            .edit("me".into(), "move".into(), vec![put])
+            .unwrap();
+        println!(
+            "one building moved ({turn}): {:.2} s",
+            t.elapsed().as_secs_f32()
+        );
+    }
+    let path = std::env::temp_dir().join(format!("mapper-budget-{}.map", std::process::id()));
+    let t = std::time::Instant::now();
+    workspace.save(Some(path.clone())).unwrap();
+    let saved = t.elapsed().as_secs_f32();
+    let bytes = std::fs::metadata(&path).map_or(0, |m| m.len());
+    let t = std::time::Instant::now();
+    let opened = crate::workspace::Workspace::new(Some(path.clone()));
+    println!(
+        "save {saved:.2} s ({:.1} MB), open {:.2} s",
+        bytes as f64 / 1e6,
+        t.elapsed().as_secs_f32()
+    );
+    let _ = std::fs::remove_file(&path);
+    opened.unwrap();
 }

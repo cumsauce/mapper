@@ -43,11 +43,6 @@ pub(super) fn fingerprint(bytes: &[u8]) -> u64 {
         (h ^ u64::from(*b)).wrapping_mul(0x100000001b3)
     })
 }
-pub(super) fn decode_project(value: Value) -> Result<Project> {
-    let project = decode_unchecked(value)?;
-    project.validate().map_err(|e| e.to_string())?;
-    Ok(project)
-}
 /// The project its fields hold, read but not checked: a map saved with an
 /// older plugin schema may not pass until it is migrated.
 pub(super) fn decode_unchecked(mut value: Value) -> Result<Project> {
@@ -135,18 +130,18 @@ pub(super) fn split_chunk(path: &str) -> Option<(&str, usize)> {
 }
 
 /// The project's JSON from its fields: chunks joined back into their lists.
-pub(super) fn assemble(raw: BTreeMap<String, Value>) -> Result<Value> {
+pub(super) fn assemble(raw: &BTreeMap<String, Value>) -> Result<Value> {
     let mut plain = BTreeMap::new();
     let mut chunks: BTreeMap<String, BTreeMap<usize, Vec<Value>>> = BTreeMap::new();
     for (path, value) in raw {
-        if let Some((list, n)) = split_chunk(&path) {
+        if let Some((list, n)) = split_chunk(path) {
             let part = value
                 .as_array()
                 .cloned()
                 .ok_or_else(|| format!("chunk {path} is not a list"))?;
             chunks.entry(list.to_owned()).or_default().insert(n, part);
         } else {
-            plain.insert(path, value);
+            plain.insert(path.clone(), value.clone());
         }
     }
     for (list, parts) in chunks {

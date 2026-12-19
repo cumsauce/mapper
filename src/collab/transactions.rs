@@ -1,10 +1,11 @@
 //! Field edits from commands or a whole project, applied as recorded
 //! operations that their author can undo and redo.
-use super::codec::{assemble, decode_project, fields, parse_heads};
-use super::{CollabDocument, FieldEdit, Record, Result, Transaction};
+use super::codec::{assemble, decode_unchecked, fields, parse_heads};
+use super::{CollabDocument, FieldEdit, Record, Result, Transaction, revised};
 use crate::{Command, Editor, Project};
 use automerge::{ActorId, ROOT, ReadDoc, transaction::Transactable};
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 use uuid::Uuid;
 
 impl CollabDocument {
@@ -56,8 +57,8 @@ impl CollabDocument {
         // The base need not pass: a migration replaces data that no longer does.
         let heads = parse_heads(&base)?;
         self.check_heads(&heads)?;
-        self.project_at_unchecked(&heads)?;
-        let a = self.raw_fields(&parse_heads(&base)?)?;
+        self.read(&heads)?;
+        let a = self.raw_fields(&heads)?;
         let b = fields(&after)?;
         let keys: BTreeSet<_> = a.keys().chain(b.keys()).cloned().collect();
         let edits = keys
@@ -98,8 +99,8 @@ impl CollabDocument {
         let heads = parse_heads(&tx.base)?;
         self.check_heads(&heads)?;
         // Only the result must pass; see `replace_project`.
-        self.project_at_unchecked(&heads)?;
-        let now = self.doc.get_heads();
+        self.read(&heads)?;
+        let now = self.heads.clone();
         let current_fields = self.raw_fields(&now)?;
         let mut keys = BTreeSet::new();
         for edit in &tx.edits {
@@ -118,16 +119,23 @@ impl CollabDocument {
                 return Err(format!("field conflict: {}", edit.path));
             }
         }
-        let mut candidate = current_fields.clone();
+        // Each value goes in as text, so the candidate holds what that text
+        // reads back as: the fields the document will have once this lands.
+        let mut texts = Vec::new();
+        let mut candidate = (*current_fields).clone();
         for edit in &tx.edits {
             if let Some(value) = &edit.value {
-                candidate.insert(edit.path.clone(), value.clone());
+                let text = serde_json::to_string(value).map_err(|e| e.to_string())?;
+                let read = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+                candidate.insert(edit.path.clone(), read);
+                texts.push(Some(text));
             } else {
                 candidate.remove(&edit.path);
+                texts.push(None);
             }
         }
-        let projection = assemble(candidate)?;
-        decode_project(projection)?;
+        let result = decode_unchecked(assemble(&candidate)?)?;
+        result.validate().map_err(|e| e.to_string())?;
         let before = tx
             .edits
             .iter()
@@ -145,15 +153,10 @@ impl CollabDocument {
         };
         let mut next = self.doc.clone();
         next.set_actor(ActorId::from(tx.actor.as_bytes().to_vec()));
-        for edit in &tx.edits {
+        for (edit, text) in tx.edits.iter().zip(texts) {
             let k = format!("f:{}", edit.path);
-            if let Some(v) = &edit.value {
-                next.put(
-                    ROOT,
-                    k,
-                    serde_json::to_string(v).map_err(|e| e.to_string())?,
-                )
-                .map_err(|e| e.to_string())?;
+            if let Some(text) = text {
+                next.put(ROOT, k, text).map_err(|e| e.to_string())?;
             } else {
                 next.delete(ROOT, k).map_err(|e| e.to_string())?;
             }
@@ -165,7 +168,13 @@ impl CollabDocument {
         )
         .map_err(|e| e.to_string())?;
         next.commit();
-        self.doc = next;
+        self.put(next);
+        // The fields were read at the heads this grew from and only these
+        // edits went in, so the candidate is the read at the new heads.
+        let heads = self.heads.clone();
+        self.kept.keep(&heads, Arc::new(candidate));
+        self.kept
+            .keep_project(&heads, Arc::new(revised(result, &heads)), true);
         Ok(true)
     }
     pub fn undo(&mut self, actor: Uuid, id: Uuid) -> Result<bool> {
@@ -238,7 +247,7 @@ impl CollabDocument {
         let Some(record) = record else {
             return Ok(false);
         };
-        let now = self.doc.get_heads();
+        let now = self.heads.clone();
         let current = self.raw_fields(&now)?;
         let changed = record
             .transaction

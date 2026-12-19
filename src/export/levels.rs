@@ -187,7 +187,7 @@ pub(super) fn parallel<T: Sync, U: Send>(items: &[T], f: impl Fn(&T) -> U + Sync
 /// Joins `mesh`, moved by `-at`, into the mesh of its material in `into`.
 pub(super) fn join(
     into: &mut BTreeMap<(Option<String>, bool), EvaluatedMesh>,
-    mesh: EvaluatedMesh,
+    mesh: &EvaluatedMesh,
     at: [f32; 3],
 ) {
     if mesh.indices.is_empty() {
@@ -195,7 +195,7 @@ pub(super) fn join(
     }
     let to = into
         .entry((mesh.material.clone(), mesh.natural_tile))
-        .or_insert_with(|| empty_like(&mesh));
+        .or_insert_with(|| empty_like(mesh));
     let base = to.positions.len() as u32;
     to.positions.extend(
         mesh.positions
@@ -230,19 +230,7 @@ fn signature(meshes: &[&EvaluatedMesh], far: Option<Far>) -> u64 {
     far.map(|f| [f.from_m, f.error_m, f.smallest_m].map(f32::to_bits))
         .hash(&mut h);
     for mesh in meshes {
-        mesh.material.hash(&mut h);
-        mesh.natural_tile.hash(&mut h);
-        (mesh.detail as u8).hash(&mut h);
-        mesh.indices.hash(&mut h);
-        for list in [&mesh.positions, &mesh.normals] {
-            list.len().hash(&mut h);
-            for p in list.iter() {
-                p.map(f32::to_bits).hash(&mut h);
-            }
-        }
-        for uv in &mesh.uvs {
-            uv.map(f32::to_bits).hash(&mut h);
-        }
+        mesh.hash_drawn(&mut h);
     }
     h.finish()
 }
@@ -391,7 +379,7 @@ pub(super) fn levels(project: &crate::Project, meshes: &[EvaluatedMesh], cells: 
         nodes.push(authored);
     }
     for ((meshes, far), reduced) in made.iter().zip(reduced) {
-        let (near, distant) = (reduced.0.clone(), reduced.1.clone());
+        let (near, distant) = (&reduced.0, &reduced.1);
         let (mut lo, mut hi) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
         for p in meshes.iter().flat_map(|m| &m.positions) {
             for a in 0..3 {

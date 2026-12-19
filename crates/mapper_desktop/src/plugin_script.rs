@@ -17,7 +17,7 @@
 //! a script should keep no state of its own between calls. What it returns
 //! is plain data; the editor draws it and turns its actions into edits.
 use mapper::api::{Luau, Sandbox, Shape, luau, shape};
-use mlua::{Function, Lua, LuaSerdeExt, Table, Value, VmState, serde::SerializeOptions};
+use mlua::{Function, Lua, LuaSerdeExt, Table, Value, serde::SerializeOptions};
 use slopkit::element::{self, Element};
 use std::{
     collections::BTreeMap,
@@ -210,13 +210,8 @@ impl UiScript {
     ) -> mlua::Result<(Lua, Table)> {
         let lua = Lua::new();
         lua.set_memory_limit(MEMORY)?;
-        lua.set_interrupt(move |_| {
-            let elapsed = started.lock().map_or(Duration::ZERO, |s| s.elapsed());
-            if elapsed > TIME {
-                Err(mlua::Error::runtime("the ui script ran for too long"))
-            } else {
-                Ok(VmState::Continue)
-            }
+        mapper::script::limit_time(&lua, "the ui script ran for too long", move || {
+            started.lock().map_or(Duration::ZERO, |s| s.elapsed()) > TIME
         });
         let globals = lua.globals();
         globals.set("ui", element::lua::module(&lua)?)?;

@@ -95,10 +95,11 @@ impl std::io::Write for Sink<'_> {
     }
 }
 
-fn entity(h: &mut DefaultHasher, e: &Entity) {
-    // Through the JSON a generator sees.
-    let _ = serde_json::to_writer(Sink(h), e);
-    h.write_u8(0xff);
+/// A hash of an entity, through the JSON a generator sees.
+fn entity_hash(e: &Entity) -> u64 {
+    let mut h = DefaultHasher::new();
+    let _ = serde_json::to_writer(Sink(&mut h), e);
+    h.finish()
 }
 
 /// A generator's script and the modules it can `require`: only those its
@@ -132,6 +133,10 @@ pub(super) struct Inputs<'a> {
     project: &'a Project,
     tagged: Vec<(&'a str, &'a Entity)>,
     terrain: u64,
+    /// Each entity's hash, worked out when first asked for: many runs read
+    /// the same entities (every building reads the terrain and the roads
+    /// near it), and writing one out as JSON is the cost of a check.
+    hashes: std::cell::RefCell<HashMap<*const Entity, u64>>,
     /// Each kind's entities with their plan bounds and the entities they
     /// link to, worked out when first asked for.
     bounds: std::cell::RefCell<std::collections::BTreeMap<String, std::rc::Rc<Placed<'a>>>>,
@@ -144,16 +149,30 @@ impl<'a> Inputs<'a> {
             .values()
             .map(|e| (tag(&e.kind), e))
             .collect();
-        let mut h = DefaultHasher::new();
-        for (_, e) in tagged.iter().filter(|(t, _)| *t == "terrain") {
-            entity(&mut h, e);
-        }
-        Inputs {
+        let mut inputs = Inputs {
             project,
             tagged,
-            terrain: h.finish(),
+            terrain: 0,
+            hashes: Default::default(),
             bounds: Default::default(),
+        };
+        let mut h = DefaultHasher::new();
+        for (_, e) in inputs.tagged.iter().filter(|(t, _)| *t == "terrain") {
+            inputs.entity(&mut h, e);
         }
+        inputs.terrain = h.finish();
+        inputs
+    }
+
+    /// Feeds an entity of the project (never a copy of one, which would be
+    /// taken for whatever stood where it does) to `h`.
+    fn entity(&self, h: &mut DefaultHasher, e: &Entity) {
+        let hash = *self
+            .hashes
+            .borrow_mut()
+            .entry(std::ptr::from_ref(e))
+            .or_insert_with(|| entity_hash(e));
+        h.write_u64(hash);
     }
 
     /// The entities of `kind` with their plan bounds and linked entities.
@@ -196,7 +215,7 @@ impl<'a> Inputs<'a> {
                 .iter()
                 .filter(|(t, _)| kind.as_deref().is_none_or(|k| k == *t))
             {
-                entity(&mut h, e);
+                self.entity(&mut h, e);
             }
         }
         for (kind, bits) in &reads.near {
@@ -204,9 +223,9 @@ impl<'a> Inputs<'a> {
             let area = bits.map(f64::from_bits);
             for (e, b, linked) in self.placed(kind).iter() {
                 if b.is_some_and(|b| super::bounds::meet(b, area)) {
-                    entity(&mut h, e);
+                    self.entity(&mut h, e);
                     for other in linked {
-                        entity(&mut h, other);
+                        self.entity(&mut h, other);
                     }
                 }
             }
@@ -214,7 +233,7 @@ impl<'a> Inputs<'a> {
         for id in &reads.ids {
             id.hash(&mut h);
             match self.project.entities.get(id) {
-                Some(e) => entity(&mut h, e),
+                Some(e) => self.entity(&mut h, e),
                 None => h.write_u8(0),
             }
         }
@@ -247,7 +266,7 @@ pub(super) fn generate(inputs: &Inputs, generator: &Generator, script: u64, tota
         h.write_u64(inputs.terrain);
         h.write_usize(only.len());
         for e in only {
-            entity(&mut h, e);
+            inputs.entity(&mut h, e);
         }
         h.finish()
     };

@@ -14,25 +14,12 @@ pub(super) struct ViewportGeometry {
 #[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) struct BakedKey(pub(super) u64);
 
-fn baked_key(project: &mapper::Project, mesh: &EvaluatedMesh) -> u64 {
+fn baked_key(project: &mapper::Project, id: &str, drawn: u64) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    mesh.entity_id.hash(&mut h);
-    mesh.material.hash(&mut h);
-    mesh.natural_tile.hash(&mut h);
-    for list in [&mesh.positions, &mesh.normals] {
-        list.len().hash(&mut h);
-        for p in list.iter() {
-            p.map(f32::to_bits).hash(&mut h);
-        }
-    }
-    mesh.uvs.len().hash(&mut h);
-    for uv in &mesh.uvs {
-        uv.map(f32::to_bits).hash(&mut h);
-    }
-    mesh.indices.hash(&mut h);
-    if let Some(EntityKind::Terrain { layers, .. }) =
-        project.entities.get(&mesh.entity_id).map(|e| &e.kind)
+    id.hash(&mut h);
+    drawn.hash(&mut h);
+    if let Some(EntityKind::Terrain { layers, .. }) = project.entities.get(id).map(|e| &e.kind)
         && !layers.is_empty()
     {
         serde_json::to_string(layers)
@@ -40,6 +27,16 @@ fn baked_key(project: &mapper::Project, mesh: &EvaluatedMesh) -> u64 {
             .hash(&mut h);
     }
     h.finish()
+}
+
+/// A hash of what each mesh draws, worked out on every core: after an edit
+/// every mesh of the map is hashed to find the few that changed.
+fn drawn_keys(meshes: &[EvaluatedMesh]) -> Vec<u64> {
+    mapper::parallel::map(meshes, |mesh| {
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        mesh.hash_drawn(&mut h);
+        std::hash::Hasher::finish(&h)
+    })
 }
 
 /// One material, made once and shared by every draw of it, so the copies of
@@ -193,10 +190,12 @@ pub(super) fn rebuild_scene(
     if !same_context {
         looks.0.clear();
     }
+    // Models and lights inside blocks and along roads draw as their own.
+    let (lowered, _) = mapper::generate::lower(project);
     let evaluated = if same_context && same_inputs {
         mapper::export::Draws::default()
     } else {
-        match mapper::export::draws(project) {
+        match mapper::export::draws_of(project, lowered.as_ref()) {
             Ok(evaluated) => {
                 // Draws whose mesh comes out the same are kept below; in a
                 // new context (document, shading, library) all are replaced.
@@ -221,8 +220,6 @@ pub(super) fn rebuild_scene(
     geometry.document = Some(document);
     view.scene_revision = Some(key);
     let mut retained = std::collections::BTreeSet::new();
-    // Models and lights inside blocks and along roads draw as their own.
-    let (lowered, _) = mapper::generate::lower(project);
     for (draw, _, linked, current_transform, current_visibility) in &linked_draws {
         let object = lowered.entities.get(&linked.id);
         let retained_object = object.filter(|object| {
@@ -255,21 +252,16 @@ pub(super) fn rebuild_scene(
     // A mesh several draws share is uploaded once.
     let mut uploaded: std::collections::HashMap<usize, Handle<Mesh>> = Default::default();
     let mut mesh_keys: std::collections::HashMap<usize, u64> = Default::default();
+    let drawn = drawn_keys(&evaluated.meshes);
     for (placed, index) in evaluated
         .draws
         .iter()
         .flat_map(|draw| draw.meshes.clone().map(move |index| (draw, index)))
     {
         let source = &evaluated.meshes[index];
-        let mesh_key = *mesh_keys.entry(index).or_insert_with(|| {
-            if source.entity_id == placed.id {
-                baked_key(project, source)
-            } else {
-                let mut named = source.clone();
-                named.entity_id = placed.id.clone();
-                baked_key(project, &named)
-            }
-        });
+        let mesh_key = *mesh_keys
+            .entry(index)
+            .or_insert_with(|| baked_key(project, &placed.id, drawn[index]));
         let key = draw_key(mesh_key, placed);
         if reusable.get_mut(&key).and_then(Vec::pop).is_some() {
             continue;

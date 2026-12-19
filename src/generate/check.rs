@@ -5,7 +5,7 @@
 //! field as the plugin means it.
 use super::{Generator, MEMORY, with};
 use crate::{plugin::schema, script::give};
-use mlua::{Lua, VmState};
+use mlua::Lua;
 use serde_json::{Map, Value};
 use std::{
     cell::RefCell,
@@ -54,12 +54,8 @@ fn load(source: &str) -> Result<(Lua, mlua::Function), String> {
     let lua = Lua::new();
     let started = std::rc::Rc::new(std::cell::Cell::new(Instant::now()));
     let clock = started.clone();
-    lua.set_interrupt(move |_| {
-        if clock.get().elapsed() > TIME {
-            Err(mlua::Error::runtime("the validator ran for too long"))
-        } else {
-            Ok(VmState::Continue)
-        }
+    crate::script::limit_time(&lua, "the validator ran for too long", move || {
+        clock.get().elapsed() > TIME
     });
     lua.set_app_data(started);
     let made = lua

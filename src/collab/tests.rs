@@ -184,7 +184,7 @@ fn a_whole_list_from_an_older_file_is_read_and_then_chunked() {
     )
     .unwrap();
     old.commit();
-    let mut legacy = CollabDocument { doc: old };
+    let mut legacy = CollabDocument::of(old);
     assert_eq!(
         legacy.project().unwrap().entities,
         current.project().unwrap().entities
@@ -226,4 +226,44 @@ fn squashing_keeps_the_map_and_recent_undo_but_drops_the_history() {
         assert!(back.undo(actor, Uuid::new_v4()).unwrap());
     }
     assert!(!back.undo(actor, Uuid::new_v4()).unwrap());
+}
+/// A read is kept by its heads. What an edit leaves kept must be what the
+/// document reads from scratch, at the new heads and at older ones.
+#[test]
+fn a_kept_read_is_the_read_from_scratch() {
+    let actor = Uuid::new_v4();
+    let mut d = CollabDocument::new(&initial(), actor).unwrap();
+    let first = d.heads();
+    let before = d.project().unwrap();
+    for (n, x) in [0.1f32, 1.0e-7, 16_777_217.0].into_iter().enumerate() {
+        let mut e = d.project().unwrap().entities["one"].clone();
+        e.name = format!("moved {n}");
+        e.transform.translation = [x, -x, x / 3.0];
+        let base = d.heads();
+        let tx = d
+            .commands(
+                actor,
+                Uuid::new_v4(),
+                base,
+                vec![Command::Put { entity: e }],
+            )
+            .unwrap();
+        assert!(d.apply(tx).unwrap());
+        let kept = d.project().unwrap();
+        let mut fresh = CollabDocument::load(&d.save()).unwrap();
+        assert_eq!(fresh.heads(), d.heads());
+        assert_eq!(fresh.project().unwrap(), kept);
+        let heads = parse_heads(&d.heads()).unwrap();
+        assert_eq!(
+            fresh.raw_fields(&heads).unwrap(),
+            d.raw_fields(&heads).unwrap()
+        );
+    }
+    // An older read replaces the kept one and the newest comes back after it.
+    let newest = d.project().unwrap();
+    assert_eq!(d.project_at_heads(&first).unwrap(), before);
+    assert_eq!(d.project().unwrap(), newest);
+    assert!(d.undo(actor, Uuid::new_v4()).unwrap());
+    let mut fresh = CollabDocument::load(&d.save()).unwrap();
+    assert_eq!(fresh.project().unwrap(), d.project().unwrap());
 }

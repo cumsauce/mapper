@@ -19,6 +19,19 @@ map. [The MCP reference](docs/mcp.md) describes the tool and operation contracts
 
 ## Current checkpoint
 
+- Performance pass, measured (Dec 19, 2026): on a generated town (1,455
+  entities, 6.6 M triangles, 4 cores) the draws after one building moved
+  take 1.2 s (was 5.1 s) and the document edit 0.55 s (was 3.3 s); save 0.8 s
+  (was 4.0 s), open 1.7 s (was 3.7 s), first lowering 12.4 s (was 15.5 s),
+  peak memory 3.4 GB (was 4.05 GB). `export::draws` was not deterministic
+  (the simplifier walked a hash map) and is now. Numbers, causes and how to
+  run them: [the performance review](docs/performance-review.md#5-measured-and-done-2026-12-19).
+  Evidence: `cargo test --release --workspace`; the two ignored
+  `budget_tests` give the same draws fingerprint before and after. Not
+  checked: the editor window (no GPU here), macOS install. Open, largest
+  first: the `ground` generator's Luau drape (12 s of a first lowering), a
+  disk cache for generator results and levels, the scene rebuild on the
+  main thread per drag frame.
 - Building placeholders are reported (Dec 17, 2026): generic art drawn on
   buildings, and interior furniture and handrails, join the `placeholder
   models in use` warning. Road and lot props stay unreported. Plugin suite

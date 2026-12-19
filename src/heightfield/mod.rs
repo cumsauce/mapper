@@ -132,6 +132,19 @@ impl<'a> Field<'a> {
             _ => None,
         }
     }
+    /// Feeds everything the drawn surface depends on to `state`: two fields
+    /// that hash differently are drawn differently.
+    pub fn hash_into(&self, state: &mut impl std::hash::Hasher) {
+        use std::hash::Hash;
+        (self.width, self.depth, self.spacing.to_bits()).hash(state);
+        crate::geometry::hash_floats(self.heights, state);
+        self.holes.hash(state);
+        for (key, tile) in &self.tiles.map {
+            key.hash(state);
+            crate::geometry::hash_floats(&tile.heights, state);
+            tile.holes.hash(state);
+        }
+    }
     /// The far corner of the terrain, from its first sample.
     pub fn extent(&self) -> [f32; 2] {
         [
@@ -540,7 +553,11 @@ pub(crate) struct Quick(u64);
 
 impl std::hash::Hasher for Quick {
     fn finish(&self) -> u64 {
-        self.0
+        // The multiply leaves a key's high bits out of the hash's low ones,
+        // and a hash map picks its slot by the low ones: keys alike in
+        // their low bits (grid indices packed into one number) would share
+        // a slot. Fold the high half down.
+        self.0 ^ (self.0 >> 32)
     }
     fn write(&mut self, bytes: &[u8]) {
         for b in bytes {

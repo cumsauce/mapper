@@ -153,3 +153,33 @@ fn json_round_trips() {
     .unwrap();
     assert_eq!(found["back"]["a"][1], 2.5);
 }
+
+#[test]
+fn a_time_limit_stops_a_script_and_leaves_a_quick_one_alone() {
+    let lua = mlua::Lua::new();
+    let over = std::rc::Rc::new(std::cell::Cell::new(false));
+    let asked = std::rc::Rc::new(std::cell::Cell::new(0u32));
+    let (is_over, count) = (over.clone(), asked.clone());
+    crate::script::limit_time(&lua, "out of time", move || {
+        count.set(count.get() + 1);
+        is_over.get()
+    });
+    let sum: f64 = lua
+        .load("local s = 0 for i = 1, 100000 do s += i end return s")
+        .eval()
+        .unwrap();
+    assert_eq!(sum, 5000050000.);
+    // The clock is looked at now and then, not at every turn of the loop.
+    assert!(asked.get() > 10 && asked.get() < 10_000, "{}", asked.get());
+    over.set(true);
+    let error = lua.load("while true do end").exec().unwrap_err();
+    assert!(error.to_string().contains("out of time"), "{error}");
+    // Once over, every interrupt stops it: a caught error gets no further.
+    let before = asked.get();
+    let error = lua
+        .load("pcall(function() while true do end end) for i = 1, 10 do end")
+        .exec()
+        .unwrap_err();
+    assert!(error.to_string().contains("out of time"), "{error}");
+    assert!(asked.get() - before < 16, "{}", asked.get() - before);
+}

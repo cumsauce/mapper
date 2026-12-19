@@ -50,7 +50,8 @@ pub(super) struct Copies {
 /// The evaluated map, for drawing.
 pub(super) struct Drawn {
     /// Everything, a mesh per authored entity, material and detail (what
-    /// [`crate::geometry::evaluate_levels`] gives).
+    /// [`crate::geometry::evaluate_levels`] gives). Empty when [`drawn`] was
+    /// not asked for it and there are copies.
     pub all: Vec<EvaluatedMesh>,
     /// The same without the copies, when there are copies.
     rest: Option<Vec<EvaluatedMesh>>,
@@ -65,7 +66,9 @@ impl Drawn {
 }
 
 /// Evaluates `lowered` (the map `authored` lowers to) and finds its copies.
-pub(super) fn drawn(authored: &Project, lowered: &Project) -> Result<Drawn, String> {
+/// `whole` also keeps everything with the copies in place ([`Drawn::all`]),
+/// which collision reads and a viewer does not: a second copy of the map.
+pub(super) fn drawn(authored: &Project, lowered: &Project, whole: bool) -> Result<Drawn, String> {
     let evaluate = |p: &Project| {
         crate::geometry::evaluate_levels(p, true)
             .map(|scene| scene.meshes)
@@ -86,6 +89,19 @@ pub(super) fn drawn(authored: &Project, lowered: &Project) -> Result<Drawn, Stri
     let (copies, used) = find(authored, lowered, &each);
     if copies.is_empty() {
         return Ok(plain(gather(each, authored)));
+    }
+    if !whole {
+        let rest = each
+            .into_iter()
+            .zip(&used)
+            .filter(|(_, used)| !**used)
+            .map(|(mesh, _)| mesh)
+            .collect();
+        return Ok(Drawn {
+            all: Vec::new(),
+            rest: Some(gather(rest, authored)),
+            copies,
+        });
     }
     let rest = each
         .iter()
@@ -153,9 +169,11 @@ fn find(authored: &Project, lowered: &Project, each: &[EvaluatedMesh]) -> (Vec<C
         }
     }
     let member = |i: usize| each[i].entity_id.rsplit_once('/').map_or("", |(_, m)| m);
-    let mut shapes: Vec<Shape> = Vec::new();
-    let mut by_signature: HashMap<u64, Vec<usize>> = HashMap::new();
-    for (copy, mut members) in groups {
+    // Each copy in the frame of its first member, with a hash of its shape:
+    // the copies do not depend on each other, so every core takes some.
+    let groups: Vec<(&str, Vec<usize>)> = groups.into_iter().collect();
+    let framed = crate::parallel::map(&groups, |(copy, members)| {
+        let mut members = members.clone();
         members.sort_by(|&a, &b| {
             let (x, y) = (&each[a], &each[b]);
             (member(a), &x.material, x.natural_tile, x.detail).cmp(&(
@@ -166,9 +184,7 @@ fn find(authored: &Project, lowered: &Project, each: &[EvaluatedMesh]) -> (Vec<C
             ))
         });
         // The frame of the first member: the same member in every copy.
-        let Some(entity) = lowered.entities.get(&each[members[0]].entity_id) else {
-            continue;
-        };
+        let entity = lowered.entities.get(&each[members[0]].entity_id)?;
         let (rotation, turn) = frame(&entity.transform);
         let at = entity.transform.translation;
         let local: Vec<EvaluatedMesh> = members
@@ -192,12 +208,20 @@ fn find(authored: &Project, lowered: &Project, each: &[EvaluatedMesh]) -> (Vec<C
             mesh.indices.hash(&mut hasher);
             mesh.positions.len().hash(&mut hasher);
         }
-        let known = by_signature.entry(hasher.finish()).or_default();
         let placed = Frame {
-            name: copy.to_owned(),
+            name: (*copy).to_owned(),
             translation: at,
             rotation,
         };
+        Some((members, local, far, hasher.finish(), placed))
+    });
+    let mut shapes: Vec<Shape> = Vec::new();
+    let mut by_signature: HashMap<u64, Vec<usize>> = HashMap::new();
+    for ((copy, _), framed) in groups.iter().zip(framed) {
+        let Some((members, local, far, signature, placed)) = framed else {
+            continue;
+        };
+        let known = by_signature.entry(signature).or_default();
         let found = known
             .iter()
             .copied()
@@ -211,7 +235,7 @@ fn find(authored: &Project, lowered: &Project, each: &[EvaluatedMesh]) -> (Vec<C
             None => {
                 known.push(shapes.len());
                 shapes.push(Shape {
-                    name: copy.to_owned(),
+                    name: (*copy).to_owned(),
                     far,
                     triangles: local.iter().map(|m| m.indices.len() / 3).sum(),
                     meshes: local,
@@ -274,7 +298,7 @@ pub(super) fn shapes(copies: &[Copies]) -> Vec<Vec<(Level, Vec<EvaluatedMesh>)>>
             }
             let mut by = BTreeMap::new();
             for mesh in levels::reduce(&meshes, error, smallest) {
-                levels::join(&mut by, mesh, [0.; 3]);
+                levels::join(&mut by, &mesh, [0.; 3]);
             }
             by.into_values().collect()
         };
@@ -580,7 +604,7 @@ mod tests {
     fn copies_of_a_prefab_are_stored_once_and_drawn_where_they_were() {
         let project = two_hundred();
         let (lowered, _) = crate::generate::lower(&project);
-        let drawn = drawn(&project, lowered.as_ref()).unwrap();
+        let drawn = drawn(&project, lowered.as_ref(), true).unwrap();
         assert_eq!(drawn.copies.len(), 1);
         assert_eq!(drawn.copies[0].frames.len(), 200);
         let root = std::env::temp_dir();
@@ -639,7 +663,7 @@ mod tests {
             indices.truncate(3 * (FEWEST_TRIANGLES - 1));
         }
         let (lowered, _) = crate::generate::lower(&project);
-        let drawn = drawn(&project, lowered.as_ref()).unwrap();
+        let drawn = drawn(&project, lowered.as_ref(), true).unwrap();
         assert!(drawn.copies.is_empty());
         assert_eq!(drawn.meshes().len(), drawn.all.len());
     }

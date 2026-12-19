@@ -111,9 +111,15 @@ impl Draws {
 
 /// What a viewer draws of `project`.
 pub fn draws(project: &Project) -> Result<Draws, String> {
-    project.validate().map_err(|e| e.to_string())?;
     let (lowered, _) = crate::generate::lower(project);
-    let drawn = instancing::drawn(project, lowered.as_ref())?;
+    draws_of(project, lowered.as_ref())
+}
+
+/// [`draws`] for a caller that already has what `project` lowers to
+/// ([`crate::generate::lower`]), which is a copy of the whole map.
+pub fn draws_of(project: &Project, lowered: &Project) -> Result<Draws, String> {
+    project.validate().map_err(|e| e.to_string())?;
+    let drawn = instancing::drawn(project, lowered, false)?;
     let mut out = Draws::default();
     for node in levels::levels(project, drawn.meshes(), false) {
         // Authored meshes stay as they were made, each its entity's own.

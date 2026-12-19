@@ -227,3 +227,39 @@ fn resampling_stops_at_the_finest_level_that_fits() {
     let (w, _, s, _, _) = view.resampled_within(10);
     assert_eq!((w, s), (33, 4.));
 }
+
+#[test]
+fn quick_hashes_of_packed_indices_spread_over_a_maps_slots() {
+    use std::hash::Hasher;
+    // Keys as the terrain mesh packs them: a level, a column and a row. A
+    // hash map picks a slot by a hash's low bits, so keys that differ only
+    // in their column must still differ there.
+    let slots: std::collections::BTreeSet<u64> = (0..4096u64)
+        .map(|i| {
+            let mut h = Quick::default();
+            h.write_u64((3 << 56) | (i << 28) | 17);
+            h.finish() & 0xfff
+        })
+        .collect();
+    assert!(slots.len() > 2000, "{} slots for 4096 keys", slots.len());
+}
+
+#[test]
+fn a_fields_hash_follows_its_heights_and_tiles() {
+    let hash = |kind: &EntityKind| {
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        Field::of(kind).unwrap().hash_into(&mut h);
+        std::hash::Hasher::finish(&h)
+    };
+    let mut kind = terrain(33, 33, 4.);
+    let plain = hash(&kind);
+    assert_eq!(plain, hash(&kind.clone()));
+    let mut field = FieldMut::of(&mut kind).unwrap();
+    field.refine([10., 10.], [60., 60.], 0.5);
+    let refined = hash(&kind);
+    assert_ne!(plain, refined);
+    FieldMut::of(&mut kind)
+        .unwrap()
+        .edit([20., 20.], [21., 21.], |_, s| s.h + 0.5);
+    assert_ne!(refined, hash(&kind));
+}

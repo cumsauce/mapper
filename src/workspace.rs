@@ -99,7 +99,7 @@ type Result<T> = std::result::Result<T, String>;
 impl Workspace {
     pub fn new(path: Option<PathBuf>) -> Result<Self> {
         let initial = Project::new("Untitled");
-        let mut collab = CollabDocument::new(&initial, Uuid::new_v4())?;
+        let collab = CollabDocument::new(&initial, Uuid::new_v4())?;
         let saved_heads = collab.heads();
         let mut session = Self {
             editor: Editor::new(initial).map_err(|e| e.to_string())?,
@@ -122,7 +122,7 @@ impl Workspace {
     }
 
     pub fn dirty(&self) -> bool {
-        self.collab.clone().heads() != self.saved_heads
+        self.collab.heads() != self.saved_heads
     }
 
     pub fn authorize(&self, doc: u64) -> Result<()> {

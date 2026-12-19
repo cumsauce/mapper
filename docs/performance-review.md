@@ -691,3 +691,49 @@ included (`:400`). They are drawn only in wireframe shading (`:697-702`).
   cheap next to the work they share, and no call nests inside another.
 - **Generator runs are cached.** A repeat lowering of an unchanged map does not
   re-run Luau; what it does repeat is the hashing and copying in O2.
+
+## 5. Measured and done (2026-12-19)
+
+Unlike the sections above, these are timings. The map is a generated town:
+`city_grid` with 8 lines a side and `city_fill` (1,455 authored entities,
+27,540 lowered, 6.6 M triangles), built by the ignored tests in
+`src/export/budget_tests.rs` on 4 cores, release build:
+
+```sh
+MAPPER_BUDGET_LINES=8 cargo test --release -p mapper --lib export::budget_tests::edit_cost -- --ignored --nocapture
+MAPPER_BUDGET_LINES=8 cargo test --release -p mapper --lib export::budget_tests::document_edit_cost -- --ignored --nocapture
+```
+
+| What | Before | After | How |
+| --- | --- | --- | --- |
+| The draws again after one building moved (`export::draws`) | 5.1 s | 1.2 s | Each entity's part is built on its own core; the terrain mesh is kept by content (`geometry/terrain.rs`, part of O2); copies are framed on every core and nothing is cloned to find them; meshes are hashed by what they draw, once |
+| The terrain mesh from scratch (3.3 M triangles) | 2.4 s | 0.6 s | `heightfield::Quick` folded its high bits away, so vertex keys that differ only there shared one slot |
+| One building moved, in the document (`Workspace::edit`) | 3.3 s | 0.55 s | O1: reads are kept by heads (`collab/kept.rs`) and an edit leaves its result kept |
+| The whole town as one edit | 2.2 s | 1.6 s | The same |
+| Save / open | 4.0 s / 3.7 s | 0.8 s / 1.7 s | The same; `dirty()` no longer clones the document (summary item 10, in part) |
+| First lowering of the town | 15.5 s | 12.4 s | The script time limit read the clock at every Luau call and loop turn, 11% of all CPU; `script::limit_time` reads it every 256th |
+| Peak memory over the run | 4.05 GB | 3.4 GB | Fewer copies of the meshes on the way to the draws |
+
+Also found: `export::draws` gave different meshes from one call to the next
+for an unchanged map, because the simplifier walked a hash map's order. It is
+sorted now (`geom/simplify.rs`), and the draws of an unchanged map are the
+same across calls and processes. The editor can lower once and pass the
+result to `export::draws_of`.
+
+Not sped up, with what was seen:
+
+- **The first lowering is Luau.** 12.4 s of it, nearly all in the `ground`
+  generator: each of the 49 blocks' base grounds takes about 0.9 s, of which
+  15 ms is in natives. The loop is the drape (`@std/drape`, `M.edge`) and its
+  `string.format` keys. mlua's `luau-jit` feature made no difference here.
+- **The first near and far levels take about 6 s** and are kept only in
+  memory, as are generator results: a reopened map pays both again. A cache
+  on disk by content would remove most of an open; it needs a place and a
+  size limit decided.
+- **A warm `draws` is 1.2 s**: 0.3 s lowering (hashing every input, O2),
+  0.3 s evaluating, 0.65 s levels (hashing and joining 6.6 M triangles).
+  `Draws` holding shared meshes with their hashes would take most of it.
+- **V1 stands**: the scene is still rebuilt on the main thread, per drag
+  frame. The editor's frame rate and GPU memory were not measured; this
+  machine has no GPU.
+- O4, O5, O6, O7, O8, R1-R3, R5 and V2-V6 are untouched.

@@ -253,6 +253,31 @@ struct Requires {
     by_prefix: std::cell::RefCell<BTreeMap<String, mlua::Function>>,
 }
 
+/// How many interrupts pass between looks at the clock.
+const LOOK_EVERY: u32 = 256;
+
+/// Stops whatever `lua` runs with `message` once `over` says its time is up.
+/// Luau interrupts a script at every call and every turn of a loop, far too
+/// often to read a clock each time (that alone was a tenth of generating a
+/// town), so `over` is asked once in [`LOOK_EVERY`] interrupts, and at every
+/// one after it said yes, so a script that catches the error gets no further.
+pub fn limit_time(lua: &Lua, message: &'static str, over: impl Fn() -> bool + 'static) {
+    let count = std::cell::Cell::new(0u32);
+    let tripped = std::cell::Cell::new(false);
+    lua.set_interrupt(move |_| {
+        count.set(count.get().wrapping_add(1));
+        if !count.get().is_multiple_of(LOOK_EVERY) && !tripped.get() {
+            return Ok(VmState::Continue);
+        }
+        tripped.set(over());
+        if tripped.get() {
+            Err(mlua::Error::runtime(message))
+        } else {
+            Ok(VmState::Continue)
+        }
+    });
+}
+
 /// Sets `require` for a script reaching `modules` (see
 /// [`crate::plugin::registry::Active::modules`]): a name is a module of the
 /// script's own plugin (`road/axis`) or another's (`@city/road/axis`). A
@@ -350,12 +375,8 @@ pub fn run_migration(
         install_require(&lua, modules)?;
         lua.sandbox(true)?;
         let started = Instant::now();
-        lua.set_interrupt(move |_| {
-            if started.elapsed() > TIME {
-                Err(mlua::Error::runtime("the migration ran for too long"))
-            } else {
-                Ok(mlua::VmState::Continue)
-            }
+        limit_time(&lua, "the migration ran for too long", move || {
+            started.elapsed() > TIME
         });
         let function: mlua::Function = lua.load(source).set_name("migrate").eval()?;
         let found: Value = function.call((give(&lua, entity)?, from))?;
@@ -483,12 +504,8 @@ fn execute(
     let lua = Lua::new();
     lua.set_memory_limit(MEMORY)?;
     let started = Instant::now();
-    lua.set_interrupt(move |_| {
-        if started.elapsed() > time {
-            Err(mlua::Error::runtime("the script ran for too long"))
-        } else {
-            Ok(VmState::Continue)
-        }
+    limit_time(&lua, "the script ran for too long", move || {
+        started.elapsed() > time
     });
     let root = crate::shaping::root();
     let state: State = RefCell::new((project, touched));

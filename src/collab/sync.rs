@@ -16,9 +16,9 @@ impl CollabDocument {
         candidate
             .load_incremental(bytes)
             .map_err(|e| e.to_string())?;
-        let mut next = Self { doc: candidate };
+        let mut next = Self::of(candidate);
         next.project()?;
-        self.doc = next.doc;
+        *self = next;
         Ok(())
     }
     /// This map with its history folded into a single change: the fields as
@@ -72,15 +72,15 @@ impl CollabDocument {
             }
         }
         doc.commit();
-        Ok(Self { doc })
+        Ok(Self::of(doc))
     }
     pub fn merge(&mut self, bytes: &[u8]) -> Result<()> {
         let mut other = AutoCommit::load(bytes).map_err(|e| e.to_string())?;
         let mut candidate = self.doc.clone();
         candidate.merge(&mut other).map_err(|e| e.to_string())?;
-        let mut test = Self { doc: candidate };
+        let mut test = Self::of(candidate);
         test.project()?;
-        self.doc = test.doc;
+        *self = test;
         Ok(())
     }
 }

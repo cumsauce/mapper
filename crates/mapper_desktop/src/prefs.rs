@@ -52,12 +52,8 @@ impl Prefs {
     pub fn parse(source: &str) -> Result<Self, String> {
         let lua = mlua::Lua::new();
         let started = Instant::now();
-        lua.set_interrupt(move |_| {
-            if started.elapsed() > Duration::from_secs(1) {
-                Err(mlua::Error::runtime("the settings ran for too long"))
-            } else {
-                Ok(mlua::VmState::Continue)
-            }
+        mapper::script::limit_time(&lua, "the settings ran for too long", move || {
+            started.elapsed() > Duration::from_secs(1)
         });
         let value: mlua::Value = lua
             .set_memory_limit(16 << 20)

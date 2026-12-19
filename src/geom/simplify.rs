@@ -177,7 +177,13 @@ pub fn simplify(mesh: &Mesh, error: f32, locked: &[bool], groups: &[u32]) -> (Me
     // keep their line.
     let group = |f: u32| groups.get(f as usize).copied().unwrap_or(0);
     let facing = |f: u32| unit(normal(faces[f as usize].map(|v| pos[v as usize])));
-    for (&[a, b], around_edge) in &edges {
+    // In the edges' own order, not the map's, which differs from run to run:
+    // the sums below round differently in another order, and the result
+    // must be the same every time.
+    let mut keys: Vec<[u32; 2]> = edges.keys().copied().collect();
+    keys.sort_unstable();
+    for &[a, b] in &keys {
+        let around_edge = &edges[&[a, b]];
         let seam = around_edge.len() == 1
             || around_edge
                 .iter()
@@ -234,8 +240,6 @@ pub fn simplify(mesh: &Mesh, error: f32, locked: &[bool], groups: &[u32]) -> (Me
             });
         }
     };
-    let mut keys: Vec<[u32; 2]> = edges.keys().copied().collect();
-    keys.sort_unstable();
     for [a, b] in keys {
         push(&mut heap, a, b, &pos, &quadric, &stamp);
     }
@@ -437,6 +441,25 @@ mod tests {
         for p in &s.positions {
             assert!(p[1].abs() < 1e-6);
             assert!(p[0] == 0. || p[0] == 8.);
+        }
+    }
+
+    #[test]
+    fn the_same_mesh_simplifies_the_same_every_time() {
+        // Bumpy, in two groups with a seam between them and open edges
+        // round it: every sum the collapses are chosen by is in play.
+        let mut m = grid(12);
+        for (k, p) in m.positions.iter_mut().enumerate() {
+            p[1] = ((k * 7919) % 97) as f32 * 0.013 + (p[0] * 0.37).sin() * 0.21;
+        }
+        let groups: Vec<u32> = (0..m.triangles() as u32).map(|t| t % 24 / 12).collect();
+        let first = simplify(&m, 0.4, &[], &groups);
+        assert!(first.0.triangles() < m.triangles());
+        for _ in 0..24 {
+            let again = simplify(&m, 0.4, &[], &groups);
+            assert_eq!(again.1, first.1);
+            assert_eq!(again.0.indices, first.0.indices);
+            assert_eq!(again.0.positions, first.0.positions);
         }
     }
 

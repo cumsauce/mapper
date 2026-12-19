@@ -4,6 +4,7 @@
 //! field edits and applies, undoes and redoes them, `sync` moves changes
 //! between replicas, and `codec` maps a project to and from its fields.
 mod codec;
+mod kept;
 mod sync;
 #[cfg(test)]
 mod tests;
@@ -15,6 +16,7 @@ use codec::{assemble, decode_unchecked, fields, fingerprint, parse_heads};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use uuid::Uuid;
 
 pub type Result<T> = std::result::Result<T, String>;
@@ -41,6 +43,9 @@ struct Record {
 #[derive(Debug, Clone)]
 pub struct CollabDocument {
     doc: AutoCommit,
+    /// The heads of `doc`, which only [`Self::of`] and [`Self::put`] set.
+    heads: Vec<ChangeHash>,
+    kept: kept::Kept,
 }
 impl CollabDocument {
     pub fn new(project: &Project, actor: Uuid) -> Result<Self> {
@@ -56,41 +61,45 @@ impl CollabDocument {
             .map_err(|e| e.to_string())?;
         }
         doc.commit();
-        Ok(Self { doc })
+        Ok(Self::of(doc))
+    }
+    fn of(mut doc: AutoCommit) -> Self {
+        Self {
+            heads: doc.get_heads(),
+            doc,
+            kept: kept::Kept::default(),
+        }
+    }
+    /// Replaces the document with one that grew from it.
+    fn put(&mut self, mut doc: AutoCommit) {
+        self.heads = doc.get_heads();
+        self.doc = doc;
     }
     pub fn load(bytes: &[u8]) -> Result<Self> {
-        let mut result = Self {
-            doc: AutoCommit::load(bytes).map_err(|e| e.to_string())?,
-        };
+        let mut result = Self::of(AutoCommit::load(bytes).map_err(|e| e.to_string())?);
         result.project()?;
         Ok(result)
     }
     /// [`Self::load`] without checking the map, for opening one whose
     /// plugin data has yet to be migrated; see [`Self::project_unchecked`].
     pub fn load_unchecked(bytes: &[u8]) -> Result<Self> {
-        let mut result = Self {
-            doc: AutoCommit::load(bytes).map_err(|e| e.to_string())?,
-        };
+        let mut result = Self::of(AutoCommit::load(bytes).map_err(|e| e.to_string())?);
         result.project_unchecked()?;
         Ok(result)
     }
     /// The project now, read but not checked.
     pub fn project_unchecked(&mut self) -> Result<Project> {
-        let heads = self.doc.get_heads();
-        self.project_at_unchecked(&heads)
+        let heads = self.heads.clone();
+        Ok((*self.read(&heads)?.0).clone())
     }
     pub fn save(&mut self) -> Vec<u8> {
         self.doc.save()
     }
-    pub fn heads(&mut self) -> Vec<String> {
-        self.doc
-            .get_heads()
-            .iter()
-            .map(ToString::to_string)
-            .collect()
+    pub fn heads(&self) -> Vec<String> {
+        self.heads.iter().map(ToString::to_string).collect()
     }
     pub fn project(&mut self) -> Result<Project> {
-        let heads = self.doc.get_heads();
+        let heads = self.heads.clone();
         self.project_at(&heads)
     }
     pub fn project_at_heads(&mut self, heads: &[String]) -> Result<Project> {
@@ -100,7 +109,10 @@ impl CollabDocument {
     }
     /// The fields as stored at `heads`: each leaf by path, a long list of
     /// numbers as its numbered chunks (or, in older files, whole).
-    fn raw_fields(&self, heads: &[ChangeHash]) -> Result<BTreeMap<String, Value>> {
+    fn raw_fields(&self, heads: &[ChangeHash]) -> Result<kept::Fields> {
+        if let Some(fields) = self.kept.fields(heads) {
+            return Ok(fields);
+        }
         let mut raw = BTreeMap::new();
         let paths = self
             .doc
@@ -120,20 +132,28 @@ impl CollabDocument {
                 raw.insert(path, serde_json::from_str(data).map_err(|e| e.to_string())?);
             }
         }
+        let raw = Arc::new(raw);
+        self.kept.keep(heads, raw.clone());
         Ok(raw)
     }
     fn project_at(&self, heads: &[ChangeHash]) -> Result<Project> {
-        let project = self.project_at_unchecked(heads)?;
-        project.validate().map_err(|e| e.to_string())?;
-        Ok(project)
+        let (project, passes) = self.read(heads)?;
+        if !passes {
+            project.validate().map_err(|e| e.to_string())?;
+            self.kept.keep_project(heads, project.clone(), true);
+        }
+        Ok((*project).clone())
     }
-    fn project_at_unchecked(&self, heads: &[ChangeHash]) -> Result<Project> {
-        let root = assemble(self.raw_fields(heads)?)?;
-        let mut project = decode_unchecked(root)?;
-        let mut hashes = heads.iter().map(ToString::to_string).collect::<Vec<_>>();
-        hashes.sort();
-        project.revision = fingerprint(hashes.join("").as_bytes());
-        Ok(project)
+    /// The project at `heads`, read but not checked, and whether it is
+    /// already known to pass.
+    fn read(&self, heads: &[ChangeHash]) -> Result<(Arc<Project>, bool)> {
+        if let Some(read) = self.kept.project(heads) {
+            return Ok(read);
+        }
+        let fields = self.raw_fields(heads)?;
+        let project = Arc::new(revised(decode_unchecked(assemble(&fields)?)?, heads));
+        self.kept.keep_project(heads, project.clone(), false);
+        Ok((project, false))
     }
     pub fn metadata(&self, prefix: &str) -> Result<Vec<(String, String)>> {
         let mut values = Vec::new();
@@ -153,7 +173,7 @@ impl CollabDocument {
             next.delete(ROOT, key).map_err(|e| e.to_string())?;
         }
         next.commit();
-        self.doc = next;
+        self.put(next);
         Ok(())
     }
     fn check_heads(&mut self, heads: &[ChangeHash]) -> Result<()> {
@@ -162,4 +182,11 @@ impl CollabDocument {
         }
         Ok(())
     }
+}
+/// `project` as it reads at `heads`: its revision names them.
+fn revised(mut project: Project, heads: &[ChangeHash]) -> Project {
+    let mut hashes = heads.iter().map(ToString::to_string).collect::<Vec<_>>();
+    hashes.sort();
+    project.revision = fingerprint(hashes.join("").as_bytes());
+    project
 }

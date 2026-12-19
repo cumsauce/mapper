@@ -23,7 +23,7 @@ pub(crate) use bsn::value;
 pub use bsn::{export_scene, render};
 use bsn::{render_with_generated, valid_path};
 use collision::{built_solids, encode_collision, linked_solids};
-pub use draws::{Draw, Draws, Range, draws};
+pub use draws::{Draw, Draws, Range, draws, draws_of};
 use files::{absolute_clean, check_asset, reject_symlinks, validate_self_contained_glb};
 #[cfg(test)]
 use glb::encode_glb;
@@ -204,7 +204,7 @@ fn prepare_project(
     let authored = project;
     let (lowered, _) = crate::generate::lower(project);
     let project = lowered.as_ref();
-    let evaluated = instancing::drawn(authored, project)?;
+    let evaluated = instancing::drawn(authored, project, true)?;
     let mut outputs: Vec<(String, Vec<u8>)> = Vec::new();
     let mut scene = Scene {
         world: Some(project.world.clone()),

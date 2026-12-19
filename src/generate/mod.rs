@@ -32,7 +32,7 @@ pub(crate) use lower::generated;
 pub use lower::{lower, lower_data};
 
 use crate::{Entity, Project, instance::Placement, plugin::KindDoc};
-use mlua::{Lua, VmState};
+use mlua::Lua;
 use std::{
     cell::RefCell,
     collections::{BTreeMap, BTreeSet},
@@ -241,12 +241,8 @@ fn run_each<'a>(
     let lua = Lua::new();
     let started = Rc::new(std::cell::Cell::new(Instant::now()));
     let clock = started.clone();
-    lua.set_interrupt(move |_| {
-        if clock.get().elapsed() > TIME {
-            Err(mlua::Error::runtime("the generator ran for too long"))
-        } else {
-            Ok(VmState::Continue)
-        }
+    crate::script::limit_time(&lua, "the generator ran for too long", move || {
+        clock.get().elapsed() > TIME
     });
     let out = Rc::new(RefCell::new(Output::default()));
     let reads = Rc::new(RefCell::new(cache::Reads::default()));
